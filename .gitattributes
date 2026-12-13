@@ -1,0 +1,10 @@
+* text=auto eol=lf
+*.blend binary
+*.gz binary
+*.hdr binary
+*.jpg binary
+*.png binary
+*.webp binary
+/index.html -text -diff linguist-generated=true
+/concrete.json -diff linguist-generated=true
+/studio/*.json -diff linguist-generated=true

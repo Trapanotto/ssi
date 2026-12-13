@@ -1,0 +1,24 @@
+{
+  "name": "ssi",
+  "version": "1.0.0",
+  "description": "",
+  "main": "warehouse.js",
+  "scripts": {
+    "test": "node rig-test.cjs && node driving-test.cjs && node handling-test.cjs && node test.cjs && node check-flow.cjs && node traffic-test.cjs && node pedestrian-test.cjs && node stock-test.cjs && node yard-test.cjs && node dispatch-test.cjs && node conveyor-test.cjs && node audio-test.cjs",
+    "build": "node build.cjs",
+    "studio": "powershell.exe -NoProfile -File studio/compile.ps1"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "UNLICENSED",
+  "type": "commonjs",
+  "dependencies": {
+    "esbuild": "^0.28.2",
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "@napi-rs/canvas": "^1.2.1",
+    "@onirenaud/node-webgl": "^0.2.0",
+    "web-audio-engine": "^0.13.4"
+  }
+}

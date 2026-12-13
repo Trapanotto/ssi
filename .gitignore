@@ -1,0 +1,36 @@
+node_modules/
+*.log
+.env
+.env.*
+*.blend[0-9]*
+__pycache__/
+Thumbs.db
+.DS_Store
+
+# Local WebGL regression frames
+/flow*.png
+/view*.png
+
+# Only the three assets used by the source converters are required.
+/referenzen/*
+!/referenzen/logo.svg
+!/referenzen/floor.jpg
+!/referenzen/rough.jpg
+
+# Research metadata and unused alternatives from asset selection
+/studio/work.webp
+/studio/sources/avatars.json
+/studio/sources/cc.json
+/studio/sources/hangar.json
+/studio/sources/hdri.json
+/studio/sources/index.json
+/studio/sources/metal.json
+/studio/sources/polyhaven.json
+/studio/sources/*/cortu_cargo_pants.*
+/studio/sources/*/namuhekam_male_polo_shirt.*
+/studio/sources/*/shoes01.*
+/studio/surfaces/Cardboard004_1K-JPG_Roughness.jpg
+/studio/surfaces/Metal009_1K-JPG_Color.jpg
+/studio/surfaces/Metal009_1K-JPG_Roughness.jpg
+/studio/surfaces/Metal049B_1K-JPG_Color.jpg
+/studio/surfaces/*_Rough.jpg

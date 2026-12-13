@@ -1,0 +1,158 @@
+import {gate,dockX} from './outbound.js'
+import {machine} from './machines.js'
+import {surface} from './surfaces.js'
+
+// WA 19. A powered trailer floor moves with the trailer. Only the short hinged
+// link projects through the rolling door and is withdrawn before departure.
+export function buildDispatch(stock,api,z){
+ const {T,daylight,scene,box,group,sign,logoPlate,shadow,tube,glow,solid,post,round,paint,cube,bed,D,W,S,K,Y}=api
+ const pi=Math.PI,sides=[-1,1],navy=0x21445f
+ const yard=new T.MeshStandardMaterial({map:surface('yard',20,45,true),normalMap:surface('track',20,45),roughness:.778})
+ daylight(yard)
+ const asphalt=new T.Mesh(new T.PlaneGeometry(118,265),yard)
+ asphalt.rotation.x=-pi/2;asphalt.position.set(138.75,-1.196,48);asphalt.receiveShadow=true;scene.add(asphalt)
+ box(80,-.596,48,.316,1.2,222,0x707478)
+ box(125,6.966,z,35,4.132,104,0x819099)
+ // The freight corridor continues into an adjacent building. Its deep
+ // threshold conceals the end of the simulated road, even from the dock.
+ box(145,2.91,z,4,8.22,106,navy)
+ box(95.7,6.525,55,33.9,15.44,9,0x748088)
+ for(let i=0;i<9;i++){
+   box(81.122+i*3.65,8.11,59.61,3.46,1.624,.144,navy)
+   box(82.93+i*3.65,6.3,59.6,.184,14.63,.234,S)
+ }
+ for(let i=0;i<33;i++){
+   const a=63.5+i*2.8
+   if(Math.abs(a-z)<2.82)continue
+   box(80.199,4.66,a,.174,9.586,.115,S)
+   box(80.237,1.01,a,.19,3.044,.161,0x617383)
+   box(80.229,7.641,a+1.363,.165,1.683,2.613,navy)
+ }
+ for(let j=0;j<5;j++)for(const k of sides){
+   box(81.4+j*4.18,-1.189,z+k*3.68,2.17,.009,.1,W)
+   box(81.4+j*4.18,-1.188,z+k*4.71,1.071,.011,.166,Y,scene,0,cube,paint,0,k*.6)
+ }
+ for(const a of [76,89,101,121,133,145]){
+   box(80.147,1.92,a,.425,4.03,3.984,D)
+   for(let i=0;i<10;i++)box(80.393,.19+i*.38,a,.085,.372,3.49,0x87959c)
+   for(const k of sides){
+     box(80.367,1.78,a+1.88*k,.465,3.867,.329,K)
+     box(89.68,-1.188,a+2.172*k,18.87,.012,.123,W)
+   }
+   box(80.393,4.528,a,.318,.953,3.994,navy)
+   sign('WA   '+(20+[76,89,101,121,133,145].indexOf(a)),80.569,4.534,a,2.814,.808,scene,pi/2,'#1d3446','white')
+ }
+ for(const a of [71,96,127,141]){
+   tube(100,3.76,a,.141,9.863,.141,S)
+   box(100,-.436,a,.44,1.521,.44,Y)
+   box(100,8.61,a,.471,.113,2.248,D)
+   for(const k of sides)glow(100,8.533,a+k*.879,.422,.029,.459,W)
+ }
+ box(80.073,4.174,z,.848,.639,4.232,K)
+ for(const k of sides){
+   box(125,1.901,z+k*26.55,35,6.117,46.2,0xaabbc3)
+   for(let i=0;i<12;i++){
+     box(107.433,2.174,z+k*(4.25+3.37*i),.138,6.671,.174,S)
+     box(107.382,7.242,z+k*(3.994+3.37*i),.079,1.265,3.1,navy)
+   }
+   box(98,-1.187,z+k*1.778,34,.013,.126,Y)
+   box(86.03,-.961,z+k*1.526,7.617,.233,.162,Y)
+   for(let j=0;j<3;j++)box(83+j*3,-1.084,z+k*1.526,.28,.226,.226,D)
+   box(80.122,1.954,z+k*1.691,.526,3.912,.587,K)
+   box(79.581,2.205,z+k*1.938,.242,4.426,.284,Y)
+   for(let n=0;n<7;n++)box(79.455,.268+n*.322,z+k*1.938,.021,.132,.29,K)
+   post(78.79,z+k*1.543)
+   box(80+k*.232,5.112,z,.293,1.233,3.974,navy)
+   sign('WA   19',80+k*.392,5.113,z,3.672,1.029,scene,k*pi/2,'#192c3e','white')
+   for(let i=0;i<7;i++)box(77.93-i*2,.014,z+k*1.531,1.13,.018,.066,W)
+ }
+ sign('SPEDITION    /    19',107.195,6.038,z,6.698,1.044,scene,-pi/2,'#192c3e','white')
+ logoPlate(80.377,9.613,z+7.59,7.714,scene,pi/2)
+ const shutter=group(79.949,0,z),bridge=group(79.26,.94,z)
+ for(let j=0;j<13;j++){
+   box(0,.168+.338*j,0,.106,.334,3.587,0x99a6b0,shutter)
+   if(j===5)for(let n=-1;n<=1;n++)for(const k of sides)
+     box(.053*k,1.856,1.121*n,.029,.269,.978,navy,shutter)
+ }
+ bed(60.76,z,79.26,z)
+ for(let j=0;j<8;j++)tube(.059+.119*j,-.048,0,.095,1.322,.095,S,bridge,0,pi/2)
+ for(const k of sides)box(.471,-.076,.699*k,.942,.139,.069,Y,bridge)
+ const stop=group(77.83,.944,z),ready=group(79.426,2.692,z+1.922),warn=group(79.426,2.453,z+1.922)
+ glow(0,0,0,.072,.152,.142,0x00ff9e,ready);glow(0,0,0,.072,.152,.142,0xff4918,warn)
+ // Light curtain and scan arch on the fixed section.
+ for(const k of sides){
+   box(75.23,1.331,z+k*.828,.174,2.664,.167,navy)
+   box(75.23,.393,z+k*.83,.201,.782,.199,Y)
+   box(75.23,1.219,z+k*.718,.143,.094,.084,K)
+   glow(75.23,1.223,z+k*.672,.055,.058,.021,0xff2828)
+   solid(75.23,z+k*.828,.21,.203)
+   box(0,.044,.723*k,.16,.141,.049,Y,stop)
+ }
+ box(75.23,2.672,z,.342,.174,1.837,navy)
+ glow(75.23,2.583,z,.172,.023,1.447,0xebfdff)
+ const base=group(),wheels=[],cab=group(12.146,0,0,base)
+ cab.rotation.y=pi
+ cab.add(machine('Tractor',daylight).clone())
+ const g=group(6.825,-1.196,0,base)
+ shadow(0,0,22.3,5.731,g);shadow(6,0,12.172,5.016,g)
+ box(6.764,.074,0,13.511,.068,2.575,D,base)
+ box(13.485,1.707,0,.08,3.248,2.585,W,base)
+ box(6.768,3.321,0,13.542,.114,2.608,W,base)
+ for(let i=0;i<107;i++)tube(.062+i*.124,-.049+.94,0,.098,1.349,.098,S,base,0,pi/2)
+ for(let i=0;i<13;i++){
+   box(.461+i*1.066,3.387,0,.086,.063,2.634,S,base)
+   for(const k of sides){
+     box(.407+i*1.061,.261,k*1.334,.061,.157,.048,K,base)
+     if(i%2===0)glow(.407+i*1.061,.173,k*1.341,.096,.041,.035,0xff7e08,base)
+   }
+ }
+ box(0,-.014,0,.063,.124,2.547,S,base)
+ box(-3.321,2.922,0,.728,.046,.982,D,cab)
+ for(const k of sides){
+   logoPlate(-3.48,1.051,k*1.289,.984,cab,k>0?0:pi)
+   box(-3.053,.711,k*1.256,.272,.062,.047,D,cab)
+ }
+ for(let i=0;i<7;i++)glow(.91+i*1.951,3.257,0,1.322,.022,.19,0xfff0d5,base)
+ const slats=[]
+ for(let i=0;i<20;i++){
+   const slat=group(0,0,0,base)
+   box(.043,.053,0,.07,.103,2.38,0xa0afb9,slat)
+   slats.push(slat)
+ }
+ box(.186,3.164,0,.348,.173,2.463,D,base)
+ for(const k of sides){
+   box(6.725,.84,k*.714,13.425,.169,.062,S,base)
+   box(6.725,.453,k*.572,13.425,.692,.093,D,base)
+   box(6.77,1.703,k*1.263,13.516,3.193,.063,W,base)
+   for(const h of [.197,3.298])box(6.77,h,k*1.272,13.506,.153,.119,S,base)
+   box(6.77,.615,k*1.303,13.494,.51,.037,navy,base)
+   box(6.77,.919,k*1.304,13.496,.042,.039,Y,base)
+   for(let i=0;i<16;i++){
+     box(.166+i*.869,1.672,k*1.212,.063,3.082,.057,S,base)
+     box(.166+i*.869,.354,k*1.312,.106,.164,.041,D,base)
+   }
+   for(const h of [.195,.568,1.011,1.685])box(6.776,h,k*1.164,13.31,.076,.046,S,base)
+   for(const h of [-.646,-.389])box(7.279,h,k*1.096,4.894,.136,.079,S,base)
+   for(const x of [5.172,9.491])box(x,-.312,k*1.022,.154,.838,.129,D,base)
+   for(const x of [1.518,2.824,4.13,12.296,15.356]){
+     const p=machine('Wheel'+k,daylight).clone()
+     p.position.set(x,-.657,k*1.02);p.scale.set(1.72,1.79,1.79)
+     p.rotation.order='YXZ';p.rotation.y=-pi/2;base.add(p);wheels.push(p)
+   }
+   glow(.009,.201,k*1.047,.043,.165,.326,0xff3410,base)
+   logoPlate(6.503,2.038,k*1.304,6.65,base,k>0?0:pi)
+ }
+ return t=>{
+   const f=stock.shipping.active,a=gate(f,t)
+   base.position.set(dockX+a.d,0,z)
+   for(const p of wheels)p.rotation.x=-a.d/.539
+   shutter.position.y=4.54*a.door
+   bridge.rotation.z=-pi/2*(1-a.bridge)
+   ready.visible=a.bridge===1;warn.visible=!ready.visible
+   stop.position.y=.833+.116*(1-a.bridge)
+   for(const [j,slat] of slats.entries()){
+     const h=.953+j*.105+a.door*2.246
+     slat.position.y=h;slat.visible=h<3.114
+   }
+ }
+}

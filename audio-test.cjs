@@ -1,0 +1,32 @@
+const assert=require('node:assert/strict'),fs=require('node:fs')
+const engine=require("web-audio-engine")
+const api=(()=>{const module={exports:{}};eval(require("esbuild").buildSync({entryPoints:['acoustics.js'],platform:'node',bundle:true,write:false}).outputFiles[0].text);return module.exports})()
+const ctx=new engine.RenderingAudioContext({sampleRate:24000,numberOfChannels:2})
+const camera={position:{x:0,y:1.67,z:0},matrixWorld:{elements:[1,0,0,0]}}
+const hall=api.createMix(ctx)
+function step(end,x,stop){
+  while(ctx.currentTime<end){
+    hall.mix(camera,[['lift','motor',x,1.4,0,.88,1.16],['room','air',0,1.67,0,.13]],!stop)
+    ctx.processTo(ctx.currentTime+.045)
+  }
+}
+step(1,-2);step(2,2);step(3,17);step(4,17,true)
+const channels=ctx.exportAsAudioData().channelData
+function rms(start){return channels.map(c=>Math.sqrt(c.slice(start*24000,(start+.22)*24000).reduce((n,v)=>n+v*v,0)/5280))}
+const l=rms(.73),r=rms(1.73),far=rms(2.73),off=rms(3.73)
+console.log({l,r,far,off})
+assert(l[0]>2*l[1]&&r[1]>2*r[0])
+assert(far[1]<r[1]/2&&off[0]<.0001&&off[1]<.0001)
+assert(channels.every(c=>c.every(n=>Number.isFinite(n)&&Math.abs(n)<1)))
+// Drive actual sound events from the warehouse state, with camera movement.
+globalThis.document={hidden:false}
+const S=(()=>{const module={exports:{}};eval(require("esbuild").buildSync({entryPoints:['stock.js'],platform:'node',bundle:true,write:false}).outputFiles[0].text);return module.exports})()
+const inv=new S.Inventory()
+for(const [time,x,z,id] of [[198,-114,51,'tractor'],[216,-80,63,'section'],[219,-80,63,'dock'],[250,-78,63,'rma'],[250.15,-42,20,'aps0']]){
+ inv.advance(time-inv.time)
+ camera.position.x=x;camera.position.z=z
+ hall.update(camera,[],{},inv,1.75,0,false,true)
+ ctx.processTo(ctx.currentTime+.14)
+ assert(hall.channels.has(id),id)
+}
+assert(ctx.exportAsAudioData().channelData.every(c=>c.every(n=>Number.isFinite(n)&&Math.abs(n)<1)))
