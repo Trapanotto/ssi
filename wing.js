@@ -236,8 +236,9 @@ export function buildWing(inventory,api){
      const way=-d*2.25
      fence(d*2.128,0,1.896,2.4,end);fence(-d*1.3275,0,.295,2.4,end)
      solid(x,l.z-d*2.128,.12,1.9)
-     for(const k of sides)solid(x-d*1.145,l.z+k*3.076,2.29,.1)
-     for(const k of sides)fence(x-d*1.145,l.z+k*3.076,2.29,2.4)
+     // The sides reach to the aisle fence, in the narrow aisles to the rack itself.
+     const inner=l.manual?(d>0?21.35:-47.5):-12.43+d*38
+     for(const k of sides){solid((x+inner)/2,l.z+k*3.076,Math.abs(x-inner),.1);fence((x+inner)/2,l.z+k*3.076,Math.abs(x-inner),2.4)}
      box(way,2.08,0,1.55,.07,.07,Y,end);fence(way,0,1.55,.36,end,2.04)
      for(const k of sides){
        box(way+k*.755,1.04,d*.10,.075,2.08,.09,Y,end)

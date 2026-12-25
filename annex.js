@@ -209,7 +209,7 @@ export function buildAnnex(api){
  const chutes=flow.chutes.map((c,k)=>{
   const z=c.z,[,p1,p2,p3]=slide.p,run=(a,b,y,w,h,color,v=0,m)=>{const l=Math.hypot(b[0]-a[0],b[1]-a[1]),r=Math.atan2(b[1]-a[1],b[0]-a[0]);box((a[0]+b[0])/2-y*Math.sin(r),(a[1]+b[1])/2+y*Math.cos(r),z+v,l,h,w,color,scene,r,cube,m)}
   range(300)
-  box(62.52,F.H-.03,z,.20,.05,.62,K);tube(62.44,F.H-.032,z,.055,.62,.055,S,scene,0,PI/2)
+  box(62.545,F.H-.04,z,.10,.05,.62,K);tube(62.545,F.H-.032,z,.055,.62,.055,S,scene,0,PI/2)
   run(p1,p2,-.012,.64,.02,S,0,api.steel);for(const s of sides){run(p1,p2,.05,.03,.20,Y,s*.335);run(p2,p3,.035,.03,.17,Y,s*.335)}
   range(120);for(let u=.12;u<1;u+=.22)run([p1[0]+(p2[0]-p1[0])*u,p1[1]+(p2[1]-p1[1])*u],[p1[0]+(p2[0]-p1[0])*u+.05,p1[1]+(p2[1]-p1[1])*u-.0257],-.055,.66,.06,D)
   range(45);const L=Math.hypot(p3[0]-p2[0],p3[1]-p2[1]),n=Math.round(L/.083)
@@ -231,7 +231,7 @@ export function buildAnnex(api){
   // Frame across the chute ends with the board of the tour, end of the sorter line.
   range(300);for(const z of [17.55,24.08]){box(68.2,1.45,z,.10,2.9,.10,S);box(68.2,.012,z,.24,.024,.24,S);solid(68.2,z,.3,.3)}
   box(61.42,1.7,17.6,.10,3.4,.10,S)
-  box(68.2,2.86,20.815,.10,.12,6.62,S);box(62.58,1.7,17.6,.10,3.4,.10,S);box(62,3.40,17.6,1.26,.10,.10,S);box(62,F.H+.07,17.55,.86,.26,.05,Y)
+  box(68.2,2.86,20.815,.10,.12,6.62,S);box(62.58,1.7,17.6,.10,3.4,.10,S);box(62,3.40,17.6,1.26,.10,.10,S);for(const x of [61.545,62.455])box(x,F.H-.085,17.77,.06,.16,.30,S)
   for(const x of [61.42,62.58]){box(x,.55,17.6,.16,1.1,.16,Y);for(const y of [.25,.65,1.05])box(x,y,17.6,.165,.11,.165,K);solid(x,17.6,.3,.3)}
   sign('TOURENRUTSCHEN  ·  WA 08',68.262,2.62,19.0,2.5,.3,scene,PI/2,'#233449','#ffffff')
   for(const c of flow.chutes){line(70.7,c.z-.62,1.5,.06);line(70.7,c.z+.62,1.5,.06)}

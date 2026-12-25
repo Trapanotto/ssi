@@ -1356,32 +1356,45 @@ for(const s of sides)for(const z of [-1.7,9.7]){
  for(const e of sides)sign('⚠  FAHRERLOSE TRANSPORTFAHRZEUGE',s*56.1+e*.034,1.92,z+1.15,1.05,.24,scene,e*PI/2,'#ffd400','#15191f')
  for(const e of sides)sign('Zutritt nur für unterwiesenes Personal',s*56.1+e*.034,1.70,z+1.15,1.05,.13,scene,e*PI/2,'#f4f4f0','#1d2126')
 }
-// Crossover bridge: the walkway passes above the pallet line at z=35 with full
-// load clearance. Both stairs can be climbed in the walk-through.
-{
- const X=59.3,Z=35,top=2.85,half=1.15,run=2.95,n=15,len=Math.hypot(run,top),slope=Math.atan2(top,run)
- box(X,top-.03,Z,1.0,.06,half*2,0x565d62);for(const e of sides)box(X+e*.53,top-.10,Z,.06,.22,half*2+.1,D)
- for(let k=-5;k<=5;k++)box(X,top+.002,Z+k*.2,.98,.006,.012,S)
+// Crossover bridges: the walkway passes above the pallet lines with full load
+// clearance. The stairs can be climbed in the walk-through. One spans the line at
+// z=35, two the merging line of the pallet hall, which would cut off the dock side.
+const crossovers=[
+ {x:59.3,z:35,alongX:false,top:2.85,half:1.15,run:2.95},
+ ...[100.62,128.58].map(z=>({x:60,z:z+NORTH,alongX:true,top:3.3,half:1.0,run:3.4}))
+]
+for(const {x:X,z:Z,alongX,top,half,run} of crossovers){
+ const n=Math.round(top/.19),len=Math.hypot(run,top),slope=Math.atan2(top,run)
+ // u runs along the walkway, v across it.
+ const put=(v,y,u,w,h,l,c,tilt=0)=>alongX?box(X+u,y,Z+v,l,h,w,c,scene,-tilt):box(X+v,y,Z+u,w,h,l,c,scene,0,cube,c===S?steel:paint,tilt)
+ const block=(v,u,w,l)=>alongX?solid(X+u,Z+v,l,w):solid(X+v,Z+u,w,l)
+ put(0,top-.03,0,1.0,.06,half*2,0x565d62);for(const e of sides)put(e*.53,top-.10,0,.06,.22,half*2+.1,D)
+ for(let u=-Math.floor(half/.2)*.2;u<half;u+=.2)put(0,top+.002,u,.98,.006,.012,S)
  for(const d of sides){
-  const mid=Z+d*(half+run/2)
+  const mid=d*(half+run/2)
   for(let j=0;j<n;j++){
-   const y=top*(1-(j+1)/n)+.0,z=Z+d*(half+(j+.5)*run/n)
-   if(y>.05){box(X,y+top/n*.5-.02,z,.98,.04,run/n+.03,0x62696e);box(X,y+top/n*.5+.002,z+d*(run/n*.5-.01),.98,.006,.035,Y)}
+   const y=top*(1-(j+1)/n),u=d*(half+(j+.5)*run/n)
+   if(y>.05){put(0,y+top/n*.5-.02,u,.98,.04,run/n+.03,0x62696e);put(0,y+top/n*.5+.002,u+d*(run/n*.5-.01),.98,.006,.035,Y)}
   }
   for(const e of sides){
-   box(X+e*.53,top/2-.08,mid,.05,.24,len,D,scene,0,cube,paint,d*slope)
-   for(const h of [.55,1.08])box(X+e*.53,top/2+h,mid,.045,.045,len,Y,scene,0,cube,paint,d*slope)
-   for(let j=0;j<=3;j++){const u=j/3;box(X+e*.53,top*(1-u)+.52,Z+d*(half+u*run),.045,1.12,.045,Y)}
-   box(X+e*.53,(top-.2)/2,Z+d*half,.09,top-.2,.09,D);box(X+e*.53,.02,Z+d*half,.2,.04,.2,K)
-   box(X+e*.53,.02,Z+d*(half+run),.16,.04,.2,K)
-   solid(X+e*.53,Z+d*(half+run/2),.06,run)
+   put(e*.53,top/2-.08,mid,.05,.24,len,D,d*slope)
+   for(const h of [.55,1.08])put(e*.53,top/2+h,mid,.045,.045,len,Y,d*slope)
+   for(let j=0;j<=3;j++){const u=j/3;put(e*.53,top*(1-u)+.52,d*(half+u*run),.045,1.12,.045,Y)}
+   put(e*.53,(top-.2)/2,d*half,.09,top-.2,.09,D);put(e*.53,.02,d*half,.2,.04,.2,K)
+   put(e*.53,.02,d*(half+run),.16,.04,.2,K)
+   block(e*.53,d*(half+run/2),.06,run)
   }
-  solid(X,Z+d*(half+.25),1.0,run*1.05)
-  sign('ÜBERGANG  ·  Handlauf benutzen',X,top+1.42,Z+d*(half+.03),1.06,.2,scene,d>0?0:PI,'#1b5fa8','#ffffff')
-  for(const e of sides)box(X+e*.53,top+.95,Z+d*half,.045,1.1,.045,Y)
-  line(X,Z+d*(half+run+.35),1.5,.1,Y)
+  block(0,d*(half+.25),1.0,run*1.05)
+  const s=d*(half+.03);sign('ÜBERGANG  ·  Handlauf benutzen',alongX?X+s:X,top+1.42,alongX?Z:Z+s,1.06,.2,scene,alongX?d*PI/2:d>0?0:PI,'#1b5fa8','#ffffff')
+  for(const e of sides)put(e*.53,top+.95,d*half,.045,1.1,.045,Y)
+  const foot=d*(half+run+.35);if(alongX)line(X+foot,Z,.1,1.5,Y);else line(X,Z+foot,1.5,.1,Y)
+  // Marked way to the stairs of the pallet hall.
+  if(alongX){
+   const a=foot+d*.1,b=d>0?12.6:-9.6;line(X+(a+b)/2,Z,Math.abs(b-a),1.1,0x477774)
+   for(const e of sides)line(X+(a+b)/2,Z+e*.59,Math.abs(b-a),.08,W)
+  }
  }
- for(const e of sides){for(const h of [.55,1.08])box(X+e*.53,top+h,Z,.045,.045,half*2,Y);box(X+e*.53,top+.07,Z,.02,.14,half*2,Y)}
+ for(const e of sides){for(const h of [.55,1.08])put(e*.53,top+h,0,.045,.045,half*2,Y);put(e*.53,top+.07,0,.02,.14,half*2,Y)}
 }
 // Pedestrian crossings where forklifts cut across the green walkway.
 for(const [s,z] of [[1,25],[1,45],[-1,-15],[-1,-25],[-1,-35]]){
@@ -1732,24 +1745,15 @@ for(let s of sides){
 }
 // Elevated parcel spine, measurement portals and packing lines
 const overhead=F.H
-// Check for empty totes: a camera above the line in a slim frame. The totes stay in view.
-function inspection(x,z,y){
- for(const e of sides)for(const s of sides){box(x+e*.26,y+.42,z+s*.56,.045,1.10,.045,S);box(x+e*.26,y-.10,z+s*.53,.07,.05,.10,D)}
- for(const e of sides)box(x+e*.26,y+.95,z,.045,.045,1.165,S)
- for(const s of sides){box(x,y+.95,z+s*.56,.475,.045,.045,S);box(x,y+.16,z+s*.56,.10,.07,.05,K);glow(x,y+.16,z+s*.533,.05,.02,.006,0xff3021)}
- box(x,y+.99,z,.20,.13,.24,W);tube(x,y+.90,z,.08,.06,.08,K);box(x,y+.90,z,.04,.03,.90,K)
- for(const e of sides)glow(x+e*.16,y+.922,z,.05,.012,.80,0xf2f7ff)
-}
-function portal(x,z,y){
- for(let s of sides){
-  box(x,y+.416,z+s*.581,.64,1.105,.174,W)
-  box(x,y+.378,z+s*.482,.28,.433,.044,K)
- }
- box(x,y+.993,z,.636,.223,1.326,W)
- box(x,y+.87,z,.283,.059,.697,K)
- glow(x,y+.83,z,.023,.017,.701,0xff3021)
- logoPlate(x,y+.993,z+.669,.538)
- lamp(x,y+1.289,z)
+// Reading point: a camera above the line in a slim frame. The load stays in view.
+// 'across' turns it for a line that runs along z.
+function inspection(x,z,y,across=false){
+ const put=(u,h,v,l,hh,w,c,f=box)=>across?f(x+v,h,z+u,w,hh,l,c):f(x+u,h,z+v,l,hh,w,c)
+ for(const e of sides)for(const s of sides){put(e*.26,y+.42,s*.56,.045,1.10,.045,S);put(e*.26,y-.10,s*.53,.07,.05,.10,D)}
+ for(const e of sides)put(e*.26,y+.95,0,.045,.045,1.165,S)
+ for(const s of sides){put(0,y+.95,s*.56,.475,.045,.045,S);put(0,y+.16,s*.56,.10,.07,.05,K);put(0,y+.16,s*.533,.05,.02,.006,0xff3021,glow)}
+ put(0,y+.99,0,.20,.13,.24,W);tube(x,y+.90,z,.08,.06,.08,K);put(0,y+.90,0,.04,.03,.90,K)
+ for(const e of sides)put(e*.16,y+.922,0,.05,.012,.80,0xf2f7ff,glow)
 }
 for(let s of sides){
  box(-20.5,overhead-.29,27+s*.478,53,.22,.1,S)
@@ -1762,7 +1766,8 @@ for(let s of sides){
  }
 }
 range=300
-for(let x of [-41,-21,1.5])portal(x,27,overhead)
+// One ahead of every branch to a packing line.
+for(let x of [-41,-21,1.5])inspection(x,27,overhead)
 const packMonitors=[],cellMonitors=[]
 function lineMonitor(name){
  const tex=texture(512,288,()=>{})
@@ -2665,6 +2670,8 @@ for(const [i,x] of stations.entries()){corner(F.liftX(i),24.2,F.H);corner(x+1.19
 for(const x of F.packs){corner(x,27,F.H);corner(x,47.8,F.H)}
 for(const x of F.cells)corner(x-2.15,47.8,F.H)
 corner(62,47.8,F.H);for(const z of [25,45])corner(62,z,F.H,.87,.992)
+// Every tour chute has its own belt transfer that lifts the carton off the line.
+for(const z of F.chuteZ){corner(62,z,F.H);transfers.at(-1).open.add('x+')}
 function straightBed(x,z,x2,z2,y,end=y,width=.87,legs=false){
  beds.push({x,z,x2,z2,y,end,width,legs,frame:origin})
  const alongX=x!==x2,length=Math.hypot(x2-x,z2-z)
@@ -2894,8 +2901,19 @@ function dockLift(x,z,bottom,top){
  }
  box(x,top+1.322,z,.33,.116,1.643,D)
  box(x,bottom-.25,z,1.451,.15,1.66,K)
- for(const s of sides)panel(x,z+s*.92,1.62,.10,2.35)
- solid(x,z,1.62,1.9)
+ for(const s of sides)panel(x,z+s*.92,1.86,.10,2.35)
+ // Mesh on the ends as well. Only the floor line has an opening, watched by a light
+ // curtain that is muted while a pallet passes.
+ panel(x+.93,z,1.84,.10,2.35,true)
+ if(bottom<1){
+  panel(x-.93,z,1.84,2.05,2.35,true)
+  for(const s of sides){
+   box(x-.93,1.02,z+s*.86,.075,2.04,.075,Y);box(x-.93,1.22,z+s*.815,.05,1.2,.016,K);box(x-.93,.012,z+s*.86,.18,.024,.18,D)
+   for(let j=0;j<3;j++)glow(x-.93,.8+j*.42,z+s*.805,.022,.03,.004,0xff3021)
+   box(x-1.25,.62,z+s*.80,.04,1.24,.04,S);box(x-1.25,1.2,z+s*.765,.05,.09,.04,K)
+  }
+ }else panel(x-.93,z,1.84,.10,2.35,true)
+ solid(x,z,1.92,1.9)
  return bed
 }
 // Telescopic conveyor: a fixed base ends in front of the dock leveller, three nested
@@ -3014,7 +3032,7 @@ function receivingCell(k){
  sign('UMPACKEN   /   WE 0'+(k+7),x-.41,5.681,a+.995,2.63,.397)
  box(x-.41,5.681,a+.966,2.637,.397,.048,D)
  for(const s of sides)box(x-.41+s*1.016,5.692,a+.619,.054,.051,.737,D)
- portal(-63.93,a,F.H)
+ inspection(-63.93,a,F.H)
  routeBed(F.splitX,a,-61.6,a,F.H)
  for(let j=0;j<5;j++)box(F.splitX+j*.192,F.H-.011,a,.073,.036,.701,Y)
  sign('WE 0'+(k+7),F.splitX,4.46,a-.689,.884,.253)
@@ -3050,7 +3068,9 @@ routeBed(-46,24.2,F.liftX(F.lanes-1)+.5,24.2,F.H)
 routeBed(-46,24.2,-46,27,F.H)
 routeBed(-46,27,6,27,F.H)
 routeBed(-16.33,47.8,62,47.8,F.H)
-routeBed(62,47.8,62,17.7,F.H)
+routeBed(62,47.8,62,F.chuteZ.at(-1)-.485,F.H)
+// The label is read once on the fixed line, before the first outlet of the sorter.
+inspection(57.2,47.8,F.H)
 for(let z of [25,45]){
  routeBed(62,z,62.86,z,F.H,F.H,.992)
  const foot=62.86+F.rampLength
@@ -3058,7 +3078,6 @@ for(let z of [25,45]){
  // Belt on the incline, rollers alone would not hold a parcel at this angle.
  box((62.86+foot)/2,(F.H+.94)/2-.002,z,Math.hypot(F.rampLength,F.H-.94),.008,.984,0x23282b,scene,Math.atan2(.94-F.H,F.rampLength))
  telescope(1,z,foot,.94,.992,{seam:true})
- portal(75,z,.94)
 }
 routeBed(31.36,35,76.9,35,.36,.36,1.34,true)
 for(let x of [35,52,71]){for(let s of sides)box(x,1.063,35+s*.811,.083,2.126,.083,S);box(x,2.126,35,.141,.116,1.74,Y)}
@@ -3894,7 +3913,7 @@ guides();transferUnits()
 assemble();goods.gather(scene)
 const governor=new Governor(firstLevel(r.getContext?.()),handheld()?2:4),modeLabel=document.querySelector('#mode')
 const label=text=>document.body.classList.contains('touch')===true?text.replace(/^(F\d|[A-Z↵<.])\s+/,''):text
-let deck=false,bridge=false,keys={},yaw,pitch,steps=0,drag=false
+let deck=false,bridge=null,keys={},yaw,pitch,steps=0,drag=false
 const spots=[
  [-5.6,-13.6,.03,.05], [6.85,5.2,1.15,.06], [3.79,22.034,.40,-.19],
  [-62.5,-28.6,1.2,.05],[71.5,28.4,-1.10,.0],
@@ -3906,8 +3925,8 @@ const spots=[
 ]
 function ground(x,z){
  if(x< -80)return 4.61
-// The crossover bridge at the pallet line, only once entered from the foot of a stair.
- if(bridge)return 2.85*T.MathUtils.clamp((4.1-Math.abs(z-35))/2.95,0,1)
+// A crossover bridge, only once entered from the foot of a stair.
+ if(bridge)return bridge.top*T.MathUtils.clamp((bridge.half+bridge.run-Math.abs(bridge.alongX?x-bridge.x:z-bridge.z))/bridge.run,0,1)
  if(deck&&z>10.74)return 5.612
  if(deck&&z>=8.46&&z<=10.74&&x>=-54&&x<=stairFoot+.3){
   const lower=T.MathUtils.clamp((stairFoot-x)/flight,0,1),upper=T.MathUtils.clamp((deckEnd+flight-x)/flight,0,1)
@@ -3931,7 +3950,7 @@ function visit(i){
  if(i===8&&!highView)target=[-52.343,10.215,-2.048,-.234]
  if(i===2&&!closeView)target=[-18.097,24.551,.354,-.078]
  const [x,z,a,b]=target
- setPlan(false);bridge=false;deck=i===8||i===7
+ setPlan(false);bridge=null;deck=i===8||i===7
  cam.position.set(x,ground(x,z)+1.67,z);yaw=a;pitch=b;steps=0
 }
 visit(1)
@@ -4234,7 +4253,7 @@ applyQuality()
 function free(x,z){
  if(cam.position.x< -80)return x>=-117.98&&x<=-80.64&&z>=66.43+NORTH&&z<=67.77+NORTH
  if(Math.abs(x)>78.19||z<hall.from+.62||z>hall.to-.62)return false
- if(bridge)return Math.abs(x-59.3)<.34
+ if(bridge)return Math.abs(bridge.alongX?z-bridge.z:x-bridge.x)<.34
  if(deck)return z>=8.73&&z<=10.47&&x>=-53.76||Math.abs(x)<(z<11.3?1.05:20.6)&&z>10.4&&z<22.6&&!upper.some(([a,b,w,d])=>Math.abs(x-a)<w/2+.21&&Math.abs(z-b)<d/2+.21)
  if(x>53&&x<stairFoot+.2&&z>8.24&&z<10.96&&!(x>stairFoot-.6&&z>=8.73&&z<=10.47))return false
  if(!bridge&&annex.blocked(x,z,cam.position))return false
@@ -4275,11 +4294,11 @@ function move(dt){
 
  if(p.x>=stairFoot+.2)deck=false
  else if(p.x>stairFoot-.6&&p.x<stairFoot+.2&&p.z>=8.73&&p.z<=10.47)deck=true
- const stair=Math.abs(p.z-35)
- if(stair>=4.1||p.x< -80)bridge=false
- else if(stair>3.75&&Math.abs(p.x-59.3)<.34)bridge=true
+ const ahead=c=>Math.abs(c.alongX?p.x-c.x:p.z-c.z)-c.half-c.run
+ if(bridge&&(ahead(bridge)>=0||p.x< -80))bridge=null
+ bridge??=crossovers.find(c=>ahead(c)<0&&ahead(c)>-.35&&Math.abs(c.alongX?p.z-c.z:p.x-c.x)<.34)??null
  p.y=1.67+Math.sin(steps)*(calm?0:.016)+ground(p.x,p.z)
- if(ride.on){deck=bridge=false;const d=ride.hold(p);if(d===null){yaw=ride.heading;pitch=-.16}else yaw+=d}
+ if(ride.on){deck=false;bridge=null;const d=ride.hold(p);if(d===null){yaw=ride.heading;pitch=-.16}else yaw+=d}
  cam.rotation.set(pitch,yaw,0,'YXZ')
  let id=p.y>2.05&&!bridge?p.z>10.9?7:8:p.x< -57?3:p.x>57?4:p.z< -1?0:p.z>=10&&p.z<16&&p.x< -43?6:p.z<11?1:p.z<24.9?2:p.z<31||Math.abs(p.x)<24?9:5
  if(p.z< -61)id=p.x>53?12:p.z<111+NORTH?10:11
