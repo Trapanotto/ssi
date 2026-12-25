@@ -79,7 +79,7 @@ export function junctions(api,inventory,moving){
      if(straps.some(p=>Math.abs(p-a)<.094))continue
      tube(a,-.045,0,.09,1.319,.09,steel,roller,0,half)
    }
-   // Narrow roller pitch in the middle supports loose cartons at WA19.
+   // Narrow roller pitch in the middle supports loose cartons at WA 03.
    if(x===60)for(const a of [-.267,-.088,.088,.267])tube(a,-.026,0,.052,1.311,.052,steel,roller,0,half)
    // Split bearing rails leave the chain sprockets unobstructed.
    for(const s of [-1,1]){

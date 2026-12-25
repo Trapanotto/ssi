@@ -5,7 +5,7 @@ const {S,D}=(()=>{const module={exports:{}};eval(require('esbuild').buildSync({s
 const inventory=new S.Inventory(),dock=inventory.shipping
 let locked=0,checks=0,minGap=1e4,tours=0,aborted=0,peak=0,containers=0,retained=0
 const ids=new Map(),stored=new Set(),requests=new Set()
-for(let n=0;n<24000;n++){
+for(let n=0;n<50000;n++){
  const t=182+n*.05
  inventory.advance(t-inventory.time)
  const f=dock.active,a=D.gate(f,t)

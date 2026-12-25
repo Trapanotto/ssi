@@ -1,7 +1,8 @@
 import * as S from './stock.js'
+import {NORTH} from './plan.js'
 import {gate,dockX} from './outbound.js'
 import {road,lorry,RMA} from './yard.js'
-import {mod,lineTime,packs,packTime} from './flow.js'
+import {mod,lineTime,packs,packTime,phase,lanes} from './flow.js'
 
 // Four-second, phase-continuous motor and conveyor loops. Envelope pulses
 // are triggered by the material flow, including stoppages at occupied places.
@@ -10,7 +11,7 @@ const tone=(f,t)=>Math.sin(tau*f*t)
 const clip=(x,a=0,b=1)=>Math.max(a,Math.min(b,x))
 function sample(ctx,id){
  const sr=24000,buffer=ctx.createBuffer(1,4*sr,sr),a=buffer.getChannelData(0)
- let state=354452,low=0,bass=0,broad=0
+ let state=354452,low=0,bass=0,broad=0,drop=0
  for(let i=0;i<a.length;i++){
    const t=i/sr
    state=state*16807%2147483647
@@ -27,17 +28,19 @@ function sample(ctx,id){
    if(id==='ram')y=.38*broad+.091*tone(201,rot)+.047*tone(606,rot)+.013*tone(1032,rot)
    if(id==='alarm')y=.27*tone(1048,t)+.065*tone(2096,t)
    if(id==='clack')y=.49*tone(165,t)*Math.exp(-strike*32)+.26*tone(716,rot)*Math.exp(-strike*46)+.55*hiss*Math.exp(-strike*54)
+   // Rain: an even hiss with single drops on metal and puddles.
+   if(id==='rain'){if(r>.9975)drop=.5+.5*Math.abs(low);drop*=.985;y=.34*hiss+.20*low+drop*.5*r}
    if(id==='step')y=1.03*bass+.46*low+.13*hiss
    const edge=clip(Math.min(i,a.length-1-i)/140)
    a[i]=clip(y*edge,-.98,.98)
  }
  return buffer
 }
-export function createMix(ctx){
+export function createMix(ctx,around){
  const sum=ctx.createGain(),master=ctx.createGain(),buffers={},channels=new Map()
  master.gain.value=.001
  sum.connect(master);master.connect(ctx.destination)
- for(const id of ['air','diesel','line','motor','carrier','ram','alarm','clack','step'])buffers[id]=sample(ctx,id)
+ for(const id of ['air','diesel','line','motor','carrier','ram','alarm','clack','step','rain'])buffers[id]=sample(ctx,id)
  // Mirrored early reflections and a low-passed decay for the high roof.
  for(const [delay,gain,pan] of [[.039,.18,.62],[.064,.152,-.65],[.117,.112,.13],[.179,.084,-.27],[.245,.06,.43],[.33,.045,-.54],[.46,.028,.14],[.626,.016,-.33]]){
    const echo=ctx.createDelay(1),level=ctx.createGain(),filter=ctx.createBiquadFilter(),stereo=ctx.createStereoPanner()
@@ -92,17 +95,18 @@ export function createMix(ctx){
      const p=bots[k].position,unit=transit.vehicles[k],v=unit.rate
      if(v>.05)sources.push(['b'+k,'carrier',p.x,.39,p.z,.53*v,.57+.47*v])
    }
-   for(let i=0;i<18;i++){
+   for(let i=0;i<lanes;i++){
      const x=-42+5.6*i,q=lineTime(t,i)
      sources.push(['aps'+i,'line',x,1.1,20.3,.29,.88+i%3*.03])
      if(q<.46||Math.abs(q-4.23)<.19)sources.push(['air'+i,'ram',x,1.24,20.4,.374,.94])
      sources.push(['rack'+i,'motor',x-11.2,2.3,-7.3,.31,.83+.18*Math.cos(q)])
    }
    for(const [k,x] of packs.entries()){
-     const q=mod(t-packTime(k)+k*10/3,4)
+     const q=mod(t-packTime(k)+phase(k),4)
      sources.push(['pack'+k,'line',x,1,36,.33,.89])
      if(q<.19)sources.push(['tap'+k,'clack',x,1,36,.37])
    }
+   const inner=sources.length
    if(inventory.shipping){
      const f=inventory.shipping.active,a=gate(f,now),z=S.mergeZ
      sources.push(['east','diesel',dockX+14.4+a.d,0,z,a.d?1.632:.24,a.d?1.15:.78])
@@ -137,17 +141,19 @@ export function createMix(ctx){
        const [x,y]=S.cranePose(l,now)
        sources.push(['crane'+l.i,'motor',x,y,l.z,.665,l.manual?1.11:1.26])
      }
-     if(l.output&&!l.manual&&now-l.output.out>=12&&now-l.output.out<=30)sources.push(['wrap'+l.i,'motor',S.wrapperX,.64,l.z+2.25,.493,.71])
+     if(l.output&&!l.manual&&now-l.output.out>=S.wrapStart&&now-l.output.out<=S.wrapEnd)sources.push(['wrap'+l.i,'motor',S.wrapperX,.64,l.z+2.25,.493,.71])
    }
+   for(let i=inner;i<sources.length;i++)sources[i][4]+=NORTH
+   if(around)sources.push(...around(a))
    mix(cam,sources,!paused&&!document.hidden)
  }
  return {mix,update,channels,master}
 }
-export function hallSound(button){
+export function hallSound(button,around){
  let ctx,engine,enabled=false
  function toggle(){
    if(!globalThis.AudioContext){button.textContent='Kein Web Audio';return}
-   if(!engine){ctx=new AudioContext();engine=createMix(ctx)}
+   if(!engine){ctx=new AudioContext();engine=createMix(ctx,around)}
    enabled=!enabled
    button.setAttribute('aria-pressed',String(enabled));button.textContent=enabled?'Z   Ton an':'Z   Ton aus'
    if(enabled)ctx.resume()

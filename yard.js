@@ -2,6 +2,10 @@
 // reversing lorry share the manoeuvring area under a mutual exclusion lock.
 export const RMA=63.15
 const PI=Math.PI
+// The lorry reverses 83 m at walking pace.
+export const reverseTime=66
+// Return pallet: unloaded, identified, moved to the corner, across and into the check.
+export const returnTimes={scan:15,scanned:19.9,corner:25.5,across:34.5,end:39.5}
 const mod=(x,n)=>(x%n+n)%n
 const clip=x=>Math.max(0,Math.min(1,x))
 function ease(s){const u=clip(s);return u*u*(3-2*u)}
@@ -9,17 +13,17 @@ function ramp(q,d){
  const u=clip(q/d)
  return u<.16?u*u/.2688:u>.84?1-(1-u)**2/.2688:(u-.08)/.84
 }
-const length=155,radius=10.75,arc=PI*radius,loop=length*2+2*arc
+const first=-8,length=251,radius=10.75,far=first+length,arc=PI*radius,loop=length*2+2*arc
 export function road(d){
  const s=mod(d,loop)
- if(s<length)return [-109.25,-39+s,0]
+ if(s<length)return [-109.25,first+s,0]
  if(s<length+arc){
    const a=(s-length)/radius
-   return [-120+radius*Math.cos(a),116+radius*Math.sin(a),-a]
+   return [-120+radius*Math.cos(a),far+radius*Math.sin(a),-a]
  }
- if(s<2*length+arc)return [-130.75,116-(s-length-arc),-PI]
+ if(s<2*length+arc)return [-130.75,far-(s-length-arc),-PI]
  const a=(s-2*length-arc)/radius
- return [-120-radius*Math.cos(a),-39-radius*Math.sin(a),-PI-a]
+ return [-120-radius*Math.cos(a),first-radius*Math.sin(a),-PI-a]
 }
 // Integrate the tridem centreline at 2 cm intervals. Ramp curvature over six
 // metres at both tangency points, then derive the kingpin tangent and steering.
@@ -31,7 +35,7 @@ for(let n=0;n<4150;n++){
  path.push([x+step*Math.cos(b+a/2),z+step*Math.sin(b+a/2),b+a])
 }
 export function lorry(progress){
- const d=83*(1-ramp(progress,39)),i=Math.min(4149,Math.floor(d/step)),f=d/step-i
+ const d=83*(1-ramp(progress,reverseTime)),i=Math.min(4149,Math.floor(d/step)),f=d/step-i
  const [dx,dz,b]=path[i].map((v,j)=>v+f*(path[i+1][j]-v))
  const x=-80.21-dx+tridem*(Math.cos(b)-1),z=RMA-dz+tridem*Math.sin(b)
  const k=curvature(d),r=draw*k,joint=-Math.atan(r)
@@ -53,7 +57,7 @@ export class Yard{
    u.yard=this;u.start=Infinity;u.ready=Infinity;u.hold=13;u.rma=true
  }
  get picking(){return this.mode==='unloading'}
- get safe(){return this.progress>=39&&this.open>=1&&this.bridge>=1}
+ get safe(){return this.progress>=reverseTime&&this.open>=1&&this.bridge>=1}
  get moving(){return this.mode==='reverse'||this.mode==='depart'}
  canCross(){
    const z=road(this.tug)[1]
@@ -66,9 +70,9 @@ export class Yard{
      this.reserved=true
    }
    if(this.moving){
-     this.progress=clip((this.progress+(this.mode==='reverse'?dt:-dt))/39)*39
-     if(this.progress>=39){
-       this.progress=39;this.mode='secured';this.docked=t;this.reserved=false
+     this.progress=clip((this.progress+(this.mode==='reverse'?dt:-dt))/reverseTime)*reverseTime
+     if(this.progress>=reverseTime){
+       this.progress=reverseTime;this.mode='secured';this.docked=t;this.reserved=false
      }else if(this.progress<=0){
        this.progress=0;this.mode='clear';this.completed++
        this.next=t+31;this.load=null;this.reserved=false
@@ -79,7 +83,7 @@ export class Yard{
      this.bridge=ease((t-this.docked-3.44)/1.51)
      if(this.safe)this.mode='ready'
    }
-   if(this.picking&&t>=this.load.start+7.7){
+   if(this.picking&&t>=this.load.start+returnTimes.scan-.05){
      this.mode='closing';this.lock=t
    }
    if(this.mode==='closing'){
@@ -99,13 +103,13 @@ export class Yard{
  }
 }
 export function returnPose(u,t){
- const s=t-u.start,z=RMA
+ const s=t-u.start,z=RMA,{scan,scanned,corner,across,end}=returnTimes
  if(s<0)return consignment(u.yard)
- if(s<7.75)return [-86.51+14.21*ramp(s,7.75),.94,z,0]
- if(s<12.65)return [-72.3,.94,z,0]
- if(s<16)return [-72.3+4.55*ramp(s-12.65,3.35),.94,z,0]
- if(s<21.6)return [-67.75,.94,z+(70.75-z)*ramp(s-16,5.6),0]
- return [-67.75+3.75*ramp(s-21.6,3),.94,70.75,0]
+ if(s<scan)return [-86.51+14.21*ramp(s,scan),.94,z,0]
+ if(s<scanned)return [-72.3,.94,z,0]
+ if(s<corner)return [-72.3+4.55*ramp(s-scanned,corner-scanned),.94,z,0]
+ if(s<across)return [-67.75,.94,z+(70.75-z)*ramp(s-corner,across-corner),0]
+ return [-67.75+3.75*ramp(s-across,end-across),.94,70.75,0]
 }
 export function yardStatus(y){
  return ({clear:'Einfahrt frei',arrive:'Vorfahrt für Schleppzug',reverse:'Rückwärts an die Rampe',secured:'Tor öffnen · Brücke ausfahren',ready:'Verriegelt · Warte auf Freigabe',unloading:'Entladung',closing:'Brücke einziehen · Tor schliessen',release:'Ausfahrt reservieren',depart:'Abfahrt'})[y.mode]

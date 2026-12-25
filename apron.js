@@ -1,8 +1,9 @@
-import {HDRLoader} from 'three/addons/loaders/HDRLoader.js'
-import {RMA,lorry,road,yardStatus} from './yard.js'
+import {finishOf} from './lighting.js'
+import {shell,court,southDocks} from './plan.js'
+import {RMA,lorry,returnTimes,reverseTime,road,yardStatus} from './yard.js'
 import {machine} from './machines.js'
 import {surface} from './surfaces.js'
-import pack from './studio/pbr.json'
+import {buildForecourt,weatheredGround,wornPaint,trapezoid} from './forecourt.js'
 
 // One asphalt atlas, even for the curved tyre tracks. The paths are sampled
 // from the same kingpin, bogie and tug trajectories as the physical vehicles.
@@ -11,8 +12,8 @@ function pavement(T){
  const c=document.createElement('canvas')
  c.width=2048;c.height=4096
  const a=c.getContext('2d')
- a.scale(c.width/118,c.height/265);a.translate(197.75,84.5)
- a.fillStyle='#fff';a.fillRect(-198,-85,119,266)
+ a.scale(c.width/118,c.height/court.length);a.translate(197.75,-court.from)
+ a.fillStyle='#fff';a.fillRect(-198,court.from-1,119,court.length+2)
  let seed=87666
  const rand=()=>((seed=seed*16807%2147483647)/2147483647)
  function arc(path,width,alpha,colour='#121518'){
@@ -20,7 +21,7 @@ function pavement(T){
    path.forEach(([x,z],i)=>i?a.lineTo(x,z):a.moveTo(x,z))
    a.lineWidth=width;a.strokeStyle=colour;a.globalAlpha=alpha;a.stroke()
  }
- const list=Array.from({length:226},(_,i)=>lorry(39*i/225))
+ const list=Array.from({length:226},(_,i)=>lorry(reverseTime*i/225))
  for(const side of [-1,1]){
    for(const d of [-1.56,-2.89,-4.22,-11.57,-14.63]){
      const track=list.map(({x,z,yaw,joint})=>{
@@ -31,12 +32,12 @@ function pavement(T){
      arc(track,.71,.029);arc(track,.325,.09)
      for(const j of [-.103,.084])arc(track.map(([x,z])=>[x,z+j]),.058,.048)
    }
-   const track=Array.from({length:399},(_,i)=>{
+   const track=Array.from({length:571},(_,i)=>{
      const [x,z,r]=road(i)
      return [x+side*.59*Math.cos(r),z-side*.59*Math.sin(r)]
    })
    arc(track,.62,.14);arc(track,.219,.17)
-   for(const b of [-35,-25,-15,RMA,70.75,85.75,100.75,116.75,131.75,146.75]){
+   for(const b of [...southDocks,RMA,70.75,85.75,100.75,116.75,131.75,146.75]){
      for(let i=0;i<12;i++){
        const offset=b+side*(1+rand()*.24-.12)
        arc([[-81-rand()*4,offset],[-90,offset+rand()*.19-.09],[-97-rand()*10,offset+rand()*1.9-.95]],.34,.036)
@@ -44,70 +45,44 @@ function pavement(T){
    }
  }
  // Deposits on the loading bays and expansion cuts by the concrete plinth.
- for(let i=0;i<3600;i++){
-   const x=-148+rand()*67,z=-59+rand()*213
+ for(let i=0;i<4900;i++){
+   const x=-148+rand()*67,z=shell.from+rand()*shell.length
    a.globalAlpha=.03+.16*rand();a.fillStyle='#2f312f'
    a.beginPath();a.ellipse(x,z,.02+rand()**3*.34,.013+rand()**3*.166,rand()*3,0,2*Math.PI);a.fill()
  }
- for(let i=0;i<24;i++)arc([[-81,i*9.2-56],[-104,i*9.2-56]],.065,.42)
- for(const x of [-82,-104])arc([[x,-61],[x,159]],.085,.29)
+ for(let i=0;i<25;i++)arc([[-81,i*9.2+shell.from+3],[-104,i*9.2+shell.from+3]],.065,.42)
+ for(const x of [-82,-104])arc([[x,shell.from],[x,shell.to]],.085,.29)
  const map=new T.CanvasTexture(c)
  map.anisotropy=8
  return map
 }
 
 export function buildApron(stock,api){
- const {T,scene,daylight,box,tube,glow,group,pallet,shadow,sign,logoPlate,round,cube,paint,K,D,W,S,Y,red,solid,bed,transfer,panel,post}=api
+ const {T,scene,daylight,tube,glow,group,pallet,shadow,sign,logoPlate,round,cube,paint,K,D,W,S,Y,red,solid,bed,transfer,panel,post}=api
+ const paintMark=wornPaint(T,daylight)
+ // Everything thinner than a paint film at yard level is a road marking.
+ const box=(x,y,z,w,h,d,c,p=scene,rz=0,geo=cube,m,...r)=>api.box(x,y,z,w,h,d,c,p,rz,geo,p===scene&&y<-1.17&&h<.02?paintMark:m,...r)
  const y=stock.yard,z=RMA,pi=Math.PI,both=[-1,1],blue=0x1c425c,orange=0xe1791b
- if(globalThis.studioImage||typeof Image!=='undefined'){
-   const h=new HDRLoader().parse(Uint8Array.from(atob(pack.sky),c=>c.charCodeAt(0)).buffer)
-   const sky=new T.DataTexture(h.data,h.width,h.height,T.RGBAFormat,h.type)
-   sky.flipY=true;sky.mapping=T.EquirectangularReflectionMapping
-   sky.minFilter=sky.magFilter=T.LinearFilter;sky.needsUpdate=true
-   scene.background=sky;scene.backgroundIntensity=.59
- }
- const asphalt=new T.MeshStandardMaterial({map:surface('yard',20,45,true),normalMap:surface('track',20,45),roughness:.78})
- daylight(asphalt)
+ const asphalt=new T.MeshStandardMaterial({map:surface('yard',20,61,true),normalMap:surface('track',20,61),roughness:.78})
+ finishOf.set(asphalt,false);daylight(asphalt)
  const paving=pavement(T)
- if(paving){
-   const initial=asphalt.onBeforeCompile
-   asphalt.onBeforeCompile=shader=>{
-     initial(shader)
-     shader.uniforms.abraded={value:paving}
-     shader.fragmentShader='uniform sampler2D abraded;\n'+shader.fragmentShader
-       .replace('#include <map_fragment>',`#include <map_fragment>
-         float wear=texture2D(abraded,vec2((hallPos.x+197.75)/118.,(180.5-hallPos.z)/265.)).r;
-         diffuseColor.rgb*=wear*vec3(.83,.872,.936);
-       `)
-       .replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
-         roughnessFactor=clamp(roughnessFactor*(.14+.86*wear),.36,.9);`)
-   }
- }
- const ground=new T.Mesh(new T.PlaneGeometry(118,265),asphalt)
- ground.position.set(-138.75,-1.196,48);ground.rotation.x=-pi/2;ground.receiveShadow=true;scene.add(ground)
- box(-80,-.6,48,.31,1.19,222,0x696f71)
- for(const s of both){
-   box(-139,-.68,48+s*128,116,1.09,.314,D)
-   for(let i=0;i<32;i++)box(-83-3.55*i,.199,48+s*128,.146,2.72,.145,S)
-   for(let i=0;i<6;i++)box(-139,.257+i*.201,48+s*128,115,.072,.074,S)
- }
+ if(paving&&api.yardMirror)weatheredGround(asphalt,{paving,mirror:api.yardMirror})
+ const ground=new T.Mesh(new T.PlaneGeometry(118,court.length),asphalt)
+ if(api.yardMirror)api.yardMirror.ground=ground
+ ground.position.set(-138.75,-1.196,court.mid);ground.rotation.x=-pi/2;ground.receiveShadow=true;scene.add(ground)
+ box(-80,-.6,shell.mid,.31,1.19,shell.length,0x696f71)
  // Covered access drive at the edge of the site, with an open bay for the articulated truck.
- box(-185,5,48,4,12.4,248,0x7a8892)
+ box(-185,5,(-34+268)/2,4,12.4,302,0x7a8892)
  for(const s of both){
-   const l=s>0?105:79
+   const l=s>0?229:41
    box(-161,4.291,23+s*(l/2+16),32,10.95,l,0x8b999d)
-   for(let i=0;i<l-4;i+=4){
-     const a=23+s*(i+18)
-     box(-144.89,4.31,a,.23,10.93,.194,S)
-     box(-144.837,7.41,a+1.97*s,.11,1.38,3.71,blue)
-   }
  }
  box(-161,8.521,23,32,2.441,32,0x647e89)
- sign('Z U F A H R T    02',-144.948,8.523,24,8.12,1.12,scene,pi/2,'#182d3f','white')
+ sign('Z U F A H R T    02',-144.70,8.62,23,8.12,.86,scene,pi/2,'#182d3f','white')
  for(const x of [-109.25,-130.75]){
-   for(let i=0;i<39;i++)for(const s of both)box(x+s*1.79,-1.189,-39+i*4,.107,.009,2.218,W)
-   for(let i=0;i<5;i++){
-     const a=[-44,-5,20,79,120][i]
+   for(let i=0;i<63;i++)for(const s of both)box(x+s*1.79,-1.189,-8+i*4,.107,.009,2.218,W)
+   for(let i=0;i<7;i++){
+     const a=[-14,20,79,120,165,210,249][i]
      tube(x-4.93,4.44,a,.179,11.21,.179,S)
      for(const s of both){
        box(x-4.93,10.021,a+s*.66,.15,.149,1.412,D)
@@ -134,7 +109,7 @@ export function buildApron(stock,api){
      lights.push(light)
    }
    signals.push(lights)
-   for(const c of [-12,32,60,104]){
+   for(const c of [32,60,104,150,204]){
      box(x,-1.187,c,.111,.009,2.812,W)
      for(const s of both)box(x+s*.303,-1.186,c+.856*dir,.126,.01,1.131,W,scene,0,cube,paint,0,-.556*s*dir)
    }
@@ -142,16 +117,7 @@ export function buildApron(stock,api){
    for(let j=0;j<19;j++)box(-81.88-j*1.047,-1.187,z+2.424*dir,.172,.009,1.104,Y,scene,0,cube,paint,0,.491*dir)
  }
  sign('R 01',-101.609,-1.178,z,2.761,1.674,scene,-pi/2,'transparent','#ffcf21',-pi/2)
- for(const s of both){
-   box(-119,8.681,48+s*139,122,19.772,11,0x7e8997)
-   box(-119,17.377,48+s*133.424,122,.94,.27,0x566371)
-   for(let k=0;k<22;k++){
-     const x=-177+k*5.527
-     box(x,8.743,48+s*133.371,.203,19.766,.275,S)
-     box(x+2.731,12.611,48+s*133.456,5.207,1.94,.114,blue)
-   }
- }
- for(const a of [-35,-25,-15,z,...stock.lanes.map(l=>l.z-2.25)]){
+ for(const a of [...southDocks,z,...stock.lanes.map(l=>l.z-2.25)]){
    for(const s of both)box(-91.761,-1.188,a+s*1.801,22.9,.011,.139,a===z?Y:W)
    shadow(-8,0,23,5,group(-80,-1.196,a))
  }
@@ -159,36 +125,40 @@ export function buildApron(stock,api){
  // at the gate office and ribbon glazing mirror the actual HDR horizon.
  const glass=new T.MeshStandardMaterial({color:0x2a4155,roughness:.127,metalness:.35})
  daylight(glass)
- if(scene.background?.isTexture){
+ if(api.sky?.isTexture){
    const initGlass=glass.onBeforeCompile
    glass.onBeforeCompile=q=>{
      initGlass(q)
-     q.uniforms.yardSky={value:scene.background}
-     q.fragmentShader='uniform sampler2D yardSky;\n'+q.fragmentShader
+     q.uniforms.yardSky={value:api.sky}
+     q.fragmentShader='uniform sampler2D yardSky;uniform vec3 paneSky;\n'+q.fragmentShader
        .replace('#include <opaque_fragment>',`
          vec3 reflection=reflect(normalize(hallPos-cameraPosition),inverseTransformDirection(normal,viewMatrix));
          vec2 skyCoord=vec2(atan(reflection.z,reflection.x)*.15915494+.5,asin(clamp(reflection.y,-1.,1.))*.31830988+.5);
-         vec3 skyTint=min(vec3(3.),texture2D(yardSky,skyCoord).rgb);
+         vec3 skyTint=min(vec3(3.),texture2D(yardSky,skyCoord).rgb)*mix(paneSky,vec3(1.),step(.99,paneSky.x));
+         if(paneSky.x<.99)skyTint=mix(vec3(dot(skyTint,vec3(.3,.5,.2))),skyTint,.25);
          float rim=1.-max(0.,dot(normal,normalize(vViewPosition)));
          outgoingLight=.36*outgoingLight+skyTint*vec3(.175,.238,.29)*(.49+rim*rim*2.16);
          #include <opaque_fragment>
        `)
    }
  }
- const docks=[-35,-25,-15,z,...stock.lanes.map(l=>l.z-2.25)]
+ const docks=[...southDocks,z,...stock.lanes.map(l=>l.z-2.25)]
  const zinc=0x8f9eaa,slate=0x374956,anthracite=0x233038
- const wall=(y,h,c,dx=.14)=>box(-80.119-dx/2,y,48,dx,h,222,c)
- wall(16.87,6.42,0xb3bfc5)
+ // Trapezoidal sheet as a filtered map. Modelled ribs would alias in the distance.
+ for(const [y,h] of [[16.87,6.42],[7.193,5.297]]){
+   const m=new T.Mesh(new T.PlaneGeometry(shell.length,h),trapezoid(api,h))
+   m.rotation.y=-pi/2;m.position.set(-80.262,y,shell.mid);m.receiveShadow=true;scene.add(m)
+ }
+ const wall=(y,h,c,dx=.14)=>box(-80.119-dx/2,y,shell.mid,dx,h,shell.length,c)
  wall(20.237,.311,slate,.434)
  wall(19.923,.148,0x57646a,.37)
  wall(11.834,3.63,anthracite)
  wall(9.942,.191,slate,.316)
  wall(13.61,.147,slate,.316)
- wall(7.193,5.297,zinc)
  wall(5.183,1.27,slate,.166)
  wall(5.836,.058,Y,.179)
  wall(6.04,.203,0x63717c,.194)
- for(let b=-60;b<=156;b+=6){
+ for(let b=shell.from+3;b<shell.to;b+=6){
    for(const h of [10.959,12.681]){
      box(-80.289,h,b,.096,1.612,5.913,0x798c9f,scene,0,cube,glass)
      for(const j of [-1,1])box(-80.337,h,b+j,.062,1.703,.049,D)
@@ -196,18 +166,14 @@ export function buildApron(stock,api){
    box(-80.35,11.816,b-2.97,.181,3.674,.136,slate)
    box(-80.331,11.815,b,.107,.081,5.98,D)
    box(-80.288,7.949,b-.012,.071,3.696,.087,0x75818b)
-   for(let i=0;i<12;i++){
-     box(-80.281,16.832,b+i*.5-2.88,.063,6.033,.067,0x929fa8)
-     box(-80.268,7.993,b+i*.5-2.88,.048,3.677,.056,0x9daab4)
-   }
  }
- for(let a=-62.75;a<159;a+=.5){
+ for(let a=shell.from+.25;a<shell.to;a+=.5){
    if(docks.some(k=>Math.abs(a-k)<2.19))continue
    box(-80.173,2.265,a,.129,4.514,.497,0x667782)
    box(-80.249,2.275,a-.151,.062,4.508,.082,0x62717b)
  }
  // Rainwater stacks and protection sleeves are set back from all door seals.
- for(const a of [-59,-41,-9,9,27,41,57.8,78,93,108,124,140,156]){
+ for(const a of [59.4,78,93,108,124,140,156,178,192,202,214,230,246,262,278,284.6]){
    tube(-80.504,9.416,a,.196,20.686,.196,S)
    tube(-80.504,-.024,a,.301,2.293,.301,Y)
    for(const h of [.074,.494,.914])tube(-80.504,h,a,.312,.147,.312,K)
@@ -218,15 +184,15 @@ export function buildApron(stock,api){
  }
  // A small dispatch office and footbridge access add scale to the west wall.
  for(let i=0;i<5;i++){
-   const a=43.092+i*2.913
+   const a=161.592+i*2.913
    box(-80.298,2.044,a,.094,2.527,2.903,D)
    for(const s of both)box(-80.357,2.046,a+.702*s,.083,2.404,1.327,W,scene,0,cube,glass)
    box(-80.492,.833,a,.481,.087,2.896,S)
  }
- box(-80.912,3.591,48.917,1.419,.127,14.884,slate)
- box(-80.391,7.48,49,.181,2.77,12.289,D)
- logoPlate(-80.491,7.48,49,12.1,scene,-pi/2)
- sign('A    /    WEST',-80.311,5.174,48.928,7.932,.861,scene,-pi/2,'#283541','white')
+ box(-80.912,3.591,167.417,1.419,.127,14.884,slate)
+ box(-80.391,7.48,167.5,.181,2.77,12.289,D)
+ logoPlate(-80.491,7.48,167.5,12.1,scene,-pi/2)
+ sign('A    /    WEST',-80.311,5.174,167.428,7.932,.861,scene,-pi/2,'#283541','white')
  box(-80.359,5.812,67.1,.217,2.496,1.975,anthracite)
  for(const s of both){
    box(-80.48,5.787,67.1+s*.421,.056,2.36,.823,0x687882)
@@ -236,43 +202,15 @@ export function buildApron(stock,api){
  sign('WEST   /   01',-80.412,7.424,67.1,2.31,.511,scene,-pi/2,'#172c3e','white')
  for(const [i,b] of docks.entries()){
    if(b===z)continue
-   const label='WE  '+String(i<3?i+3:i+9).padStart(2,'0')
+   const label='WE  '+String(i<3?i+7:i-3).padStart(2,'0')
    box(-80.349,5.169,b,.124,1.11,3.313,K)
    sign(label,-80.418,5.171,b,3.113,.952,scene,-pi/2,'#1e2f3d','white')
    box(-80.576,4.147,b,.941,.607,4.189,anthracite)
-   // The parked tractors at WE 13–18 share the existing interior trailers.
-   // Units waiting at the container ramps have the shorter chassis.
+   // The parked units share the interior trailers of the docks.
    const long=i<7,end=long?-93.62:-92.19
-   const front=end-3.28,paintwork=i%3===1?0x53667c:0xcdd3d7
-   box(front+.53,-.512,b,1.212,.353,2.462,D,scene,0,round)
-   box(front+.194,.851,b,.579,1.142,2.45,anthracite,scene,0,round)
-   box(front-.003,1.164,b,.268,.862,2.256,0x526778,scene,0,cube,glass)
-   // A short bonnet and mudguards extend over the forward steering axle.
-   box(front-.328,.172,b,1.147,.794,2.481,paintwork,scene,0,round)
-   box(front-.88,.129,b,.104,.663,1.647,D,scene,0,round)
-   box(front-.813,-.341,b,.254,.337,2.561,slate,scene,0,round)
-   for(let j=0;j<6;j++)box(front-.942,-.123+j*.096,b,.046,.032,1.56,S)
-   box(front+.452,1.678,b,1.174,.108,2.593,K,scene,0,round)
-   box(front+1.705,2.035,b,1.991,.895,2.458,paintwork,scene,0,round)
-   box(front+2.001,2.424,b,1.402,.676,2.403,paintwork,scene,.17,round)
-   box(front+1.605,-.729,b,1.992,.298,2.307,D)
-   for(const shift of [-.777,0,.777])glow(front+.051,1.967,b+shift,.071,.061,.112,0xffdd85)
    for(const k of both){
      box(-80.616,1.924,b+1.852*k,.876,3.843,.361,K)
      box(-81.053,1.881,b+1.853*k,.021,1.849,.087,Y)
-     box(front+1.212,.439,b+k*1.282,2.234,.764,.079,paintwork,scene,0,round)
-     box(front+1.076,1.186,b+k*1.289,1.599,.748,.081,S,scene,0,cube,glass)
-     box(front+2.004,1.109,b+k*1.296,.095,.914,.088,K)
-     box(front+.328,1.266,b+k*1.368,.111,.701,.223,D,scene,0,round)
-     box(front+1.869,.644,b+k*1.327,.207,.043,.048,D)
-     box(front+2.916,-.545,b+k*1.092,.785,.589,.292,S,scene,0,round)
-     box(front+1.421,-.061,b+k*1.111,1.436,.152,.441,D,scene,0,round)
-     tube(front+1.421,-.653,b+k*1.102,1.066,.421,1.066,K,scene,0,pi/2)
-     tube(front+1.421,-.653,b+k*1.317,.597,.04,.597,S,scene,0,pi/2)
-     tube(front+1.421,-.653,b+k*1.354,.297,.074,.297,slate,scene,0,pi/2)
-     box(front-.095,-.076,b+k*1.11,1.341,.117,.438,D,scene,0,round)
-     box(front+.748,-.566,b+k*1.153,.321,.769,.216,slate,scene,0,round)
-     glow(front-.925,.114,b+k*1.021,.084,.14,.331,0xffedcc)
      box(end+.384,.352,b+k*1.389,.317,2.271,.063,slate)
      for(const h of [-.62,-.378])box(end+6.512,h,b+1.167*k,4.78,.137,.067,S)
      if(long){
@@ -285,6 +223,7 @@ export function buildApron(stock,api){
    box(-80.814,5.94,b,1.193,.146,4.414,D)
    glow(-81.126,5.857,b,.144,.041,3.879,0xffe8cf)
  }
+ buildForecourt(api,{docks,glass,paintMark,longDock:i=>docks[i]===z?0:i<7?11.42:10.02})
  // Access bridge, wind bracing and kick plates. All columns clear the tug lanes.
  const grate=new T.MeshStandardMaterial({color:0xcdd5d9,metalness:.54,roughness:.42})
  daylight(grate)
@@ -333,7 +272,27 @@ export function buildApron(stock,api){
      box(x-.457,3.677,67.1+s*.863,1.394,.124,.127,S,scene,-.79)
    }
  }
- for(const h of [5.178,5.699])tube(-118.318,h,67.1,.051,1.89,.051,Y,scene,0,pi/2)
+ // Beyond the staff gate the bridge crosses the lanes as a truss up to the freight building.
+ {
+  const from=-118.4,to=-144.98,m=(from+to)/2,l=from-to
+  box(m,4.448,67.1,l,.258,1.96,D);box(m,4.593,67.1,l,.034,1.773,0x6f7b82)
+  for(const s of both){
+   const g=67.1+s*.95
+   box(m,4.26,g,l,.30,.12,slate);box(m,5.74,g,l,.13,.12,slate);box(m,5.2,g-.07*s,l,.05,.04,Y)
+   const n=12,step=l/n
+   for(let i=0;i<=n;i++)box(from-i*step,5.0,g,.09,1.4,.09,slate)
+   for(let i=0;i<n;i++)box(from-(i+.5)*step,5.0,g,Math.hypot(step,1.34),.07,.06,slate,scene,(i%2?1:-1)*Math.atan(1.34/step))
+  }
+  for(const x of [-119.4]){for(const s of both){box(x,1.45,67.1+s*.86,.26,5.3,.26,D);box(x,-.2,67.1+s*.86,.34,2,.34,Y)}}
+  // Portal and steel door of the freight building.
+  box(-144.86,5.86,67.1,.3,2.66,2.3,slate);box(-144.69,5.68,67.1,.06,2.1,1.06,0x8a979f);box(-144.65,5.62,66.72,.05,.05,.16,K);glow(-144.6,7.08,67.1,.16,.06,.9,0xffedc8)
+  // Gate at the end of the visitors' part.
+  for(const h of [4.82,5.178,5.699])tube(-118.318,h,67.1,.051,1.80,.051,Y,scene,0,pi/2)
+  for(let k=-3;k<4;k++)tube(-118.318,5.26,67.1+k*.24,.022,.88,.022,S)
+  sign('NUR PERSONAL SPEDITION',-118.27,5.42,67.1,1.15,.2,scene,pi/2,'#ffd400','#14202a')
+ }
+ // Base plates with anchors under every column.
+ for(let i=0;i<9;i++)for(const s of both){const x=-81.25-i*4.5,g=67.1+s*.863;box(x,-1.178,g,.46,.03,.46,S);for(const u of both)for(const v of both)tube(x+u*.18,-1.15,g+v*.18,.03,.05,.03,D)}
  sign('R01    ·    RETOUREN',-90.24,4.302,66.08,3.985,.331,scene,pi,'#203240','white')
  // R01: segmented door, dock seal and hinged bridge with powered rollers.
  for(const s of both){
@@ -346,6 +305,9 @@ export function buildApron(stock,api){
    box(-80+s*.232,5.23,z,.271,1.154,4.205,D)
  }
  box(-80.239,4.277,z,.546,.445,3.797,K)
+ // Compression foam seal. The parked trailer presses against it on three sides.
+ for(const s of both){box(-80.07,1.98,z+1.50*s,.24,3.96,.52,0x23282c);for(let k=0;k<6;k++)box(-80.194,.55+k*.6,z+1.50*s,.008,.05,.50,0x15191c);box(-80.196,1.98,z+1.27*s,.010,3.7,.035,Y)}
+ box(-80.07,3.68,z,.24,.82,3.52,0x23282c)
  const door=group(-79.863,0,z),bridge=group(-79.37,.94,z)
  for(let i=0;i<13;i++){
    box(0,.172+i*.343,0,.119,.338,3.758,0xabb4ba,door)
@@ -375,31 +337,7 @@ export function buildApron(stock,api){
  // Fifth wheel articulation, landing legs, side protection, tridem and load floor.
  const trailer=group(),tractor=group(-11.42,0,0,trailer),tyres=[]
  tractor.add(machine('Tractor',daylight).clone())
- // The painted cab shell and mirrors come from Blender. These smaller
- // components are instanced in the coordinate system of the fifth wheel.
- box(-4.692,1.744,0,.037,.869,2.159,0x82959b,tractor,-.148,cube,glass)
  for(const s of both){
-   box(-3.677,1.814,s*1.283,1.236,.802,.021,0x8796a1,tractor,-.118,cube,glass)
-   box(-3.032,1.757,s*1.292,.057,.955,.022,K,tractor,-.118)
-   box(-3.2,.008,s*1.249,1.586,.082,.089,slate,tractor)
-   box(-3.532,.448,s*1.243,1.889,.133,.064,blue,tractor)
-   box(-2.761,.97,s*1.264,.295,.057,.032,K,tractor,0,round)
-   box(-2.77,.991,s*1.292,.157,.022,.024,S,tractor)
-   for(const u of [.25,.43])box(-3.329,u,s*1.27,1.169,.036,.073,D,tractor)
-   box(-2.496,.808,s*1.182,.064,1.303,.142,D,tractor)
-   box(-2.642,.199,s*1.204,.381,.044,.156,slate,tractor)
-   for(const h of [.099,-.132,-.339]){
-     box(-4.05,h,s*1.247,.572,.071,.137,D,tractor)
-     box(-4.05,h+.04,s*1.249,.551,.018,.129,S,tractor)
-   }
-   box(-3.98,2.779,s*.845,.694,.194,.456,Y,tractor,-.14,round)
-   box(-4.157,2.851,s*1.166,.203,.126,.166,anthracite,tractor,-.14,round)
-   box(-3.621,2.839,s*1.172,.189,.109,.151,Y,tractor,-.14,round)
-   box(-3.089,2.841,s*1.172,.184,.104,.149,Y,tractor,-.14,round)
-   box(-4.714,1.494,s*.546,.031,.028,.864,D,tractor,0,cube,paint,.106*s)
-   box(-4.718,1.371,s*.564,.026,.018,.522,K,tractor,0,cube,paint,.412*s)
-   box(-4.628,2.287,s*.982,.172,.049,.118,D,tractor)
-   for(const h of [2.651,2.746])box(-3.714,h,s*.694,.118,.039,.423,K,tractor)
    for(const a of [-1.56,-2.89,-4.22]){
      box(a,-.047,1.014*s,1.166,.041,.533,anthracite,trailer)
      box(a+.592,-.387,1.015*s,.036,.721,.391,K,trailer)
@@ -413,15 +351,10 @@ export function buildApron(stock,api){
    }
    for(let j=0;j<8;j++)box(-.447-j*1.636,3.382,s*.997,.081,.024,.47,S,trailer)
    box(-6.33,3.385,s*1.256,12.605,.036,.072,zinc,trailer)
-   logoPlate(-3.312,.941,s*1.321,.825,tractor,s===1?0:pi)
+   logoPlate(-3.66,.76,s*1.259,.62,tractor,s===1?0:pi)
  }
- box(-4.682,2.335,0,.275,.094,2.376,D,tractor,0,round)
- box(-3.111,3.009,0,.857,.095,.798,D,tractor,-.14,round)
- box(-3.122,3.047,0,.776,.091,.704,0x485155,tractor,-.14,round)
- box(-4.788,1.094,0,.049,.169,1.922,slate,tractor)
- sign('CH  ·  924 108',-4.755,-.166,0,.597,.121,tractor,-pi/2,'#ececea','#18232c')
- box(-4.482,2.513,0,.377,.23,.757,D,tractor,0,round)
- sign('R01',-4.673,2.512,0,.732,.225,tractor,-pi/2,'#152b3c','#ffe64a')
+ sign('CH  ·  924 108',-4.765,-.166,0,.597,.121,tractor,-pi/2,'#ececea','#18232c')
+ sign('R01',-4.69,1.21,0,.42,.13,tractor,-pi/2,'#152b3c','#ffe64a')
  const reverse=group(0,0,0,trailer)
  for(const s of both)glow(-.008,.422,1.089*s,.04,.069,.222,0xffeec9,reverse)
  function wheel(parent,x,s){
@@ -477,15 +410,18 @@ export function buildApron(stock,api){
  }
  // Electric tractor and two coupled roller cages. Each axle samples the same
  // arc-length path. The draw bars bridge the changing chord in the turns.
- const train=[],bars=[]
+ const train=[],bars=[],rollers=[]
  for(let i=0;i<3;i++){
    const p=group()
    train.push(p)
    shadow(0,0,2.819,4.412,p)
-   box(0,.307,0,1.348,.254,2.379,i?D:Y,p,0,round)
+   box(0,.307,0,i?1.348:1.02,.254,2.379,D,p,0,round)
    for(const s of both)for(const n of both){
-     tube(.601*s,.207,n*.786,.414,.215,.414,K,p,pi/2)
-     tube(.705*s,.207,n*.786,.274,.047,.274,S,p,pi/2)
+     const w=group(.601*s,.207,n*.786,p);rollers.push(w)
+     tube(0,0,0,.414,.215,.414,K,w,pi/2)
+     tube(.104*s,0,0,.262,.02,.262,S,w,pi/2);tube(.112*s,0,0,.10,.03,.10,D,w,pi/2)
+     for(let k=0;k<5;k++)tube(.115*s,.085*Math.cos(k*pi*.4),.085*Math.sin(k*pi*.4),.024,.014,.024,D,w,pi/2)
+     for(let k=0;k<12;k++)box(0,.2035*Math.cos(k*pi/6),.2035*Math.sin(k*pi/6),.216,.010,.045,0x24282b,w,0,cube,paint,k*pi/6)
    }
    if(i){
      for(const h of [.441,1.683])for(const s of both){
@@ -501,19 +437,37 @@ export function buildApron(stock,api){
      box(0,0,0,.108,.096,1,S,bar)
      bars.push(bar)
    }else{
-     box(0,.659,-.098,1.342,.581,2.183,Y,p,0,round)
-     box(0,1.124,.077,1.172,.398,1.52,K,p,0,round)
-     box(0,1.347,.182,.591,.137,.49,S,p,0,round)
-     tube(0,1.48,.182,.247,.15,.247,D,p)
-     glow(0,1.583,.182,.209,.062,.209,orange,p)
+     // Autonomous tow tractor: battery hood, wheel arches, sensor mast, safety
+     // scanners at three corners, bumper strip and coupling.
+     box(0,.63,.50,.98,.42,1.18,Y,p,0,round);box(0,.88,.42,.86,.14,.92,Y,p,0,round);box(0,.955,.42,.52,.016,.60,K,p)
+     box(0,.60,-.60,.98,.36,.92,D,p,0,round);box(0,.79,-.60,.90,.02,.84,0x4a5258,p)
+     box(0,.70,-1.06,1.0,.36,.20,Y,p,0,round)
      for(const s of both){
-       logoPlate(.678*s,.688,-.068,.936,p,s*pi/2)
-       glow(.394*s,.68,1.001,.29,.049,.042,W,p)
-       glow(.394*s,.68,-1.193,.29,.049,.042,red,p)
+       for(const n of both){box(.60*s,.455,n*.786,.23,.05,.54,K,p,0,round);for(const e of both)box(.60*s,.36,n*.786+e*.265,.23,.17,.03,K,p)}
+       box(.505*s,.62,-.52,.02,.24,.62,Y,p);for(let k=0;k<6;k++)box(.518*s,.55+k*.028,-.52,.012,.012,.44,K,p)
+       tube(.54*s,.30,1.20,.15,.055,.15,Y,p);tube(.54*s,.245,1.20,.13,.05,.13,0x0b0e11,p);tube(.54*s,.20,1.20,.15,.04,.15,Y,p)
+       box(.518*s,.40,0,.02,.07,.9,K,p);glow(.522*s,.445,0,.012,.018,.86,0x2f9cff,p)
+     }
+     box(0,.25,1.235,.90,.15,.07,K,p,0,round);for(let k=-3;k<=3;k++)box(k*.125,.25,1.272,.055,.10,.006,Y,p)
+     box(0,1.36,-.12,.16,1.16,.10,D,p,0,round);box(0,1.96,-.12,.66,.09,.26,Y,p,0,round)
+     tube(0,2.06,-.12,.15,.11,.15,0x0e1215,p);tube(0,2.125,-.12,.16,.02,.16,D,p)
+     for(const s of both){box(.27*s,1.89,.02,.09,.05,.05,K,p);tube(.27*s,1.89,.05,.032,.02,.032,0x35546b,p,0,pi/2)}
+     tube(.24,2.03,-.12,.09,.05,.09,D,p);glow(.24,2.09,-.12,.08,.08,.08,orange,p)
+     box(0,1.28,-.195,.36,.25,.05,K,p,0,round);glow(0,1.29,-.222,.30,.18,.004,0x1f6f84,p)
+     tube(.14,1.09,-.185,.05,.04,.05,red,p,0,pi/2);box(.14,1.09,-.172,.075,.075,.02,Y,p)
+     box(0,.33,-1.22,.12,.10,.16,S,p);tube(0,.40,-1.26,.035,.18,.035,S,p)
+     for(const s of both){
+       logoPlate(.496*s,.66,.55,.72,p,s*pi/2)
+       glow(.33*s,.60,1.087,.20,.045,.012,W,p)
+       glow(.36*s,.72,-1.163,.16,.05,.012,red,p)
      }
    }
  }
  const v=new T.Vector3(),u=new T.Vector3()
+ // Lights at night: dipped beams, tail lamps and the reversing light on the ground.
+ api.nightlights?.vehicle(tractor,{front:4.76,half:.95,lamp:-.25,floor:-1.196,dir:-pi/2,length:19,width:10})
+ api.nightlights?.vehicle(trailer,{back:0,half:1.0,tail:.30,floor:-1.196,dir:-pi/2,reversing:()=>y.mode==='reverse'})
+ api.nightlights?.vehicle(train[0],{front:1.09,half:.33,lamp:.60,length:8,width:4.8,size:.36})
  return t=>{
    const a=lorry(y.progress)
    trailer.position.set(a.x,0,a.z);trailer.rotation.y=a.yaw;tractor.rotation.y=a.joint
@@ -524,6 +478,7 @@ export function buildApron(stock,api){
      wheel.rotation.x=(a.d+wheel.position.z*a.yaw)/.539
      if(wheel.parent===tractor&&wheel.position.x< -2)wheel.rotation.y=-pi/2+a.steer
    }
+   for(const w of rollers)w.rotation.x=y.tug/.207
    train.forEach((p,i)=>{
      const [x,b,r]=road(y.tug-i*3.152)
      p.position.set(x,-1.196,b);p.rotation.y=r
@@ -542,8 +497,8 @@ export function buildApron(stock,api){
    bridge.rotation.z=pi/2*(1-y.bridge)
    green.visible=y.safe;stop.visible=!green.visible
    const age=t-(y.load?.start??Infinity)
-   scan.visible=age>=7.75&&age<=12.65
-   if(scan.visible)scan.position.x=-72.3-.572*Math.cos((age-7.75)*pi/4.9)
+   scan.visible=age>=returnTimes.scan&&age<=returnTimes.scanned
+   if(scan.visible)scan.position.x=-72.3-.572*Math.cos((age-returnTimes.scan)*pi/4.9)
    screen.draw(scan.visible?'Identität prüfen':yardStatus(y),['Sendung     '+(y.load?.restock||'–'),'Wiedereingelagert     '+stock.stats.restored+' PL',y.safe?'Brücke verriegelt':'Tor gesichert'],!!scan.visible)
  }
 }

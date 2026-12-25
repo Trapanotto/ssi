@@ -1,11 +1,11 @@
 // Standalone fine-grained check of the shared fleet and its payload handoffs.
 const assert=require('node:assert/strict')
 const F=(()=>{const module={exports:{}};eval(require("esbuild").buildSync({entryPoints:['flow.js'],platform:'node',bundle:true,write:false}).outputFiles[0].text);return module.exports})()
-const bots=Array.from({length:54},()=>({position:{set(x,y,z){this.x=x;this.z=z},distanceTo(p){return Math.hypot(this.x-p.x,this.z-p.z)}},rotation:{}}))
+const bots=Array.from({length:F.lanes*3},()=>({position:{set(x,y,z){this.x=x;this.z=z},distanceTo(p){return Math.hypot(this.x-p.x,this.z-p.z)}},rotation:{}}))
 let best=Infinity
 for(let step=0;step<36*100;step++){
  const t=step/100
- for(let i=0;i<18;i++){
+ for(let i=0;i<F.lanes;i++){
   const x=-53.2+i*5.6
   for(let j=0;j<3;j++){
    const phase=F.mod(t+F.phase(i)+12*j,36)

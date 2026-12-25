@@ -1,9 +1,9 @@
 const assert=require("node:assert/strict")
 const F=(()=>{const exports={},module={exports};eval(require("esbuild").buildSync({entryPoints:['flow.js'],platform:'node',bundle:true,write:false}).outputFiles[0].text);return module.exports})()
-const {order,totePose,cartonPose,articlePose,emptyEnd}=F
+const {order,totePose,cartonPose,articlePose,emptyEnd,chuteZ}=F
 const jobs=[]
 let speed=0,unit
-for(let i=0;i<18;i++){
+for(let i=0;i<F.lanes;i++){
  for(let n=-50;n<32;n++){
   const o=order(i,n)
   if(o.at+o.end>0&&o.at+o.start<96)jobs.push(o)
@@ -18,12 +18,12 @@ for(let i=0;i<18;i++){
   assert.equal(o.id,final.id)
   assert(Math.abs(o.end+o.at-final.end-final.at)<1e-6)
   for(let j=0;j<=2280+100*o.ticket.delay;j++){
-    const p=j/100, [lower,upper]=F.packingHeights(o.at+o.packAt+p+F.phase(i%6)-F.packTime(i%6),i%6)
+    const p=j/100, [lower,upper]=F.packingHeights(o.at+o.packAt+p+F.phase(i%F.lines)-F.packTime(i%F.lines),i%F.lines)
     const [,y,z]=cartonPose(o,o.packAt+p)
     if(Math.abs(z-28.53)<.51)assert(Math.abs(y-lower)<1e-6,'Infeed lift')
     if(Math.abs(z-46.45)<.51)assert(Math.abs(y-upper)<1e-6,'Discharge lift')
   }
-  assert(Math.abs(articlePose(o,o.end)[0]-86)<.46)
+ if(o.chute>=0){const p=cartonPose(o,o.end);assert(Math.abs(p[0]-62)<1e-6&&Math.abs(p[2]-chuteZ[o.chute])<.01)}else assert(Math.abs(articlePose(o,o.end)[0]-86)<.46)
   const next=F.nextJob(o)
   assert.equal(o.unit,next.unit)
   assert(Math.abs(o.at+emptyEnd(i)-F.binEntry(next))<1e-6)

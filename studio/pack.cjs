@@ -7,5 +7,4 @@ const files={
  floor:'hangar_concrete_floor_Diffuse',bump:'hangar_concrete_floor_nor_gl'
 }
 const pack=Object.fromEntries(Object.entries(files).map(([k,v])=>[k,fs.readFileSync(path.join(__dirname,'surfaces',v+'.jpg')).toString('base64')]))
-pack.sky=fs.readFileSync(path.join(__dirname,'surfaces','lot_02.hdr')).toString('base64')
 fs.writeFileSync(path.join(__dirname,'pbr.json'),JSON.stringify(pack))

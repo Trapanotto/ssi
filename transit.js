@@ -1,6 +1,6 @@
-import {drive,mod,phase,transferIn,transferOut} from './flow.js'
+import {lanes,drive,mod,phase,transferIn,transferOut} from './flow.js'
 
-// Each of the 54 vehicles runs on its own local clock. The route is periodic,
+// Each of the 36 vehicles runs on its own local clock. The route is periodic,
 // but delays belong to a specific trip. Never skip a piece of a loaded trip.
 const dtMax=1/50, period=36, resolution=24, N=period*resolution
 const site=i=>-53.2+5.6*i
@@ -44,7 +44,7 @@ function crossings(){
 const bounds=crossings()
 export class Transit {
  constructor(t){
-  this.vehicles=Array.from({length:54},(_,id)=>({id,offset:offset(id),peers:[]}))
+  this.vehicles=Array.from({length:lanes*3},(_,id)=>({id,offset:offset(id),peers:[]}))
   for(const a of this.vehicles)for(const b of this.vehicles){
     const di=Math.floor(b.id/3)-Math.floor(a.id/3)
     const table=bounds.get(di*8+(b.id%3)-(a.id%3))

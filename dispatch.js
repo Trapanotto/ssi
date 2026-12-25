@@ -1,38 +1,73 @@
+import {finishOf} from './lighting.js'
+import {shell,court} from './plan.js'
 import {gate,dockX} from './outbound.js'
 import {machine} from './machines.js'
 import {surface} from './surfaces.js'
+import {trapezoid} from './forecourt.js'
 
-// WA 19. A powered trailer floor moves with the trailer. Only the short hinged
+// WA 03. A powered trailer floor moves with the trailer. Only the short hinged
 // link projects through the rolling door and is withdrawn before departure.
 export function buildDispatch(stock,api,z){
  const {T,daylight,scene,box,group,sign,logoPlate,shadow,tube,glow,solid,post,round,paint,cube,bed,D,W,S,K,Y}=api
  const pi=Math.PI,sides=[-1,1],navy=0x21445f
- const yard=new T.MeshStandardMaterial({map:surface('yard',20,45,true),normalMap:surface('track',20,45),roughness:.778})
- daylight(yard)
- const asphalt=new T.Mesh(new T.PlaneGeometry(118,265),yard)
- asphalt.rotation.x=-pi/2;asphalt.position.set(138.75,-1.196,48);asphalt.receiveShadow=true;scene.add(asphalt)
- box(80,-.596,48,.316,1.2,222,0x707478)
+ const yard=new T.MeshStandardMaterial({map:surface('yard',20,61,true),normalMap:surface('track',20,61),roughness:.778})
+ finishOf.set(yard,false);daylight(yard)
+ const asphalt=new T.Mesh(new T.PlaneGeometry(118,court.length),yard)
+ asphalt.rotation.x=-pi/2;asphalt.position.set(138.75,-1.196,court.mid);asphalt.receiveShadow=true;scene.add(asphalt)
+ box(80,-.596,shell.mid,.316,1.2,shell.length,0x707478)
  box(125,6.966,z,35,4.132,104,0x819099)
  // The freight corridor continues into an adjacent building. Its deep
  // threshold conceals the end of the simulated road, even from the dock.
  box(145,2.91,z,4,8.22,106,navy)
- box(95.7,6.525,55,33.9,15.44,9,0x748088)
+ box(96.4,6.525,167.6,32.5,15.44,9,0x748088)
+ // South face: sandwich panels, parapet, plinth, window band, two roller doors, downpipes.
+ {const f=172.13
+  for(let i=0;i<=26;i++)box(80.9+i*1.2,6.5,f,.035,15.2,.05,0x5f6b73)
+  box(96.4,14.1,f,32.9,.5,.16,0x3f4a52);box(96.4,-.55,f,32.7,1.2,.14,0x565c60)
+  box(96.4,9.4,f+.03,27.6,1.5,.08,0x22313d);for(let i=0;i<=11;i++)box(82.6+i*2.51,9.4,f+.08,.08,1.6,.06,S)
+  for(const x of [87.4,103.6]){box(x,1.25,f+.05,4.2,4.7,.10,0x39444c);for(let j=0;j<9;j++)box(x,-.80+j*.47,f+.12,3.7,.44,.05,0xb4babc);for(const s of sides)box(x+s*2.35,-.55,f+.55,.16,1.2,.16,Y)}
+  for(const x of [81.2,95.5,111.6])box(x,6.6,f+.10,.13,15,.13,0x8b979d)
+  for(const x of [87.4,103.6])box(x,4.15,f+.55,4.8,.12,1.1,0x3f4a52)
+  // Upper storey of the freight building: ribs all round, dark band, parapet.
+  const g=z+52.03;for(let i=0;i<=28;i++)box(107.9+i*1.22,6.97,g,.04,4.1,.05,0x64727b);box(125,9.0,g,35.3,.36,.16,0x3f4a52);box(125,7.4,g+.03,31,1.1,.07,0x22313d);for(let i=0;i<=12;i++)box(109.5+i*2.583,7.4,g+.07,.07,1.2,.06,S)
+  for(let i=0;i<=43;i++)box(107.47,6.97,z-51.6+i*2.4,.05,4.1,.04,0x64727b)
+ }
  for(let i=0;i<9;i++){
-   box(81.122+i*3.65,8.11,59.61,3.46,1.624,.144,navy)
-   box(82.93+i*3.65,6.3,59.6,.184,14.63,.234,S)
+   box(81.122+i*3.65,8.11,162.99,3.46,1.624,.144,navy)
+   box(82.93+i*3.65,6.3,163,.184,14.63,.234,S)
  }
- for(let i=0;i<33;i++){
-   const a=63.5+i*2.8
+ for(let i=0;i<37;i++){
+   const a=60.2+i*2.8
    if(Math.abs(a-z)<2.82)continue
-   box(80.199,4.66,a,.174,9.586,.115,S)
-   box(80.237,1.01,a,.19,3.044,.161,0x617383)
-   box(80.229,7.641,a+1.363,.165,1.683,2.613,navy)
  }
+ // The same cladding as on the west side: trapezoidal sheet, dark ribbon glazing, flashings.
+ const doors=[89,101,121,133,145,z,227,237,247,257,267],slate=0x374956
+ for(const [y,h] of [[16.87,6.42],[7.193,5.297]]){
+   const m=new T.Mesh(new T.PlaneGeometry(shell.length,h),trapezoid(api,h))
+   m.rotation.y=pi/2;m.position.set(80.262,y,shell.mid);m.receiveShadow=true;scene.add(m)
+ }
+ const wall=(y,h,c,dx=.14)=>box(80.119+dx/2,y,shell.mid,dx,h,shell.length,c)
+ wall(20.237,.311,slate,.434);wall(19.923,.148,0x57646a,.37);wall(11.834,3.63,0x233038)
+ wall(9.942,.191,slate,.316);wall(13.61,.147,slate,.316);wall(4.6,.16,0x63717c,.194)
+ const glass=new T.MeshStandardMaterial({color:0x2a4155,roughness:.127,metalness:.35});daylight(glass)
+ for(let b=shell.from+3;b<shell.to;b+=6){
+   for(const h of [10.959,12.681]){
+     box(80.289,h,b,.096,1.612,5.913,0x798c9f,scene,0,cube,glass)
+     for(const j of [-1,1])box(80.337,h,b+j,.062,1.703,.049,D)
+   }
+   box(80.35,11.816,b-2.97,.181,3.674,.136,slate);box(80.331,11.815,b,.107,.081,5.98,D)
+ }
+ for(let a=shell.from+.25;a<shell.to;a+=.5){
+   if(doors.some(k=>Math.abs(a-k)<2.45))continue
+   box(80.163,2.265,a,.11,4.514,.497,0x667782);box(80.236,2.275,a-.151,.05,4.508,.082,0x62717b)
+ }
+ // Head curtain and side lips of the dock seal rest on the trailer.
+ box(80.46,3.62,z,.05,.47,2.84,0x14181b);for(const k of sides)box(80.46,1.9,z+k*1.372,.05,3.9,.13,0x14181b)
  for(let j=0;j<5;j++)for(const k of sides){
    box(81.4+j*4.18,-1.189,z+k*3.68,2.17,.009,.1,W)
    box(81.4+j*4.18,-1.188,z+k*4.71,1.071,.011,.166,Y,scene,0,cube,paint,0,k*.6)
  }
- for(const a of [76,89,101,121,133,145]){
+ for(const a of [89,101,121,133,145]){
    box(80.147,1.92,a,.425,4.03,3.984,D)
    for(let i=0;i<10;i++)box(80.393,.19+i*.38,a,.085,.372,3.49,0x87959c)
    for(const k of sides){
@@ -40,7 +75,7 @@ export function buildDispatch(stock,api,z){
      box(89.68,-1.188,a+2.172*k,18.87,.012,.123,W)
    }
    box(80.393,4.528,a,.318,.953,3.994,navy)
-   sign('WA   '+(20+[76,89,101,121,133,145].indexOf(a)),80.569,4.534,a,2.814,.808,scene,pi/2,'#1d3446','white')
+   sign('WA   0'+[1,2,4,5,6][[89,101,121,133,145].indexOf(a)],80.569,4.534,a,2.814,.808,scene,pi/2,'#1d3446','white')
  }
  for(const a of [71,96,127,141]){
    tube(100,3.76,a,.141,9.863,.141,S)
@@ -63,10 +98,10 @@ export function buildDispatch(stock,api,z){
    for(let n=0;n<7;n++)box(79.455,.268+n*.322,z+k*1.938,.021,.132,.29,K)
    post(78.79,z+k*1.543)
    box(80+k*.232,5.112,z,.293,1.233,3.974,navy)
-   sign('WA   19',80+k*.392,5.113,z,3.672,1.029,scene,k*pi/2,'#192c3e','white')
+   sign('WA   03',80+k*.392,5.113,z,3.672,1.029,scene,k*pi/2,'#192c3e','white')
    for(let i=0;i<7;i++)box(77.93-i*2,.014,z+k*1.531,1.13,.018,.066,W)
  }
- sign('SPEDITION    /    19',107.195,6.038,z,6.698,1.044,scene,-pi/2,'#192c3e','white')
+ sign('SPEDITION    /    03',107.195,6.038,z,6.698,1.044,scene,-pi/2,'#192c3e','white')
  logoPlate(80.377,9.613,z+7.59,7.714,scene,pi/2)
  const shutter=group(79.949,0,z),bridge=group(79.26,.94,z)
  for(let j=0;j<13;j++){
@@ -107,10 +142,8 @@ export function buildDispatch(stock,api,z){
    }
  }
  box(0,-.014,0,.063,.124,2.547,S,base)
- box(-3.321,2.922,0,.728,.046,.982,D,cab)
  for(const k of sides){
-   logoPlate(-3.48,1.051,k*1.289,.984,cab,k>0?0:pi)
-   box(-3.053,.711,k*1.256,.272,.062,.047,D,cab)
+   logoPlate(-3.66,.76,k*1.259,.62,cab,k>0?0:pi)
  }
  for(let i=0;i<7;i++)glow(.91+i*1.951,3.257,0,1.322,.022,.19,0xfff0d5,base)
  const slats=[]

@@ -1,4 +1,4 @@
-// Test the load interior against fixed, axis-aligned box geometry on all 18 routes.
+// Test the load interior against fixed, axis-aligned box geometry on all routes.
 // Called with the real instanced meshes by test.cjs.
 module.exports=function verifyStatic(scene,F,T,assert){
 const list=[],lookup=new Map(),key=(x,z)=>Math.floor(x)*1000+Math.floor(z)
@@ -21,7 +21,7 @@ scene.traverse(m=>{
  }
 })
 const seen=new Set(),rows=new Set()
-for(let i=0;i<18;i++)for(let n=0;n<8;n++){
+for(let i=0;i<F.lanes;i++)for(let n=0;n<8;n++){
  const o=F.order(i,n)
  for(const [fn,start,end,w,h,d] of [[F.totePose,F.fillAt(i),F.emptyEnd(i),.313,.278,.221],[F.cartonPose,o.cartStart,o.end,.238,.237,.16]]){
   if(fn===F.cartonPose&&!o.terminal)continue

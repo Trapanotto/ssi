@@ -1,12 +1,14 @@
 import * as T from 'three'
 import workshop from './studio/machines.json'
+import {finishOf} from './lighting.js'
 
 const unpack=(s,t)=>new t(Uint8Array.from(atob(s),v=>v.charCodeAt(0)).buffer)
 const cache=new Map()
-export function machine(part,daylight){
- if(cache.has(part))return cache.get(part)
+export function machine(part,daylight,livery){
+ const key=part+(livery??'')
+ if(cache.has(key))return cache.get(key)
  const a=workshop.parts[part],g=new T.BufferGeometry()
- const colour=Object.values(workshop.palette).map(c=>new T.Color(c))
+ const colour=Object.entries(workshop.palette).map(([k,c])=>new T.Color(k==='paint'&&livery!==undefined?livery:c))
  const ids=unpack(a.c,Uint8Array),rgb=new Float32Array(ids.length*3),finish=new Float32Array(ids.length*3)
  const presets=[
    [.27,.24,0],[.49,.22,0],[.38,.49,0],[.31,.77,0],[.14,.92,0],[.97,.02,0],[.85,.04,0],[.59,.28,0],[.12,.12,2.1],
@@ -20,27 +22,36 @@ export function machine(part,daylight){
  g.setAttribute('normal',new T.BufferAttribute(unpack(a.n,Int8Array),3,true))
  g.setAttribute('color',new T.BufferAttribute(rgb,3))
  g.setAttribute('finish',new T.BufferAttribute(finish,3))
+ if(part==='Tractor'){
+  // The coarse cab shell bulges through the thin mask around the windscreen: draw it in.
+  const p=g.attributes.position,n=g.attributes.normal,paint=Object.keys(workshop.palette).indexOf('paint')
+  for(let i=0;i<ids.length;i++)if(ids[i]===paint&&p.getY(i)>1.12&&p.getY(i)<2.34&&n.getX(i)<-.2)p.setXYZ(i,p.getX(i)+.022,p.getY(i),p.getZ(i)*.99)
+ }
  g.setIndex(new T.BufferAttribute(unpack(a.i,Uint16Array),1))
  const m=new T.MeshStandardMaterial({vertexColors:true})
- daylight(m)
+ finishOf.set(m,{slope:.02,rough:.07,tiles:5,dust:.16});daylight(m)
  const prev=m.onBeforeCompile
  m.onBeforeCompile=s=>{
    prev(s)
    s.vertexShader='attribute vec3 finish; varying vec3 trimProps; varying vec3 localPoint;\n'+s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\ntrimProps=finish;localPoint=position;')
+   // Glass and mirrors are flat, everything else keeps its fine relief.
    s.fragmentShader='varying vec3 trimProps; varying vec3 localPoint;\n'+s.fragmentShader
+     .replaceAll('surf.x*2.','surf.x*2.*(1.-sheet)').replace('float vary=surf.y;','float vary=surf.y*(1.-sheet);').replace('if(fineOn>.5){','float sheet=smoothstep(.55,.66,trimProps.y)*(1.-smoothstep(.2,.3,trimProps.x));\n  if(fineOn>.5){')
      .replace('#include <metalnessmap_fragment>','#include <metalnessmap_fragment>\nmetalnessFactor=trimProps.y;')
      .replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
        float grime=1.-smoothstep(.16,.82,localPoint.y);
-       float abrasion=smoothstep(.963,.989,sin(localPoint.y*582.+5.5*sin(dot(localPoint.xz,vec2(18.23,7.62)))))*grime;
-       float variation=.5+.5*sin(dot(localPoint,vec3(59.41,66.08,16.47))+2.4*sin(localPoint.z*18.5));
-       roughnessFactor=clamp(trimProps.x+.052*variation+grime*.072,0.,1.);
+       float abrasion=grime*smoothstep(.72,.95,.5+.25*sin(localPoint.x*41.+3.*sin(localPoint.y*23.))+.25*sin(localPoint.y*57.+4.*sin(localPoint.z*19.)));
+       float variation=.5+.25*sin(localPoint.x*3.1+2.*sin(localPoint.y*2.3))+.25*sin(localPoint.y*4.7+1.7*sin(localPoint.z*3.9));
+       roughnessFactor=clamp(trimProps.x+(trimProps.y>.6&&trimProps.x<.2?0.:.052*variation)+grime*.072,0.,1.);
        diffuseColor.rgb*=1.-grime*.109-abrasion*.08;
        totalEmissiveRadiance+=diffuseColor.rgb*trimProps.z;
      `)
  }
+ // All parts share one compiled program.
+ m.customProgramCacheKey=()=>'machine'
  const model=new T.Mesh(g,m)
  model.name=part;model.castShadow=true;model.receiveShadow=true
- cache.set(part,model);return model
+ cache.set(key,model);return model
 }
 export function counterbalance(p,daylight){
  const part=(key,parent,x,y,z)=>{
@@ -64,7 +75,7 @@ export function counterbalance(p,daylight){
    p.rotation.y=Math.PI/2+f.yaw
    mast.rotation.x=-f.tilt
    forks.position.y=f.lift-.15-f.ground
-   steering.rotation.y=f.steer*3.35
+   steering.rotation.y=-f.steer*3.35
    for(const {front,rear,s} of tyres){
      const travel=f.distance+.51*s*f.yaw
      front.rotation.x=travel/.301

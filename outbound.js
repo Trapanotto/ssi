@@ -1,4 +1,4 @@
-// WA 19 uses one longitudinal powered lane in a 13.6 m semitrailer.
+// WA 03 uses one longitudinal powered lane in a 13.6 m semitrailer.
 // Reserve the complete order before releasing its first unit at the merge.
 // All times are simulation seconds, all positions are absolute metres.
 const clamp=x=>Math.min(1,Math.max(0,x))
@@ -7,9 +7,10 @@ function travel(t,d){
  const f=clamp(t/d)
  return f<.15?f*f/.255:f>.85?1-(1-f)**2/.255:(f-.075)/.85
 }
-const clearTime=13.2,reach=31.6,change=1.6
+// Reversing at walking pace, loads at the speed of a pallet conveyor.
+const clearTime=30,reach=31.6,change=1.6,lane=1.25,lag=.8
 export const dockX=80.21
-export const runTime=slot=>(slot-60)/2.05+.88
+export const runTime=slot=>(slot-60)/lane+lag
 export function gate(trip,t){
  const approach=trip.ready-4.4-t,leave=t-trip.close
  const inbound=approach>0
@@ -25,8 +26,8 @@ export function shipment(u,q,j){
  const slot=targetX(u,j),end=runTime(slot)
  // Identical acceleration and cruise velocity until each load starts braking.
  // Different end positions must not change the following distance at entry.
- const k=Math.max(0,Math.min(end,q)),a=.88
- const x=k<a?60+2.05*k*k/(2*a):k>end-a?slot-2.05*(end-k)**2/(2*a):60+2.05*(k-a/2)
+ const k=Math.max(0,Math.min(end,q)),a=lag
+ const x=k<a?60+lane*k*k/(2*a):k>end-a?slot-lane*(end-k)**2/(2*a):60+lane*(k-a/2)
  return x
 }
 export class Outbound{

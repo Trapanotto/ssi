@@ -10,8 +10,8 @@ const test=(i)=>{
  const m=new T.Vector3()
  let clear=1,worst=0,handle=1,speed=0,hit,last,poses=0,records={},hardware=1
  const u={l:{i,z:0,manual:true},sku:1,out:0,go:Infinity,state:'output'}
- for(let n=-86;n<=560;n++){
-   const t=10+n/20,v=S.worker(u,t),tool=S.assist(u,t,v)
+ for(let n=-140;n<=560;n++){
+   const t=S.pickAt+n/20,v=S.worker(u,t),tool=S.assist(u,t,v)
    const boxes=Array.from({length:4},(_,j)=>S.casePose(u,t,j)).map(([x,y,z,r=0])=>({x,y,z,c:Math.cos(r),s:Math.sin(r)}))
    if(last)speed=Math.max(speed,Math.hypot(tool.x-last.x,tool.y-last.y,tool.z-last.z)*20)
    last=tool
@@ -51,7 +51,7 @@ const test=(i)=>{
      for(const {x,y,z,c,s} of boxes){
        const dx=m.x-x,dz=m.z-z
        const d=Math.max(y-m.y,m.y-y-.336,Math.abs(c*dx-s*dz)-.288,Math.abs(c*dz+s*dx)-.226)
-       let key=tool.active?'in':t<=10?'start':t>=32.32?'end':'back'
+       let key=tool.active?'in':t<=S.pickAt?'start':t>=S.pickAt+22.32?'end':'back'
        if(d<(records[key]?.d??1))records[key]={d,t}
        if(d<clear){clear=d;hit={t,j:v.j,s:v.s,point:m.toArray(),x,y,z}}
      }

@@ -22,7 +22,7 @@ assert(channels.every(c=>c.every(n=>Number.isFinite(n)&&Math.abs(n)<1)))
 globalThis.document={hidden:false}
 const S=(()=>{const module={exports:{}};eval(require("esbuild").buildSync({entryPoints:['stock.js'],platform:'node',bundle:true,write:false}).outputFiles[0].text);return module.exports})()
 const inv=new S.Inventory()
-for(const [time,x,z,id] of [[198,-114,51,'tractor'],[216,-80,63,'section'],[219,-80,63,'dock'],[250,-78,63,'rma'],[250.15,-42,20,'aps0']]){
+for(const [time,x,z,id] of [[236,-114,-171,'tractor'],[241,-80,-159,'section'],[243.5,-80,-159,'dock'],[330,-78,-159,'rma'],[330.15,-42,20,'aps0']]){
  inv.advance(time-inv.time)
  camera.position.x=x;camera.position.z=z
  hall.update(camera,[],{},inv,1.75,0,false,true)

@@ -3,7 +3,10 @@
 const fs=require('node:fs'),assert=require('node:assert/strict')
 const webgl=require('@onirenaud/node-webgl'),c2d=require('@napi-rs/canvas')
 const html=fs.readFileSync('index.html','utf8')
-const shell=html.split('<script>')[0],source=html.slice(shell.length+8,html.indexOf('</script>'))
+const shell=html.replace(/<script>[^]*?<\/script>/g,''),parts=[...html.matchAll(/teile\.push\("([^"]+)"\)/g)].map(m=>m[1])
+const source=require('node:zlib').gunzipSync(Buffer.from(parts.join(''),'base64')).toString()
+// Progress must only ever rise and has to pass through every stage.
+const progress=[],lade=async p=>{progress.push(p)}
 const ids=new Set([...shell.matchAll(/id="([^"]+)"/g)].map(m=>m[1]))
 const innerWidth=+process.env.WIDTH||960,innerHeight=innerWidth*9/16,devicePixelRatio=1
 const canvas=webgl.createCanvas(innerWidth,innerHeight)
@@ -33,7 +36,10 @@ const document={body:dummy,createElement:element,createElementNS:()=>canvas,quer
 }}
 const window=globalThis,Path2D=c2d.Path2D
 let onkeydown,onkeyup,onblur,onmouseup,onmousemove,onresize
-eval(source)
+(async()=>{
+await eval('(async()=>{'+source+'\n})()')
+assert(progress.length>9);progress.reduce((a,b)=>{assert(b>=a-1e-6,'progress falls '+a+' '+b);return b})
+console.log('Loading steps',progress.map(Math.round).join(' '))
 now=performance.now()
 assert(scheduled&&onkeydown)
 for(const code of ['Digit8','Digit8','F2','F3','F4','KeyT','KeyY','KeyT','KeyE','KeyT','KeyP','KeyT','Digit2']){
@@ -49,3 +55,4 @@ for(const code of ['Digit8','Digit8','F2','F3','F4','KeyT','KeyY','KeyT','KeyE',
  if(process.env.SAVE&&['F4','Digit2','Digit8'].includes(code))fs.writeFileSync('flowRelease'+code+'.png',canvas.toBuffer('image/png'))
 }
 console.log('Bundled HTML, controls, map and GPU OK')
+})().catch(e=>{console.error(e);process.exit(1)})

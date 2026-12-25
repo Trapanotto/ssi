@@ -1,16 +1,16 @@
-import {Yard,returnPose,yardStatus} from './yard.js'
+import {Yard,returnPose,returnTimes,yardStatus} from './yard.js'
 import {Outbound,gate,runTime,shipment,targetX} from './outbound.js'
 // Pallet operations in the extended hall. Times in seconds, coordinates in metres.
 // A reservation owns a location until the load has physically cleared its supports.
 export const rows=[73,88,103,119,134,149],mergeZ=111,railX=60,entry=-52,exit=26,desk=38
-export const spacing=2.56
+export const spacing=3.1
 export const pitch=1.78,firstBay=-46,bays=38
 const mod=(v,n)=>((v%n)+n)%n
 const smooth=u=>u*u*(3-2*u)
 const phase=(s,d)=>smooth(Math.max(0,Math.min(1,s/d)))
 const ramp=u=>u<.13?u*u/.2262:u>.87?1-(1-u)**2/.2262:(u-.065)/.87
 const lerp=(a,b,t)=>a+(b-a)*t
-const zero=[0,0,0,0]
+const emptyRun=118
 function tween(a,b,t){
  return [lerp(a[0],b[0],t),lerp(a[1],b[1],t),lerp(a[2],b[2],t),lerp(a[3]||0,b[3]||0,t)]
 }
@@ -26,7 +26,13 @@ export function caseOffset(j,angle=0){
 }
 const inPos=l=>[entry,.94,l.z-2.25,0],outPos=l=>[exit,.94,l.z+2.25,0]
 const port=(p,y=p[1])=>[p[0],y,p[2],0]
-const duration=(a,b,manual)=>Math.max(1.55,1.3+Math.abs(a[0]-b[0])/(manual?3.15:4.25),1.15+Math.abs(a[1]-b[1])/(manual?.91:1.57))
+// Shortest travel time that respects both the rated speed and the acceleration
+// of the drive. Travel and lift run at the same time, the slower one decides.
+const axis=(d,v,a)=>Math.max(d/(v*.87),Math.sqrt(d/(.1131*a)))
+const duration=(a,b,manual)=>{
+ const x=Math.abs(a[0]-b[0]),y=Math.abs(a[1]-b[1])
+ return Math.max(1.55,manual?axis(x,2.8,.6):axis(x,4,.8),manual?axis(y,.55,.4):axis(y,1.3,.7))
+}
 const fmt=i=>String(i).padStart(5,'0')
 export function cranePose(l,t){
  const c=l.crane
@@ -46,22 +52,25 @@ export function cranePose(l,t){
 // Ground-level picking. The order determines which of the three turntables
 // receives the pallet. The trolley is indexed by one case after each pick.
 export const pickX=u=>27.95+u.sku*2.85
+// The pallet needs pickAt seconds to its pick place, the trolley gets there first.
+// After the last case the trolley needs until packAt to reach the packing line.
+export const pickAt=17,packAt=pickAt+37.5
 export const pickPeriod=6.2,splitTime=pickPeriod*4
 export const turnAngle=q=>Math.PI/2*[0,1,2,3].reduce((v,i)=>v+phase(q-pickPeriod*i-4.58,1.41),0)
 export const trolleyEnd=38.29
 const pitchCase=.673
 export function trolley(u,t){
- const q=t-u.out-10,x=pickX(u)+.293
+ const q=t-u.out-pickAt,x=pickX(u)+.293
  let front=x
  for(let j=0;j<3;j++)front+=pitchCase*phase(q-j*pickPeriod-4.6,1.42)
- return q<0?run([trolleyEnd,0,0],[x,0,0],q+9.83,6.44)[0]:
+ return q<0?run([trolleyEnd,0,0],[x,0,0],q+16.6,10.5)[0]:
     run([front,0,0],[trolleyEnd,0,0],q-27,10.1)[0]
 }
 export function worker(u,t){
- const q=t-u.out-10,x=pickX(u)+.293
+ const q=t-u.out-pickAt,x=pickX(u)+.293
  const j=Math.max(0,Math.min(3,Math.floor(q/pickPeriod))),s=q-pickPeriod*j
  const turn=phase(s-.94,1.92)-phase(s-4.07,1.81)
- const busy=phase(q+3.35,2.79)-phase(q-23.65,3.27)
+ const busy=phase(q+6,5.44)-phase(q-23.65,3.27)
  const front=trolley(u,t)
  const v=front-2.858-(u.l.i===4?.53:0)
  const z=u.l.z
@@ -89,7 +98,7 @@ export function worker(u,t){
 // before the head has completed the return stroke.
 export function assist(u,t,v=worker(u,t)){
  const {j,s,front,busy}=v
- const q=t-u.out-10
+ const q=t-u.out-pickAt
  const {headX:x,headZ:b}=v,y=v.item[1]
  const first=phase(q+2.54,2.12),last=phase(q-22.74,1.83)
  const lift=(1-first+last)*.905+(j===3?0:.114*(phase(s-3.72,.36)-phase(s-5.78,.42)))
@@ -99,8 +108,8 @@ export function assist(u,t,v=worker(u,t)){
  const reach=.718-.4
  const cart=u.l.i===4?1.216:1.093
  const walking=Math.abs(front-trolley(u,t-.066))/.066
- const atCart=1-phase(q+3.36,.48)+phase(q-26.32,.38)
- const onCart=1-phase(q+3.63,.24)+phase(q-26.83,.16)
+ const atCart=1-phase(q+6.01,.48)+phase(q-26.32,.38)
+ const onCart=1-phase(q+6.28,.24)+phase(q-26.83,.16)
  // Keep the grip below the case lid and withdraw towards the body before
  // changing stations. Handles and virtual hands use the same coordinates.
  const ready=phase(q+.67,.38)-phase(q-22.57,.36)
@@ -113,7 +122,7 @@ export function assist(u,t,v=worker(u,t)){
  const yaw=j===3&&s>=3.72?-Math.PI*(1-parked):-Math.PI*(phase(s-.94,1.92)-phase(s-4.07,1.81))
  const headX=j===3&&s>=3.72?pickX(u)+.293:x
  const headZ=j===3&&s>=3.72?u.l.z+lerp(3.98,2.48,parked):b
- return {x:headX,z:headZ,y:contact,yaw,active,grip,onCart,pose:[0,-r,h,.178,v.x*5.61+v.z*4.7,Math.min(1,walking+4*busy*(1-busy)+Math.abs(Math.sin(v.yaw))*busy*.52),0,0,{open}]}
+ return {x:headX,z:headZ,y:contact,yaw,active,grip,onCart,pose:[0,-r,h,.178,v.x*5.2+v.z*5.2,Math.min(1,walking+4*busy*(1-busy)+Math.abs(Math.sin(v.yaw))*busy*.52),0,0,{open}]}
 }
 // A truck drives to the conveyor with its mast low. Only raise at the hand-off.
 export const forkSeat=13.95,forkClear=16.75
@@ -146,7 +155,8 @@ export function truckPose(q){
  const payload=[bodyX+extension*Math.cos(yaw),base,bodyZ-extension*Math.sin(yaw),yaw,tilt]
  return {bodyX,bodyZ,ground,yaw,steer,tilt,lift,distance:x+86.65,payload}
 }
-export const transferDelay=u=>u.rma?11.6:u.l.manual?18.75:6.5
+const checkRun=8.2
+export const transferDelay=u=>u.rma?returnTimes.end-13:(u.l.manual?26.25:forkClear)+checkRun-13
 export const boxStart=(u,j)=>u.start+j*4.2
 export const loadAge=(u,t)=>t-u.start-10
 function containerLoad(u,q,j){
@@ -167,16 +177,16 @@ function incoming(u,t){
  const check=[-64,.94,z],bay=[-64,.94,z-2.28]
  if(u.l.manual){
    if(s<6)return [-70,.32+.62*phase(s,1.93),z+4.5*(1-phase(s-2,4)),0]
-   if(s<31.75)return run([-70,.94,z],check,s-26.25,5.5)
+   if(s<26.25+checkRun)return run([-70,.94,z],check,s-26.25,checkRun)
  }else if(u.rma){
-   if(s<24.6)return returnPose(u,t)
+   if(s<returnTimes.end)return returnPose(u,t)
  }else{
    if(s<forkSeat){
      const a=truckPose(s).payload
      a[2]+=z
      return a
    }
-   if(s<19.5)return run([-71,.94,z],check,s-forkClear,19.5-forkClear)
+   if(s<forkClear+checkRun)return run([-71,.94,z],check,s-forkClear,checkRun)
  }
  const q=s-transferDelay(u)
  if(!d||q<14)return check
@@ -184,7 +194,8 @@ function incoming(u,t){
  return run(bay,check,q-14-d+2.46,2.46)
 }
 // Six turns with two bottom fixings and overlapping film up to the top edge.
-export const wrapperX=43.5,wrapStart=12,wrapEnd=30,wrapTurns=6
+export const wrapperX=43.5,wrapStart=20.36,wrapEnd=wrapStart+33,wrapTurns=6
+export const wrapCut=wrapEnd+.86,autoBuffer=wrapCut+14.05
 export function wrapper(q){
  const turns=wrapTurns*ramp(Math.max(0,Math.min(1,(q-wrapStart)/(wrapEnd-wrapStart))))
  const angle=turns*2*Math.PI
@@ -193,12 +204,12 @@ export function wrapper(q){
 }
 function automatic(u,t){
  const q=t-u.out,z=u.l.z+2.25
- if(q<11.63)return run(outPos(u.l),[wrapperX,.94,z],q,11.63)
- if(q<30.86)return [wrapperX,.94,z,wrapper(q).angle]
- return run([wrapperX,.94,z],[56,.94,z],q-30.86,8.2)
+ if(q<wrapStart-.37)return run(outPos(u.l),[wrapperX,.94,z],q,wrapStart-.37)
+ if(q<wrapCut)return [wrapperX,.94,z,wrapper(q).angle]
+ return run([wrapperX,.94,z],[56,.94,z],q-wrapCut,14)
 }
 export const stageZ=l=>l.z+(l.manual?3.98:2.25)
-const toCentre=l=>Math.abs(mergeZ-stageZ(l))/2.8+1.4
+const toCentre=l=>Math.abs(mergeZ-stageZ(l))/1.15+1.6
 function dispatch(u,t,j){
  const z=stageZ(u.l),a=[56-j*1.6,.94,z],b=[railX,.94,z],c=[railX,.94,mergeZ]
  const q=t-u.go-j*spacing,d=toCentre(u.l)
@@ -210,7 +221,7 @@ export function palletPose(u,t){
  const l=u.l
  if(u.state==='input'){
    const after=t-u.start-transferDelay(u)-14-u.hold
-   if(after>=0)return run([-64,.94,l.z-2.25],inPos(l),after,8.6)
+   if(after>=0)return run([-64,.94,l.z-2.25],inPos(l),after,13)
    return incoming(u,t)
  }
  if(u.state==='stock')return u.slot.p
@@ -223,20 +234,20 @@ export function palletPose(u,t){
    if(t<u.go)return automatic(u,t)
    return dispatch(u,t,0)
  }
- const q=t-u.out-10,x=pickX(u)
- if(q<0)return run(outPos(l),[x,.94,z],q+10,9.46)
+ const q=t-u.out-pickAt,x=pickX(u)
+ if(q<0)return run(outPos(l),[x,.94,z],q+pickAt,12)
  if(q<splitTime)return [x,.94,z,turnAngle(q)]
  if(q<splitTime+2.1)return [x,.94-.62*phase(q-splitTime,2.1),z,2*Math.PI]
- return run([x,.32,z,2*Math.PI],[-70,.32,z,2*Math.PI],q-splitTime-2.1,66)
+ return run([x,.32,z,2*Math.PI],[-70,.32,z,2*Math.PI],q-splitTime-2.1,emptyRun)
 }
 export function casePose(u,t,j,p=palletPose(u,t)){
  const l=u.l
  if(l.manual&&u.state==='input'&&t-u.start<26.25)return containerLoad(u,loadAge(u,t)-j*4.2,j)
  if(l.manual&&u.out!==undefined){
-   const q=t-u.out-10-j*pickPeriod
+   const q=t-u.out-pickAt-j*pickPeriod
    if(q>=0){
      if(q<3.72)return worker(u,t).item
-     const a=stageZ(l),s=t-u.out-47.5
+     const a=stageZ(l),s=t-u.out-packAt
      if(s<0)return [trolley(u,t)-j*pitchCase,1.109,a,(j-2)*Math.PI/2]
      const v=t<u.go?run([trolleyEnd-j*pitchCase,1.109,a],[56-j*1.6,1.109,a],s,13.6):dispatch(u,t,j)
      v[1]=1.109-.169*Math.max(0,Math.min(1,(Math.min(v[0],60)-56.71)/2.53))
@@ -256,10 +267,10 @@ export function status(u,t){
    if(u.rma&&age<13){
      if(t<u.start)return yardStatus(u.yard)
      const s=t-u.start
-     return s<7.75?'Retoure entladen':s<12.65?'RMA · Identität und Zustand prüfen':'Zur Eingangskontrolle H01'
+     return s<returnTimes.scan?'Retoure entladen':s<returnTimes.scanned?'RMA · Identität und Zustand prüfen':'Zur Eingangskontrolle H01'
    }
-   if(u.l.manual&&age<7.5)return age< -12.75?'Leerpalette bereitstellen':'Seefracht · Behälter auf Palette'
-   if(!u.rma&&!u.l.manual&&age<10.25)return age<3.06?'LKW · Stapler entlädt':age<4.78?'Last anheben':age<7.45?'Palette absetzen':'Gabel zurückziehen'
+   if(u.l.manual&&t-u.start<26.25)return t-u.start<6?'Leerpalette bereitstellen':'Containerentladung · Behälter auf Palette'
+   if(!u.rma&&!u.l.manual&&t-u.start<forkClear)return t-u.start<9.56?'LKW · Stapler entlädt':t-u.start<11.28?'Last anheben':t-u.start<forkSeat?'Palette absetzen':'Gabel zurückziehen'
    return age<13?'Wareneingang':age<14?'Konturprüfung':age<14+u.hold?'Sperrplatz · Nachprüfung':t<u.ready?'Einlauf':'Warten auf Einlagerung'
  }
  if(u.state==='stock')return 'Bestand · '+u.slot.id
@@ -268,13 +279,13 @@ export function status(u,t){
    return (u.state==='put'?'Einlagern':'Auslagern')+' · '+(t<c.lift?'Aufnahme':t<c.arrive?'Fahr- und Hubfahrt':'Absetzen')
  }
  if(t>=u.sent)return u.l.manual?'Leerpalette im Rücklauf':'Verladen'
- if(t>=u.go)return 'Sammelstrecke → WA 19'
+ if(t>=u.go)return 'Sammelstrecke → WA 03'
  if(t>=u.buffer)return 'Rückstau · Versandpuffer'
  if(!u.l.manual){
    const q=t-u.out
-   return q<11.63?'Zur Ladungssicherung':q<12?'Folie anlegen':q<30?'Wickeln · Lage '+Math.min(6,1+Math.floor(wrapper(q).turns))+' / 6':q<30.86?'Folie trennen':'Palettenfördertechnik'
+   return q<wrapStart-.37?'Zur Ladungssicherung':q<wrapStart?'Folie anlegen':q<wrapEnd?'Wickeln · Umlauf '+Math.min(6,1+Math.floor(wrapper(q).turns))+' / 6':q<wrapCut?'Folie trennen':'Palettenfördertechnik'
  }
- return t<u.out+10?'Nachschub zum Pickplatz':t<u.out+35?'Person zur Ware · Entnahme':t<u.out+47.5?'Fahrt zur Packstation':'Kontrolle und Verpackung'
+ return t<u.out+pickAt?'Bereitstellung am Pickplatz':t<u.out+pickAt+25?'Entnahme am Pickplatz':t<u.out+packAt?'Fahrt zur Packstation':'Kontrolle und Verpackung'
 }
 export class Inventory{
  constructor(){
@@ -286,9 +297,9 @@ export class Inventory{
   this.lanes=rows.map((z,i)=>{
     const manual=i>=3
     const l={i,z,manual,name:(manual?'M':'H')+'0'+(1+i%3),slots:[],park:[entry,.94,z],crane:null,incoming:null,output:null,
-       queue:[],next:i*5.8,issued:0,arrivals:0,split:-Infinity}
+       queue:[],next:(i%3)*78+(i>2?39:0),issued:0,arrivals:0,split:-Infinity}
     for(let k=0;k<12;k++){
-      const bay=2+mod(k*11+i*5,34),lev=mod(k*3+i,manual?3:8),side=k%2?1:-1
+      const bay=2+mod(k*11+i*5,34),lev=manual?mod(k*5+i,6):mod(k*3+i,8),side=k%2?1:-1
       const slot={id:l.name+'-'+(bay+1)+' / E'+(lev+1)+(side<0?' L':' R'),bay,lev,side,p:position(l,bay,lev,side),blocked:k===10}
       l.slots.push(slot)
       if(k<6){
@@ -338,7 +349,7 @@ export class Inventory{
        const sku=mod(l.issued+l.i,3)
        l.queue.push({id:'AU-'+fmt(++this.num),sku,created:t})
        this.stats.requests++;l.issued++
-       l.next=t+(l.manual?65:48)+(l.issued%4)*2
+       l.next=t+(l.manual?250:235)+(l.issued%4)*2
      }
      const c=l.crane
      if(c&&t>=c.end){
@@ -349,8 +360,8 @@ export class Inventory{
          if(u.rma)this.stats.restored++
        }else{
          u.slot.u=null;u.state='output';l.output=u;u.out=t
-         u.buffer=t+(l.manual?61.2:39.1)
-         if(l.manual){l.split=t+10;l.job=u}
+         u.buffer=t+(l.manual?packAt+13.7:autoBuffer)
+         if(l.manual){l.split=t+pickAt;l.job=u}
        }
      }
      const staging=l.output
@@ -375,21 +386,21 @@ export class Inventory{
      if(!l.incoming&&(!l.crane||!l.crane.put||t>l.crane.lift+2.3)){
        if(l.i===0&&y.mode==='ready'&&y.safe&&l.slots.some(v=>!v.u&&!v.blocked)){
          l.incoming=y.load;y.mode='unloading';y.clock=t
-         y.load.start=t;y.load.ready=t+22.6+transferDelay(y.load)+y.load.hold
+         y.load.start=t;y.load.ready=t+27.05+transferDelay(y.load)+y.load.hold
          l.arrivals++;this.stats.holds++
          continue
        }
        for(let sku=0;sku<3;sku++){
          const count=l.slots.filter(s=>!s.blocked&&s.u?.sku===sku&&s.u.state!=='get').length
          if(count>=2)continue
-         const old=l.manual&&[...this.units].find(v=>v.l===l&&!v.returned&&t>=v.out+10+splitTime+2.1+66)
+         const old=l.manual&&[...this.units].find(v=>v.l===l&&!v.returned&&t>=v.out+pickAt+splitTime+2.1+emptyRun)
          if(l.manual&&!old)continue
          const u=this.create(l,sku)
          if(old){
            old.returned=true;u.carrier=old.carrier;this.stats.empties++
          }else l.truckAt=t
          u.hold=mod(l.arrivals+l.i,5)===1?13:0
-         u.ready=t+22.6+transferDelay(u)+u.hold;u.restock='NS-'+fmt(+u.id.slice(3))
+         u.ready=t+27.05+transferDelay(u)+u.hold;u.restock='NS-'+fmt(+u.id.slice(3))
          this.stats.arrivals++;l.arrivals++
          if(u.hold)this.stats.holds++
          l.incoming=u;break

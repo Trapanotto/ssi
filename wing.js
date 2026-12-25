@@ -6,7 +6,7 @@ import {gate} from './outbound.js'
 import {mobilePose} from './crew.js'
 
 export function buildWing(inventory,api){
- const {T,scene,box,tube,glow,group,fence,rail,pallet,carton,line,solid,sign,logoPlate,openDock,routeBed,plane,lineMonitor,shadow,post,range,
+ const {goods,T,scene,box,tube,glow,group,fence,rail,pallet,carton,line,solid,sign,logoPlate,openDock,routeBed,plane,lineMonitor,shadow,post,range,
    D,W,Y,K,S:metal,B,red,round,cube,paint,paperMat,labelMat,rand}=api
  const sides=[-1,1],pi=Math.PI,orange=0xe27423,upright=0x315570,cyan=0x20f0bf
  const stockColours=[0xcf9b65,0xc8b08c,0x967553,0xc39d69,0xab885d]
@@ -23,13 +23,21 @@ export function buildWing(inventory,api){
    box(x,1.022,z,.09,2.03,.09,metal)
    box(x,1.754,z,1.425,.887,.105,K,scene,0,round)
    plane(screen.tex,x,1.754,z+side*.055,1.348,.76,scene,side<0?pi:0)
+   api.displayBack(x,1.754,z-side*.053,1.425,.887,-side)
    box(x,.363,z,.124,.728,.123,Y)
    solid(x,z,1.43,.124)
    return screen
  }
+ const noEntry=api.texture(256,256,u=>{
+   u.clearRect(0,0,256,256);u.fillStyle='#fff';u.beginPath();u.arc(128,128,124,0,7);u.fill()
+   u.fillStyle='#15191f';u.beginPath();u.arc(128,58,17,0,7);u.fill();u.fillRect(108,80,40,64);u.lineCap='round'
+   u.strokeStyle='#15191f';u.lineWidth=17;for(const [a,b,c,d] of [[117,142,96,206],[139,142,158,206],[110,90,84,132],[146,90,172,132]]){u.beginPath();u.moveTo(a,b);u.lineTo(c,d);u.stroke()}
+   u.strokeStyle='#c4161c';u.lineWidth=22;u.beginPath();u.arc(128,128,112,0,7);u.stroke();u.beginPath();u.moveTo(50,50);u.lineTo(206,206);u.stroke()
+ })
  const transfer=junctions(api,inventory,moving)
+ let run
  function rack(l){
-   const levels=l.manual?3:8,H=S.shelf(levels-1)+1.572
+   const levels=l.manual?6:8,H=S.shelf(levels-1)+1.572
    for(const s of sides){
      const z=l.z+s*2.25
      const center=S.rackX((S.bays-1)/2),len=S.pitch*S.bays
@@ -57,17 +65,20 @@ export function buildWing(inventory,api){
            continue
          }
          if(rand()<(l.manual?.19:.098))continue
-         const col=stockColours[Math.floor(rand()*5)]
-         const height=.748+Math.floor(rand()*3)*.246
-         box(a,y+.083,z,1.214,.164,.954,0xb48c61)
-         box(a,y+.165+height/2,z,1.184,height,.916,col,scene,0,cube,paperMat)
+         // Articles stand in groups, as they came in. Opened pallets are lower.
+         if(!run||rand()<.22)run={col:stockColours[Math.floor(rand()*5)],height:.748+Math.floor(rand()*3)*.246,load:goods.hash(b,l.z,level)<(l.manual?.5:.28)?null:goods.pick(b,l.z+s,level)}
+         const col=run.col,height=run.height-(rand()<.16?.246:0)
+         if(run.load){goods.put(run.load,a+(goods.hash(b,level,z)-.5)*.05,y+.165,z,scene,(goods.hash(level,z,b)-.5)*.03);if(run.load.own)continue}
+         box(a,y+.146,z,1.214,.038,.954,0xc79c6d,scene,0,cube,api.palletWood)
+         box(a,y+.011,z,1.214,.022,.954,0x94704d,scene,0,cube,api.palletWood)
+         for(const k of [-1,0,1])box(a+k*.533,y+.075,z,.146,.106,.95,0xa87e55,scene,0,cube,api.palletWood)
+         if(run.load)continue
+         box(a,y+.165+height/2,z,1.184,height,.916,col,scene,0,cube,api.stackMat)
          range(32)
          for(const k of sides){
            box(a+.324*k,y+.164+height/2,z,.032,height+.018,.927,k<0?0x455454:0x566765)
            box(a,y+.16+height*.54,z+k*.461,.219,.136,.006,W,scene,0,cube,labelMat)
-           box(a+.53*k,y+.081,z,.094,.089,.964,0x553e27)
          }
-         box(a,y+.165+height*.5,z,1.186,.007,.921,0x806443)
          range(300)
        }
        if(b%3===0)sign(l.name+'   '+String(b+1).padStart(2,'0'),x,.978,z+s*.714,.412,.134,scene,s<0?pi:0,'#203244','white')
@@ -85,17 +96,45 @@ export function buildWing(inventory,api){
        fence(-12.43,l.z+s*3.076,76,2.54)
        box(-12.43,.203,l.z+s*3.084,76,.173,.059,Y)
      }
+     // Sprinkler pipes behind the pallets on every second level.
+     for(const s of sides){
+       for(const level of [2,4,6]){
+         const y=S.shelf(level)-.22,z=l.z+s*2.98
+         tube(-12.4,y,z,.055,69,.055,red,scene,pi/2)
+         range(34);for(let b=1;b<S.bays;b+=2)tube(S.rackX(b),y-.055,z,.026,.07,.026,metal);range(300)
+       }
+       for(const x of [-46.95,20.95])tube(x,8.3,l.z+s*2.98,.08,16.4,.08,red)
+     }
    }else{
-     for(const s of sides)line(-12.5,l.z+s*1.226,80,.095,W)
+     // Kerb rails keep the truck on its line, 1.80 m apart, with flared inlets.
+     for(const s of sides){
+       box(-12.75,.05,l.z+s*1.16,72.6,.10,.44,0x8d9190);box(-12.75,.075,l.z+s*.925,72.6,.15,.05,Y)
+       for(const e of sides)box(-12.75+e*36.75,.075,l.z+s*.99,1.02,.15,.05,Y,scene,0,cube,paint,0,s*e*.22)
+       solid(-12.75,l.z+s*1.16,72.6,.5)
+     }
+     // Nobody walks into the aisle: floor bar, prohibition sign, scanner posts.
+     for(const [x,d] of [[25.1,1],[-50.6,-1]]){
+       line(x,l.z,.14,1.9,Y)
+       plane(noEntry,x-d*.3,.0125,l.z,.9,.9,scene,d*pi/2,-pi/2,{transparent:true,depthWrite:false})
+       for(const s of sides){
+         box(x,.62,l.z+s*1.32,.11,1.24,.11,Y);box(x,1.02,l.z+s*1.26,.085,.22,.03,K);box(x,.01,l.z+s*1.32,.24,.02,.24,metal)
+         glow(x,1.29,l.z+s*1.32,.07,.05,.07,s>0?0x2bff7a:0xffb52a)
+         plane(noEntry,x+d*.062,.70,l.z+s*1.32,.10,.10,scene,d*pi/2,0,{transparent:true})
+       }
+     }
    }
-   for(const x of [-49,23.8]){
-     const top=l.manual?6.17:15.273
-     for(const s of sides)box(x,(top+.4)/2,l.z+s*3.037,.141,top+.4,.141,metal)
+   for(const x of l.manual?[-49,23.8]:[-53.1,28.1]){
+     // Over the automatic aisles the header hangs from the end of the top rail.
+     const top=l.manual?11.2:14.6
+     if(l.manual)for(const s of sides)box(x,(top+.4)/2,l.z+s*3.037,.141,top+.4,.141,metal)
      box(x,top,l.z,.163,.94,6.24,D)
      for(const s of sides)sign(l.name+'    /    '+(l.manual?'SCHMALGANG':'SSI EXYZ'),x+s*.086,top,l.z,5.984,.812,scene,s*pi/2,'#203244','white')
+     const at=l.manual?x:x<0?-49:23.8
+     if(!l.manual)for(const s of sides)box(at,2.6,l.z+s*3.037,.141,5.2,.141,metal)
      for(const s of sides){
-       box(x,4.56,l.z+s*3.15,1.838,1.075,.163,D)
-       sign(l.name,x,4.56,l.z+s*3.242,1.562,.874,scene,s===1?0:pi)
+       box(at,4.56,l.z+s*3.15,1.838,1.075,.163,D)
+       sign(l.name,at,4.56,l.z+s*3.242,1.562,.874,scene,s===1?0:pi)
+       sign(l.name,at,4.56,l.z+s*2.956,1.562,.874,scene,s===1?pi:0)
      }
    }
  }
@@ -104,7 +143,7 @@ export function buildWing(inventory,api){
  }
  function machine(l){
    const truck=group(0,0,l.z),hoist=group(0,0,0,truck),fork=group(0,0,0,hoist)
-   const height=l.manual?5.36:14.16
+   const height=l.manual?10.2:14.16
    if(!l.manual){
      box(-.08,.482,0,3.91,.441,.787,D,truck,0,round)
      for(const s of sides){
@@ -135,26 +174,40 @@ export function buildWing(inventory,api){
      box(-1.03,.225,0,1.956,.176,1.36,D,truck,0,round)
      for(const s of sides){
        box(.092,.235,s*.633,1.873,.19,.166,D,truck)
-       box(-.816,2.747,s*.485,.174,5.32,.143,D,truck)
-       box(-.706,2.747,s*.485,.061,5.32,.083,metal,truck)
-       box(-.878,2.747,s*.554,.057,5.32,.024,Y,truck)
+       box(-.816,height/2,s*.485,.174,height-.1,.143,D,truck)
+       box(-.706,height/2,s*.485,.061,height-.1,.083,metal,truck)
+       box(-.878,height/2,s*.554,.057,height-.1,.024,Y,truck)
        box(-1.86,1.631,s*.538,.101,1.717,.093,D,truck)
        for(const a of [-1.616,.751]){
          tube(a,.23,s*.611,.459,.22,.459,K,truck,0,pi/2)
          tube(a,.23,s*.611,.293,.235,.293,metal,truck,0,pi/2)
          tube(a,.23,s*.611,.163,.255,.163,Y,truck,0,pi/2)
        }
+       // Guide rollers against the kerb rails.
+       for(const a of [-1.72,.92]){box(a,.115,s*.76,.09,.05,.22,D,truck);tube(a,.10,s*.845,.10,.07,.10,Y,truck)}
        box(-1.672,.944,s*.632,.526,.178,.071,K,truck)
        glow(-1.672,.967,s*.672,.354,.056,.011,0xffaf16,truck)
        box(-.724,.002,s*.488,.132,.848,.167,Y,hoist)
      }
-     for(let j=0;j<4;j++)box(-.821,1.131+j*1.321,0,.166,.122,1.047,D,truck)
+     for(let j=0;j<7;j++)box(-.821,1.131+j*1.49,0,.166,.122,1.047,D,truck)
      box(-1.394,2.528,0,1.284,.11,1.263,Y,truck,0,round)
      box(-1.753,1.331,0,.095,.857,.558,K,truck,0,round)
      box(-1.539,.861,0,.528,.163,.545,K,truck,0,round)
      const seat=group(-1.502,.374,0,truck);seat.rotation.y=-pi/2
      const driver=person(seat,true,l.i)
-     driver(0,-.414,.937)
+     let before
+     moving.push(t=>{
+       // Looks where the truck goes: ahead, over the shoulder in reverse, up at the forks.
+       const p=S.cranePose(l,t),dt=before?t-before.t:0
+       if(dt>.004){
+         const vx=(p[0]-before.x)/dt,vy=(p[1]-before.y)/dt,far=Math.min(1,dt*3)
+         before.look+=((vx<-.12?-1.15:0)-before.look)*far;before.nod+=((Math.abs(vy)>.05||p[1]>2&&Math.abs(vx)<.1?.34:0)-before.nod)*far
+         before.lever+=((Math.abs(vy)>.03||Math.abs(p[2]-before.z)/dt>.03?1:0)-before.lever)*far
+       }
+       before=Object.assign(before||{look:0,nod:0,lever:0},{t,x:p[0],y:p[1],z:p[2]})
+       driver.life=t+l.i*6.1;driver.glance=.35;driver.lever=before.lever;driver.nod=before.nod
+       driver(0,-.414,.937,undefined,0,0,before.look)
+     })
      box(-1.101,1.287,0,.203,.114,.564,D,truck)
      glow(-1.851,2.635,-.397,.091,.103,.091,0xffab10,truck)
    }
@@ -173,6 +226,35 @@ export function buildWing(inventory,api){
      truck.position.x=v[0];hoist.position.y=v[1];fork.position.z=v[2]-l.z
    })
    solid(-51,l.z,5,2.4);solid(25,l.z,5.8,2.4)
+   // Both aisle ends are closed off: mesh front, interlocked service door, buffers.
+   for(const [x,d] of [[27.86,1],[-53.46,-1]]){
+     const end=group(x,0,l.z);end.rotation.y=pi/2
+     fence(0,0,2.36,2.4,end)
+     // Mesh from wall to wall. Only the pallet line has an opening, watched by a
+     // light curtain that is muted while a load passes.
+     const way=-d*2.25
+     fence(d*2.128,0,1.896,2.4,end);fence(-d*1.3275,0,.295,2.4,end)
+     solid(x,l.z-d*2.128,.12,1.9)
+     for(const k of sides)solid(x-d*1.145,l.z+k*3.076,2.29,.1)
+     for(const k of sides)fence(x-d*1.145,l.z+k*3.076,2.29,2.4)
+     box(way,2.08,0,1.55,.07,.07,Y,end);fence(way,0,1.55,.36,end,2.04)
+     for(const k of sides){
+       box(way+k*.755,1.04,d*.10,.075,2.08,.09,Y,end)
+       box(way+k*.715,1.32,d*.10,.012,1.10,.05,K,end)
+       for(let j=0;j<3;j++)glow(way+k*.7075,.92+j*.4,d*.10,.004,.03,.022,0xff3021,end)
+       box(way+k*.735,1.12,d*.34,.05,.05,.42,metal,end);tube(way+k*.715,1.12,d*.54,.04,.05,.04,K,end,pi/2)
+     }
+     tube(way+.755,2.13,d*.10,.075,.05,.075,K,end);tube(way+.755,2.20,d*.10,.07,.09,.07,W,end)
+     for(const k of sides)box(-d*.52+k*.46,1.12,d*.05,.06,2.2,.07,Y,end)
+     for(const h of [.07,1.12,2.19])box(-d*.52,h,d*.05,.98,.06,.06,Y,end)
+     box(-d*.99,1.16,d*.09,.1,.28,.1,K,end,0,round);box(-d*.99,1.26,d*.15,.045,.05,.03,red,end)
+     box(d*.52,1.30,d*.08,.34,.42,.13,0xd7dad9,end,0,round);tube(d*.45,1.36,d*.16,.075,.05,.075,red,end,0,pi/2)
+     for(let k=0;k<2;k++)tube(d*.56+k*.07,1.36,d*.15,.03,.03,.03,k?0x2b5fae:0x1f9b4c,end,0,pi/2)
+     sign((l.manual?'⚠   SCHMALGANGSTAPLER  ':'⚠   REGALBEDIENGERÄT  ')+l.name,-d*.52,1.70,d*.092,.84,.15,end,d>0?0:pi,'#ffd400','#15191f')
+     sign('Zutritt verboten  ·  Schlüsseltransfer',-d*.52,1.52,d*.092,.84,.09,end,d>0?0:pi,'#f4f4f0','#b5201a')
+     for(const k of sides){box(x-d*.55,.42,l.z+k*.28,.34,.2,.2,Y);tube(x-d*.80,.42,l.z+k*.28,.17,.18,.17,K,scene,pi/2)}
+     solid(x,l.z,.12,2.4)
+   }
  }
  function unloading(l){
    const z=l.z-2.25
@@ -185,6 +267,8 @@ export function buildWing(inventory,api){
    const seat=group(0,.643,-.143,p);seat.rotation.y=pi
    const drive=person(seat,true,l.i)
    solid(-75.39,z,7.44,1.423)
+   // Mini levers for lift, tilt and side shift on the right armrest.
+   box(.335,.715,-.27,.13,.05,.26,K,seat,0,round);for(let k=0;k<3;k++){tube(.295+k*.037,.765,-.335,.012,.07,.012,S,seat);tube(.295+k*.037,.80,-.335,.024,.02,.024,k?K:Y,seat)}
    for(const s of sides){
      for(let i=0;i<7;i++)line(-78.41+i,z+s*1.342,.613,.084)
      post(-71.86,z+s*1.122)
@@ -192,12 +276,19 @@ export function buildWing(inventory,api){
    moving.push(t=>{
      const q=t-(l.truckAt??-200),f=S.truckPose(q)
      lift.move(f,z)
-     drive(0,-.406,.811,.144,0,0,-1.027*(ease((q-14)/.72)-ease((q-25)/.73)),f.steer*3.35)
+     // Checks the fork tips and the clearance to both sides while approaching.
+     const alert=ease((q-1)/.8)-ease((q-27)/.8)
+     const hold=(a,b)=>ease((q-a+.45)/.4)*(1-ease((q-b)/.45))
+     drive.lever=Math.max(hold(9.5,11.2),hold(13.2,14.5),hold(16.6,18.3))
+     // Watches the forks while lifting and leans out to see past a raised load.
+     const work=Math.max(hold(9,11.6),hold(12.8,14.9),hold(16.2,18.7))
+     drive.peer=.9*work;drive.nod=.16*work*Math.sin(q*.9+.6)
+     drive(0,-.406,.811,.144,0,0,-1.027*(ease((q-14)/.72)-ease((q-25)/.73))+alert*(.13*Math.sin(q*1.21)+.17*Math.sin(q*.53+1))*(1-work)+.30*work,-f.steer*3.35)
    })
  }
  function unpack(l){
    const z=l.z-2.25,b=z+4.5
-   bed(-86,z,-71.19,z,1.109,.872)
+   bed(-73,z,-71.19,z,1.109,.872);api.telescope(-1,z,73,1.109,.872)
    bed(-69.245,z,-64.76,z)
    bed(-70,b-.762,-70,z+.762,.94,1.324)
    transfer(-70,z,.94)
@@ -240,8 +331,11 @@ export function buildWing(inventory,api){
  // the load in pallet coordinates while the feed head stays in world space.
  const web=spiral(T),strip=web.strip
  const film=new T.MeshPhysicalMaterial({color:0xd6e7f1,roughness:.19,metalness:.07,clearcoat:.74,
-   transparent:true,opacity:.104,depthWrite:false,side:T.DoubleSide,forceSinglePass:true})
+   transparent:true,opacity:.19,depthWrite:false,side:T.DoubleSide,forceSinglePass:true})
+ api.daylight(film)
+ const filmLight=film.onBeforeCompile
  film.onBeforeCompile=shader=>{
+   filmLight(shader)
    shader.vertexShader='varying vec2 sheetUv;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nsheetUv=uv;')
    shader.fragmentShader='varying vec2 sheetUv;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
      float t=sheetUv.y;
@@ -256,7 +350,7 @@ export function buildWing(inventory,api){
  }
  const wrapped=new Map()
  function cover(u,p,t){
-   if(u.l.manual||t<u.out+12||!Number.isFinite(u.out))return
+   if(u.l.manual||t<u.out+S.wrapStart||!Number.isFinite(u.out))return
    if(!wrapped.has(u)){
      const g=strip.clone()
      const sleeve=new T.Mesh(g,film)
@@ -342,28 +436,49 @@ export function buildWing(inventory,api){
      box(x+s*1.069,.061,z-.849,.148,.122,.147,D)
    }
    solid(x,z-1.432,.733,.549)
-   sign('STRETCH   /   '+l.name,x,2.661,z-1.389,1.877,.331,scene,0,'#1e3442','#fff')
+   // Guard fence on both long sides, light curtains with muting at the conveyor ends.
+   for(const [b,w] of [[z-1.93,3.9],[z+1.62,3.9]])fence(x,b,w,2.2)
+   for(const s of sides){
+     for(const k of sides){
+       const b=z+k*.90
+       box(x+s*1.95,.98,b,.09,1.96,.09,Y);box(x+s*1.95,1.06,b-k*.05,.05,1.3,.02,K);box(x+s*1.95,.02,b,.2,.04,.2,D)
+       box(x+s*1.95,1.1,z+(k<0?-1.42:1.26),.05,2.16,.05,metal)
+       for(const e of [.30,.52])box(x+s*(1.95+e),1.10,b,.05,.09,.05,K)
+       box(x+s*2.17,1.02,b,.5,.03,.04,metal)
+     }
+     box(x+s*1.95,2.0,z,.09,.09,1.89,Y);glow(x+s*1.95,2.09,z,.07,.07,.07,0xffb52a)
+     const gap=group(x+s*1.95,0,z-1.42);gap.rotation.y=pi/2;fence(0,0,1.0,2.2,gap)
+     const gap2=group(x+s*1.95,0,z+1.26);gap2.rotation.y=pi/2;fence(0,0,.70,2.2,gap2)
+   }
+   for(const h of [.07,1.1,2.16])box(x+.9,h,z+1.66,.96,.06,.05,Y)
+   for(const k of sides)box(x+.9+k*.46,1.1,z+1.66,.06,2.14,.06,Y)
+   box(x+.38,1.14,z+1.70,.1,.26,.09,K,scene,0,round);box(x+.38,1.23,z+1.755,.045,.05,.03,red)
+   box(x-.35,1.32,z+1.72,.26,.36,.12,0xd7dad9,scene,0,round);tube(x-.35,1.40,z+1.79,.08,.05,.08,red,scene,0,pi/2)
+   sign('⚠   WICKLER  ·  Zutritt nur bei Stillstand',x+.9,1.62,z+1.70,.84,.12,scene,0,'#ffd400','#15191f')
+   solid(x,z-1.93,3.9,.1);solid(x,z+1.62,3.9,.1)
+   sign('WICKLER   /   '+l.name,x,2.661,z-1.389,1.877,.331,scene,0,'#1e3442','#fff')
    const warn=group(x,2.884,z-1.485)
    glow(0,0,0,.179,.132,.178,0xff9600,warn)
    const span=new T.Mesh(new T.PlaneGeometry(1,.41),film)
    scene.add(span)
+   const from=S.wrapStart-.36
    moving.push(t=>{
      const q=l.output?t-l.output.out:-1
      const {angle,height,turns}=S.wrapper(q)
      turntable.rotation.y=angle
-     head.position.y=.94+height-.718*ease((q-30.86)/2.2)
-     warn.visible=q>=10.99&&q<31&&t%1<.53
-     const station=q>=11.64&&q<30.86
+     head.position.y=.94+height-.718*ease((q-S.wrapCut)/2.2)
+     warn.visible=q>=S.wrapStart-1&&q<S.wrapCut&&t%1<.53
+     const station=q>=from&&q<S.wrapCut
      span.visible=station
-     const clamp=ease((q-11.64)/.36)-ease((q-12.01)/.32)+ease((q-30)/.352)-ease((q-30.52)/.34)
-     const cut=ease((q-30.37)/.078)-ease((q-30.464)/.121)
+     const clamp=ease((q-from)/.36)-ease((q-from-.37)/.32)+ease((q-S.wrapEnd)/.352)-ease((q-S.wrapEnd-.52)/.34)
+     const cut=ease((q-S.wrapEnd-.37)/.078)-ease((q-S.wrapEnd-.464)/.121)
      const [gx,gz]=guide
      // Follow the current support corner. When the span becomes tangent to a
      // whole face, that face becomes part of the permanent spiral on the load.
-     const [tx,tz]=web.tangent(q>12&&q<30?turns:0)
+     const [tx,tz]=web.tangent(q>S.wrapStart&&q<S.wrapEnd?turns:0)
      const dx=tx-gx,dz=tz-gz,d=Math.hypot(dx,dz),a=-Math.atan2(dz,dx)
      const originX=x+gx,originZ=z+gz
-     const feed=ease((q-11.64)/.36)-ease((q-30.46)/.4)
+     const feed=ease((q-from)/.36)-ease((q-S.wrapEnd-.46)/.4)
      if(station){
        span.position.set(originX+dx*feed*.5,.94+height,originZ+dz*feed*.5)
        span.rotation.y=a;span.scale.x=Math.max(.001,feed*d)
@@ -432,7 +547,8 @@ export function buildWing(inventory,api){
        bed(x+.831,z,x+2.019,z)
        bed(x+.831,z,x+2.019,z,.32,1.29)
      }
-     const table=group(x,.94,z)
+     const table=group(x,.94,z),lift=group(x,.94,z)
+     box(0,-.198,0,1.4,.06,.62,D,lift)
      tube(0,-.107,0,1.554,.117,1.554,D,table)
      for(let j=-5;j<=5;j++)tube(j*.118,-.047,0,.093,1.255,.093,metal,table,0,pi/2)
      const lower=group(x,.32,z)
@@ -444,7 +560,10 @@ export function buildWing(inventory,api){
        box(x+.79*k,.065,z+.697,.142,.13,.135,D)
        box(x+.79*k,.821,z+.699,.078,.111,.089,Y)
        box(0,-.133,k*.654,1.57,.177,.072,Y,lower)
-       box(0,-.194,k*.699,.531,.123,.075,Y,table)
+       // Side channel with bearings on the turning frame, carried by the lifting frame between the posts.
+       box(0,-.057,k*.645,1.02,.115,.035,metal,table)
+       for(let j=-4;j<=4;j++)tube(j*.118,-.047,k*.668,.05,.014,.05,D,table,0,pi/2)
+       box(.72*k,-.198,0,.06,.06,1.42,metal,lift)
      }
      for(let s of sides)box(.712*s,-.065,0,.048,.119,.514,Y,table)
      solid(x,z,1.623,1.614)
@@ -454,15 +573,16 @@ export function buildWing(inventory,api){
      glow(0,0,0,.471,.073,.084,cyan,lamp)
      moving.push(t=>{
        const active=l.job&&l.job.sku===i,q=active?t-l.split:-200
-       lamp.visible=active&&q>=-10&&q<24.8
+       lamp.visible=active&&q>=-S.pickAt&&q<24.8
        const descent=ease((q-24.8)/2.1)-ease((q-31.37)/2.1)
-       table.position.y=.94-.62*descent
+       table.position.y=lift.position.y=.94-.62*descent
        lower.position.y=.32-.62*descent
        table.rotation.y=S.turnAngle(q)
      })
    }
    const cart=group(),operator=group()
    const pose=person(operator,false,l.i)
+   let rest=[0,-.42,1.09,.178]
    const width=.683
    shadow(-1.01,0,3.67,1.25,cart)
    for(const k of sides){
@@ -503,14 +623,19 @@ export function buildWing(inventory,api){
    for(let x=25;x<39;x+=1.12)line(x,a+.591,.713,.051,W)
    solid(31.54,a-.271,14.512,1.197)
    shadow(0,0,.94,.742,operator)
+   // Before the first order the picker waits where the last one would have ended.
+   {const u=[...inventory.units].find(u=>u.l===l);if(u){const v=S.worker({...u,out:0},S.pickAt-30);cart.position.set(v.front,0,a);operator.position.set(v.x,0,v.z);operator.rotation.y=v.yaw}}
    moving.push(t=>{
      const u=l.job
-     if(!u)return
-     const v=S.worker(u,t)
+     pose.life=t+l.i*7.7
+     if(!u){pose.glance=pose.loose=1;pose(...rest);return}
+     const v=S.worker(u,t),q=t-u.out-S.pickAt
+     // Between two orders the hands leave the handle and hang down.
+     pose.loose=pose.glance=ease((q-29)/1.4)+1-ease((q+16.4)/1.2)
      cart.position.set(v.front,0,a)
      operator.position.set(v.x,0,v.z)
      operator.rotation.y=v.yaw
-     pose(...S.assist(u,t,v).pose)
+     rest=S.assist(u,t,v).pose;pose(...rest)
    })
    quality(l,a)
  }
@@ -537,13 +662,13 @@ export function buildWing(inventory,api){
    box(0,.166,0,.063,.24,.076,metal,applicator)
    tube(0,.048,0,.093,.202,.093,0x2d3841,applicator,0,pi/2)
    const tool=group()
-   box(0,.064,-.04,.112,.179,.117,D,tool,0,round)
-   box(0,.123,-.116,.216,.079,.326,Y,tool,0,round)
-   glow(0,.114,-.291,.124,.039,.022,0x52ffc3,tool)
+   box(-.012,.035,-.012,.036,.135,.050,D,tool,0,round,paint,-.12)
+   box(-.012,.118,-.045,.066,.060,.160,Y,tool,0,round);box(-.012,.114,-.128,.072,.066,.026,K,tool,0,round);box(-.012,.120,.040,.050,.040,.012,K,tool)
+   glow(-.012,.114,-.142,.046,.026,.003,0x52ffc3,tool)
    moving.push(t=>{
      const u=l.job
      let d=1,press=1
-     if(u&&t>u.out+47&&t<u.out+56)for(let j=0;j<4;j++){
+     if(u&&t>u.out+S.packAt-.5&&t<u.out+S.packAt+12)for(let j=0;j<4;j++){
        const gap=S.casePose(u,t,j)[0]-x
        if(Math.abs(gap)<Math.abs(d))d=gap
        press=Math.min(press,Math.abs(gap+x-arch))
@@ -551,6 +676,7 @@ export function buildWing(inventory,api){
      applicator.position.y=1.445+.109*ease((press-.156)/.18)
      const act=1-ease(Math.abs(d))
      const v=.132*act*d,h=1.176+.327*act,w=-.381-.055*act
+     pose.life=t+l.i*9.1+3;pose.glance=1-act
      pose(v,w,h,.105)
      tool.position.set(x+v+.105,h,z+.983+w)
    })
@@ -558,7 +684,7 @@ export function buildWing(inventory,api){
  function ease(u){u=Math.max(0,Math.min(1,u));return u*u*(3-2*u)}
  for(const l of inventory.lanes){
    const z=l.z,a=z-2.25,b=z+2.25
-   dock(a,-1,'WE   '+(13+l.i)+(l.manual?'   /   ISO':'   /   LKW'),l.manual)
+   dock(a,-1,'WE   0'+(1+l.i)+(l.manual?'   /   ISO':'   /   LKW'),l.manual)
    if(l.manual)unpack(l)
    else unloading(l)
    transfer(-64,a,.94);bed(-63.24,a,S.entry+.682,a)
@@ -592,9 +718,9 @@ export function buildWing(inventory,api){
    }
    const screen=panel(l.name,29.42,l.manual?b-1.083:b+1.123)
    screens.push(screen)
-   const label=l.manual?'MANUELLES LAGER':'AUTOMATISCHES HOCHREGAL'
+   const label=l.manual?'SCHMALGANGLAGER':'AUTOMATISCHES HOCHREGAL'
    sign(label,-14,5.412,z+3.086,6.781,.698,scene,0,'#233449','#fff')
-   sign(l.name+'   ·   '+(l.manual?'ENTNAHME':'VOLLPALETTEN'),34,3.788,b+.981,4.514,.614)
+   sign(l.name+'   ·   '+(l.manual?'ENTNAHME':'VOLLPALETTEN'),34,l.manual?4.75:3.788,b+.981,4.514,.614)
    for(const a of [31.984,36.016])box(a,10.364,b+.981,.022,12.612,.022,K)
    for(const k of sides){
      const path=z+k*5.785
@@ -608,7 +734,7 @@ export function buildWing(inventory,api){
  for(let k=1;k<joins.length;k++)bed(60,joins[k-1]+.76,60,joins[k]-.76)
  transfer(60,S.mergeZ,.94)
  moving.push(buildDispatch(inventory,{...api,bed},S.mergeZ))
- sign('VERSAND   /   WA 19',71,4.389,111,6.492,.783)
+ sign('VERSAND   /   WA 03',71,4.389,111,6.492,.783)
  for(const k of sides){
    box(71+2.61*k,10.524,111,.033,11.994,.033,D)
    for(let j=0;j<9;j++){
@@ -616,10 +742,10 @@ export function buildWing(inventory,api){
      for(let n=0;n<5;n++)if(rand()<.767)pallet(65.42+n*1.444,111+k*(4.98+j*3.6),1+Math.floor(rand()*3))
    }
  }
- const dispatch=panel('WA 19   /   VERSAND',63.36,112.021)
+ const dispatch=panel('WA 03   /   VERSAND',63.36,112.021)
  for(const x of [-35,34]){
-   sign('PALETTENLAGER   /   H01 – M03',x,4.91,65,8.112,.865,scene,pi)
-   for(const s of sides)box(x+s*3.442,10.632,65,.039,10.62,.039,metal)
+   sign('PALETTENLAGER   /   H01 – M03',x,4.91,157.4,8.112,.865,scene,0)
+   for(const s of sides)box(x+s*3.442,10.632,157.4,.039,10.62,.039,metal)
  }
  // The pool is allocated at build time. A pallet keeps its group until
  // all of its cases and (where required) the empty pallet reach their docks.
@@ -643,16 +769,17 @@ export function buildWing(inventory,api){
    }
    return c
  }))
- for(let n=0;n<78;n++){
+ // Every article keeps its own shipper from goods-in to the trailer.
+ for(let n=0;n<96;n++){
    const base=group(),cases=[]
    pallet(0,0,0,0,base);base.visible=false
    for(let j=0;j<12;j++){
      const c=group()
-     carton(0,0,0,.576,.336,.452,c)
+     carton(0,0,0,.576,.336,.452,c,n%5)
      box(0,.167,-.228,.128,.077,.005,W,c,0,cube,labelMat)
      c.visible=false;cases.push(c)
    }
-   pool.push({base,cases})
+   pool.push({base,cases,look:n%5})
  }
  for(const g of pool){
    g.labels=Array.from({length:4},()=>{
@@ -674,11 +801,11 @@ export function buildWing(inventory,api){
      g.labels.forEach(c=>c.visible=false)
      if(!u.l.manual)g.base.visible=false
      if(g.swap){containers.push(g.cases);g.cases=g.swap;g.swap=null}
-     g.base=g.normal;pool.push(g);used.delete(u)
+     g.base=g.normal;pool.unshift(g);used.delete(u)
    }
    for(const u of inventory.units){
      if(!used.has(u)){
-       const g=pool.pop();g.normal=g.base
+       const like=pool.findLastIndex(g=>g.look===(u.sku+u.l.i)%5),g=pool.splice(like<0?pool.length-1:like,1)[0];g.normal=g.base
        if(u.l.manual){
          g.base=wood.get(u.carrier)
          if(u.l.i!==4){g.swap=g.cases;g.cases=containers.pop()}

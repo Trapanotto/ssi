@@ -12,10 +12,10 @@ let min=Infinity,personMin=Infinity,stopCount=0,coords
 function step(person){
  sim.step(.02,person)
  coords=sim.vehicles.map(position)
- for(let j=0;j<54;j++){
+ for(let j=0;j<F.lanes*3;j++){
   const [x,z]=coords[j]
   if(person)personMin=Math.min(personMin,Math.hypot(person.x-x,person.z-z))
-  for(let k=j+1;k<Math.min(j+10,54);k++){
+  for(let k=j+1;k<Math.min(j+10,F.lanes*3);k++){
    const [a,b]=coords[k]
    min=Math.min(min,Math.hypot(x-a,z-b))
   }

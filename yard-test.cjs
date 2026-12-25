@@ -15,17 +15,17 @@ function gap(p,q){
  }
  return clearance
 }
-const fixed=[box(-161,-32.5,32,79),box(-161,91.5,32,105),box(-185,48,4,248)]
-for(const x of [-109.25,-130.75])for(let i=0;i<5;i++)fixed.push(box(x-4.93,[-44,-5,20,79,120][i],.19,.19))
+const fixed=[box(-161,-13.5,32,41),box(-161,153.5,32,229),box(-185,117,4,302)]
+for(const x of [-109.25,-130.75])for(let i=0;i<7;i++)fixed.push(box(x-4.93,[-14,20,79,120,165,210,249][i],.19,.19))
 for(let i=0;i<9;i++)for(const k of [-1,1])fixed.push(box(-81.25-i*4.5,67.1+k*.863,.28,.28))
 for(const l of s.lanes)fixed.push(box(-89,l.z-2.25,18,3.28))
-for(const b of [-35,-25,-15])fixed.push(box(-89,b,18,3.28))
+for(const b of [187,197,207])fixed.push(box(-89,b,18,3.28))
 for(const dir of [-1,1])fixed.push(box(-120+(10.75-2.515)*dir,dir>0?15.8:81.2,.39,.51))
-for(const b of [-59,-41,-9,9,27,41,57.8,78,93,108,124,140,156])fixed.push(box(-80.504,b,.318,.318))
+for(const b of [59.4,78,93,108,124,140,156,178,192,202,214,230,246,262,278,284.6])fixed.push(box(-80.504,b,.318,.318))
 let clearance=1e4,moving=1e4,poles=1e4,distance=1e4,slip=0,wraps=0
 const seen=new Map(),scanned=new Set(),held=new Set(),back=new Set(),sent=new Set()
 let last
-for(let n=0;n<24000;n++){
+for(let n=0;n<64000;n++){
  const t=182+n*.05
  s.advance(t-s.time)
  const a=Y.lorry(y.progress)
@@ -59,19 +59,19 @@ for(let n=0;n<24000;n++){
      if(!seen.has(u))seen.set(u,u.carrier)
      strict.equal(seen.get(u),u.carrier)
      if(q<0)strict.deepEqual(p,Y.consignment(y))
-     if(q>=0&&q<7.68)strict(y.safe&&y.load===u&&y.picking)
-     if(q>=7.75&&q<12.65){strict.equal(p[0],-72.3);scanned.add(u)}
-     if(q>=28.2&&q<33){strict(scanned.has(u)&&p[2]<69);held.add(u)}
+     if(q>=0&&q<Y.returnTimes.scan-.07)strict(y.safe&&y.load===u&&y.picking)
+     if(q>=Y.returnTimes.scan&&q<Y.returnTimes.scanned){strict.equal(p[0],-72.3);scanned.add(u)}
+     if(q>=Y.returnTimes.end+3.6&&q<Y.returnTimes.end+8){strict(scanned.has(u)&&p[2]<69);held.add(u)}
      if(u.state==='stock'){
        strict(held.has(u)&&u.l.i===0&&u.slot.u===u)
        back.add(u)
      }
      if(u.order){strict(back.has(u));sent.add(u)}
    }
-   if(!u.l.manual&&u.state==='output'&&t-u.out>=12&&t-u.out<=30){
+   if(!u.l.manual&&u.state==='output'&&t-u.out>=S.wrapStart&&t-u.out<=S.wrapEnd){
      const p=S.palletPose(u,t),w=S.wrapper(t-u.out)
      strict(u.l.output===u&&p[0]===S.wrapperX&&p[3]===w.angle)
-     if(t-u.out>=29.95&&t-u.out<30)wraps++
+     if(t-u.out>=S.wrapEnd-.05&&t-u.out<S.wrapEnd)wraps++
      for(const i of [0,1,2,3]){
        const [x,,z]=S.casePose(u,t,i,p)
        strict(Math.hypot(x-p[0],z-p[2])+Math.hypot(.288,.226)<.815)
@@ -82,5 +82,5 @@ for(let n=0;n<24000;n++){
 console.log({clearance,moving,poles,distance,slip,wraps,arrivals:seen.size,restored:back.size,assigned:sent.size,departures:y.completed,waits:y.waits})
 strict(clearance>.15&&moving>1&&poles>.09&&distance>.1&&slip<.0001)
 strict(s.stats.restored===back.size&&back.size>=6&&sent.size>=3&&y.completed>5&&y.waits>=3&&wraps>18)
-strict.equal(S.wrapper(30).turns,6)
-strict(S.wrapper(30).height+.205>1.185&&S.wrapper(12).height-.205<.075)
+strict.equal(S.wrapper(S.wrapEnd).turns,6)
+strict(S.wrapper(S.wrapEnd).height+.205>1.185&&S.wrapper(S.wrapStart).height-.205<.075)

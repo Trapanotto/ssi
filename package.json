@@ -4,7 +4,7 @@
   "description": "",
   "main": "warehouse.js",
   "scripts": {
-    "test": "node rig-test.cjs && node driving-test.cjs && node handling-test.cjs && node test.cjs && node check-flow.cjs && node traffic-test.cjs && node pedestrian-test.cjs && node stock-test.cjs && node yard-test.cjs && node dispatch-test.cjs && node conveyor-test.cjs && node audio-test.cjs",
+    "test": "node rig-test.cjs && node driving-test.cjs && node handling-test.cjs && node test.cjs && node check-flow.cjs && node traffic-test.cjs && node pedestrian-test.cjs && node stock-test.cjs && node yard-test.cjs && node dispatch-test.cjs && node conveyor-test.cjs && node audio-test.cjs && node quality-test.cjs && node ancillary-test.cjs && node supply-test.cjs && node ftf-test.cjs && node pickcell-test.cjs && node mobilerack-test.cjs && node washer-test.cjs && node baler-test.cjs && node longgoods-test.cjs && node freezer-test.cjs && node heavylift-test.cjs && node training-test.cjs",
     "build": "node build.cjs",
     "studio": "powershell.exe -NoProfile -File studio/compile.ps1"
   },

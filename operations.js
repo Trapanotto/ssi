@@ -1,3 +1,4 @@
+import {CLOCK,clock} from './plan.js'
 import {gate,targetX} from './outbound.js'
 import {yardStatus} from './yard.js'
 import {status,casePose,palletPose} from './stock.js'
@@ -10,8 +11,9 @@ export function operations(texture){
  let last=-1
  function update(inventory){
    const {time:t,lanes,shipping,yard,units,stats}=inventory
-   if(Math.floor(t*3)===last)return
-   last=Math.floor(t*3)
+   const now=Math.floor(t*3)+clock.shift*1e-6
+   if(now===last)return
+   last=now
    boards.forEach((tex,n)=>{
      const pen=tex.image.getContext('2d')
      const rect=(x,y,w,h,color)=>{pen.fillStyle=color;pen.fillRect(x,y,w,h)}
@@ -22,8 +24,8 @@ export function operations(texture){
      const stamp=(a)=>String(Math.floor(a)).padStart(2,'0')
      rect(0,0,960,540,'#0c202f')
      rect(0,0,960,7,amber)
-     label(29,57,'WAMAS   /   '+['Palettenbestand','Auftragssteuerung','Retouren   ·   R01','Verladekontrolle   ·   WA 19'][n],32,amber)
-     label(782,55,stamp(t/3600)+':'+stamp(t/60%60)+':'+stamp(t%60),28,mint)
+     label(29,57,'WAMAS   /   '+['Umschlagplätze je Gasse','Auftragssteuerung','Retouren   ·   R01','Verladekontrolle   ·   WA 03'][n],32,amber)
+     {const c=t+CLOCK+clock.shift+86400;label(782,55,stamp(c/3600%24)+':'+stamp(c/60%60)+':'+stamp(c%60),28,mint)}
      if(n===0){
        label(33,112,'Gasse',22,pale)
        for(let j=0;j<12;j++)label(167+j*56,112,stamp(j+1),21,pale)

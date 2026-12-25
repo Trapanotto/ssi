@@ -1,16 +1,46 @@
 import * as F from './flow.js'
 import {makeCrew} from './crew.js'
-import {counterbalance} from './machines.js'
-import {finishes,surface} from './surfaces.js'
+import {counterbalance,machine} from './machines.js'
+import {palletizer,toolDepth} from './palletizer.js'
+import {finishes,surface,texturesReady} from './surfaces.js'
+import {probes,stations as probePoints,photograph,detailTexture,skyLight,applyFinish,finishOf} from './lighting.js'
+import {createPost} from './post.js'
 import {hallSound} from './acoustics.js'
 import * as T from 'three'
 import {Transit} from './transit.js'
 import * as Stock from './stock.js'
-import {lorry,RMA} from './yard.js'
+import {lorry,returnTimes,RMA} from './yard.js'
+import {NORTH,southDocks,LOFT,hall,yard,room as loftSpace} from './plan.js'
 import {gate} from './outbound.js'
+import {paintSky,buildLandscape,haze} from './landscape.js'
+import {day,times,applyTime,lampsGLSL,lampSide,buildWeather} from './daytime.js'
 import {operations} from './operations.js'
+import {Governor,levels,firstLevel,handheld} from './quality.js'
+import {noiseGLSL} from './landscape.js'
+import {buildControlRoom} from './leitstand.js'
 import {buildWing} from './wing.js'
-import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js'
+import {buildNightlights} from './nightlights.js'
+import {buildSupport,buildWear} from './support.js'
+import {createGoods} from './goods.js'
+import {buildExtras} from './extras.js'
+import {buildReachTruck,places} from './reachtruck.js'
+import {buildAmadeus} from './amadeus.js'
+import {buildPickCell} from './pickcell.js'
+import {buildMobileRacks} from './mobilerack.js'
+import {buildWasher} from './washer.js'
+import {buildInsight,stationFigures} from './insight.js'
+import {buildBaler} from './baler.js'
+import {buildLongGoods} from './longgoods.js'
+import {buildRide} from './ride.js'
+import {buildFreezer} from './freezer.js'
+import {buildHeavyLift} from './heavylift.js'
+import {buildTraining} from './training.js'
+import {buildOperate} from './operate.js'
+import {buildRouteTrain} from './routetrain.js'
+import {buildCarrier} from './carrier.js'
+import {buildTour} from './tour.js'
+import {buildService,oval as ovalWay} from './service.js'
+import {buildAnnex} from './annex.js'
 import {Reflector} from 'three/addons/objects/Reflector.js'
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js'
 
@@ -19,10 +49,22 @@ import logo from './logo.json'
 const r=new T.WebGLRenderer({antialias:true,powerPreference:'high-performance'}), scene=new T.Scene(),cam=new T.PerspectiveCamera(64,1,.133,286)
 document.body.append(r.domElement)
 r.shadowMap.enabled=true;r.shadowMap.type=T.PCFShadowMap
-scene.background=new T.Color(0xe3f4ff);scene.fog=new T.FogExp2(0x94a5bc,.0063)
-scene.environment=new T.PMREMGenerator(r).fromScene(new RoomEnvironment(),.025).texture
-scene.environmentIntensity=.289
-scene.add(new T.HemisphereLight(0xe3efff,0xa29589,.756))
+cam.layers.enable(1);scene.background=paintSky(r);scene.fog=new T.FogExp2(haze,.0052)
+// The sky lights the first picture. Probes captured in the finished building follow.
+scene.environment=skyLight(r,scene.background)
+probes.envYard.value=probes.envRoom.value=scene.environment;probes.fineMap.value=detailTexture()
+const skylight=new T.HemisphereLight(0xe3efff,0xa29589,.756)
+scene.add(skylight)
+// Multisampling averages before the tone curve. A sunlit pixel edge next to a dark
+// machine would stay white, so colours are stored range-compressed until 'finish'.
+const pack='gl_FragColor.rgb/=1.+.25*max(gl_FragColor.r,max(gl_FragColor.g,gl_FragColor.b));'
+const unpack='vec3 unpack(vec3 c){float m=min(3.7,max(c.r,max(c.g,c.b)));return c/(1.-.25*m);}\n'
+T.ShaderChunk.fog_fragment+='\n'+pack
+for(const name of ['background','backgroundCube','equirect'])T.ShaderLib[name].fragmentShader=T.ShaderLib[name].fragmentShader.replace('#include <colorspace_fragment>','#include <colorspace_fragment>\n'+pack)
+// Twelve filtered shadow taps. The five of the library leave a visible dot pattern.
+T.ShaderChunk.shadowmap_pars_fragment=T.ShaderChunk.shadowmap_pars_fragment.replace(/shadow = \(\s*texture\( shadowMap, vec3\( shadowCoord\.xy \+ vogelDiskSample\( 0, 5[\s\S]*?\) \* 0\.2;/g,`shadow=0.;
+ for(int i=0;i<12;i++)shadow+=texture(shadowMap,vec3(shadowCoord.xy+vogelDiskSample(i,12,phi)*radius,shadowCoord.z));
+ shadow/=12.;`)
 let sun=new T.DirectionalLight(0xffd59b,7.68)
 scene.add(sun,sun.target);sun.castShadow=true
 Object.assign(sun.shadow.camera,{left:-24,right:24,top:24,bottom:-24,near:1,far:105})
@@ -33,31 +75,98 @@ const ease=T.MathUtils.smoothstep,mix=T.MathUtils.lerp,sides=[-1,1],num=i=>Strin
 let seed=31
 function rand(){seed=seed*16807%2147483647;return seed/2147483647}
 const steel=new T.MeshStandardMaterial({metalness:.66,roughness:.26}),paint=new T.MeshStandardMaterial({roughness:.42,metalness:.13}),lit=new T.MeshBasicMaterial()
+hourly(lit,true)
 const palletWood=new T.MeshStandardMaterial({roughness:.728}),largeCylinder=new T.CylinderGeometry(.5,.5,1,48)
+const guardPane=new T.MeshStandardMaterial({color:0xcfe0e4,transparent:true,opacity:.13,depthWrite:false,roughness:.18,metalness:.05})
 const emit=new T.MeshBasicMaterial({color:new T.Color(4,4,4)})
-const cube=new T.BoxGeometry(),round=new RoundedBoxGeometry(1,1,1,1,.095),cyl=new T.CylinderGeometry(.5,.5,1,12)
+// Glazing: every pane differs a little, the sky fades from a bright warm horizon to
+// a cooler blue, dust gathers at the lower edge and trees stand 90 m behind it.
+const pane=new T.MeshBasicMaterial()
+pane.onBeforeCompile=s=>{
+ Object.assign(s.uniforms,{solar:day.solar,night:day.night,paneSky:day.paneSky})
+ s.vertexShader='varying vec3 paneAt;\n'+s.vertexShader.replace('#include <project_vertex>','#include <project_vertex>\npaneAt=(modelMatrix*instanceMatrix*vec4(transformed,1.)).xyz;')
+ s.fragmentShader='varying vec3 paneAt;uniform vec3 solar,paneSky;uniform float night;\n'+noiseGLSL+s.fragmentShader.replace('#include <opaque_fragment>',`
+  vec3 g=paneAt,look=g-cameraPosition;bool top=g.y>15.;bool side=abs(g.x)>79.;
+  float along=side?g.z:g.x,depth=max(.02,abs(side?look.x:look.z));
+  vec2 id=top?floor(vec2(g.x/1.77,(g.z+.5)/2.)):vec2(floor((along+1.)*.5),step(11.8,g.y));
+  float kind=hash(id+vec2(3.7,9.1)),edge=top?fract((g.z+.5)/2.):fract((g.y-10.)/1.8);
+  vec3 sky;
+  if(top)sky=vec3(.90,.97,1.06)*2.75;
+  else{
+   float high=g.y+look.y/depth*90.,far=along+(side?look.z:look.x)/depth*90.;
+   sky=mix(vec3(1.06,.96,.82),vec3(.80,.92,1.08),smoothstep(8.,120.,high))*mix(2.9,2.3,smoothstep(20.,160.,high));
+   if(g.x*solar.x>79.&&night<.5)sky*=vec3(1.22,1.13,1.);
+   float wood=6.+7.*vnoise(vec2(far*.045,2.))+3.*vnoise(vec2(far*.17,7.));
+   sky=mix(vec3(.62,.68,.66),sky,smoothstep(wood-2.5,wood+2.5,high));
+  }
+  sky*=.86+.20*kind;sky=mix(sky,sky*vec3(.93,1.,.97),step(.72,fract(kind*7.3)));
+  sky*=paneSky;
+  // After dark the lit hall shows from the yard, and the panes mirror it faintly inside.
+  if(night>.5){if(abs(cameraPosition.x)>80.)sky=vec3(1.25,1.18,1.02)*(.55+.35*kind);else sky+=vec3(.030,.031,.033)*(.6+.8*vnoise(vec2(along*.35,g.y*.8)));}
+  float film=exp(-edge*7.)*(.5+.8*vnoise(vec2(along*1.7,g.y*2.)));
+  outgoingLight=sky*(1.-.20*film)*(1.-.07*vnoise(vec2(along*.9,g.y*.35+g.z*.6)));
+  #include <opaque_fragment>`)
+}
+// Welded wire mesh as one sheet. Its lines are filtered analytically: they thin out
+// into an even veil with distance instead of flickering.
+const wireMat=new T.MeshStandardMaterial({transparent:true,depthWrite:false,roughness:.5,metalness:.2})
+const cube=new T.BoxGeometry(),round=new RoundedBoxGeometry(1,1,1,1,.095),cyl=new T.CylinderGeometry(.5,.5,1,12),roller=new T.CylinderGeometry(.5,.5,1,22)
 const glove=new RoundedBoxGeometry(1,1,1,3,.29)
-const smallParts=[],signs={},batches=new Map(),tmp=new T.Object3D(),blocks=[],updates=[],dynamic=[],cells=[]
+const blobs=[],decals=[],smallParts=[],signs={},printed={},batches=new Map(),tmp=new T.Object3D(),blocks=[],updates=[],dynamic=[],cells=[]
 let cast=true,range=300
-function group(x=0,y=0,z=0,p=scene){let g=new T.Group();g.position.set(x,y,z);p.add(g);return g}
+const tone=new T.Color(),shift=new T.Color(),fraction=v=>{const a=Math.sin(v)*43758.5453;return a-Math.floor(a)}
+// Pallet building and control room are written in frames of their own. Inside one,
+// static parts are placed on the site and moving groups hang on the root of the frame.
+const north=new T.Group();north.position.z=NORTH;scene.add(north)
+const loft=new T.Group();loft.position.set(0,...LOFT);scene.add(loft)
+const upper=[]
+let origin=scene,zone=0,raise=0
+function enter(frame){origin=frame;zone=frame.position.z;raise=frame.position.y}
+function group(x=0,y=0,z=0,p=scene){if(p===scene)p=origin;let g=new T.Group();g.position.set(x,y,z);p.add(g);return g}
 function box(x,y,z,w,h,d,c,p=scene,rz=0,geo=cube,m=c===S?steel:paint,rx=0,ry=0){
+ if(p===scene||p===origin){p=scene;y+=raise;z+=zone}
  const mobile=p!==scene
  const gate=range===300&&p===scene&&Math.max(w,h,d)<5?(Math.min(w,h,d)<.051?35:73):range
- const cell=!mobile&&gate<230?Math.floor(x/16)+':'+Math.floor(z/16):''
+ const wide=m.userData.cell||16,cell=!mobile&&gate<230?Math.floor(x/wide)+':'+Math.floor(z/wide):''
+ if(m===paperMat||m===palletWood){const k=.86+.26*fraction(x*12.9898+y*78.233+z*37.719+w*7.1);c=tone.set(c).multiply(shift.setRGB(k,k*(.985+.02*k),k*(.955+.05*k))).getHex()}
+ // The colour of a label carries its number, one of 32. Parts of one carrier share it.
+ if(m===labelMat)c=0xffff00|8*(mobile?p.id*7%32:Math.floor(32*fraction(Math.round(x*1.6)*12.9898+Math.round(y*2.9)*78.233+Math.round(z*1.9)*37.719)))
+ if(m===binMat&&geo===cube)geo=crate
  let key=geo.id+'-'+m.id+'-'+cell+'-'+gate+'-'+cast+'-'+mobile
  if(!batches.has(key))batches.set(key,{mobile,geo,m,cast,range:gate,list:[]})
  tmp.position.set(x,y,z);tmp.rotation.set(rx,ry,rz,'YXZ');tmp.scale.set(w,h,d);tmp.updateMatrix()
  batches.get(key).list.push([tmp.matrix.clone(),c,p])
 }
 function assemble(){
+ if(blobs.length){
+  // All static contact shadows in one draw call.
+  const mesh=new T.InstancedMesh(new T.PlaneGeometry(),new T.MeshBasicMaterial({map:shade,color:0x081321,opacity:.77,transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-.65,polygonOffsetUnits:-2}),blobs.length)
+  blobs.forEach(([x,z,w,d,y],i)=>{tmp.position.set(x,y,z);tmp.rotation.set(-PI/2,0,0,'YXZ');tmp.scale.set(w,d,1);tmp.updateMatrix();mesh.setMatrixAt(i,tmp.matrix)})
+  mesh.renderOrder=3;mesh.layers.set(1);mesh.frustumCulled=false;scene.add(mesh);blobs.length=0
+ }
+ // A cell with only a handful of parts costs as much to submit as a full one. Such
+ // parts share a cell three times as wide.
+ for(const [key,b] of [...batches]){
+  if(b.mobile||b.range>=230||b.list.length>9)continue
+  const at=b.list[0][0].elements,wide=[b.geo.id,b.m.id,b.range,b.cast,Math.floor(at[12]/48),Math.floor(at[14]/48)].join('/')
+  batches.delete(key)
+  if(batches.has(wide))batches.get(wide).list.push(...b.list);else batches.set(wide,b)
+ }
  for(let {mobile,geo,m,cast,range,list} of batches.values()){
   let mesh=new T.InstancedMesh(geo,m,list.length)
   list.forEach(([matrix,color],i)=>{mesh.setMatrixAt(i,matrix);mesh.setColorAt(i,new T.Color(color))})
-  mesh.castShadow=cast&&m!==lit&&m!==emit&&geo!==cyl&&m!==labelMat;mesh.receiveShadow=true;scene.add(mesh)
+  mesh.castShadow=cast&&m!==lit&&m!==emit&&m!==pane&&m!==wireMat&&geo!==cyl&&geo!==roller&&m!==labelMat;mesh.receiveShadow=true;scene.add(mesh)
+  if(m===softMat){mesh.layers.set(1);mesh.renderOrder=3;mesh.castShadow=mesh.receiveShadow=false}
   if(mobile){
    mesh.frustumCulled=false;mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
    mesh.instanceColor.setUsage(T.DynamicDrawUsage)
-   dynamic.push({mesh,list,range,colors:mesh.instanceColor.array.slice()})
+   // One run per moving parent, so distance and matrix are evaluated once.
+   const runs=new Map()
+   for(const [local,color,parent] of list){
+    if(!runs.has(parent))runs.set(parent,{parent,local:[],color:[],n:0,at:-1,version:-1})
+    const run=runs.get(parent);run.local.push(...local.elements);tone.set(color).toArray(run.color,3*run.n++)
+   }
+   dynamic.push({mesh,range,runs:[...runs.values()].map(a=>({...a,local:new Float32Array(a.local)}))})
   }else if(range<230){
    mesh.computeBoundingSphere()
    cells.push([mesh,mesh.boundingSphere.center,range+mesh.boundingSphere.radius])
@@ -66,40 +175,154 @@ function assemble(){
  batches.clear()
 }
 const matrix=new T.Matrix4(),pos=new T.Vector3()
+// Affine product of one parent with n local matrices.
+function transfer(a,b,out,o,n,i=0){
+ for(const end=i+n*16;i<end;i+=4,o+=4){
+  const x=b[i],y=b[i+1],z=b[i+2],w=b[i+3]
+  out[o]=a[0]*x+a[4]*y+a[8]*z+a[12]*w
+  out[o+1]=a[1]*x+a[5]*y+a[9]*z+a[13]*w
+  out[o+2]=a[2]*x+a[6]*y+a[10]*z+a[14]*w
+  out[o+3]=w
+ }
+}
+// Replaces the full matrix update. Most of the 17000 objects stand still, so
+// only changed transforms are composed and passed on to their children.
+scene.matrixWorldAutoUpdate=false
+function locate(o){
+ let moved=false
+ const up=o.parent,above=up?up.version||0:0
+ if(o.matrixAutoUpdate){
+  const p=o.position,q=o.quaternion,s=o.scale,c=o.seen
+  if(!c||c[0]!==p.x||c[1]!==p.y||c[2]!==p.z||c[3]!==q.x||c[4]!==q.y||c[5]!==q.z||c[6]!==q.w||c[7]!==s.x||c[8]!==s.y||c[9]!==s.z){
+   if(c){c[0]=p.x;c[1]=p.y;c[2]=p.z;c[3]=q.x;c[4]=q.y;c[5]=q.z;c[6]=q.w;c[7]=s.x;c[8]=s.y;c[9]=s.z}
+   else o.seen=[p.x,p.y,p.z,q.x,q.y,q.z,q.w,s.x,s.y,s.z]
+   o.updateMatrix();moved=true
+  }
+ }else if(o.matrixWorldNeedsUpdate)moved=true
+ if(!moved&&o.home===up&&o.above===above)return false
+ if(up)o.matrixWorld.multiplyMatrices(up.matrixWorld,o.matrix)
+ else o.matrixWorld.copy(o.matrix)
+ if(o.isSkinnedMesh)o.bindMatrixInverse.copy(o.matrixWorld).invert()
+ o.home=up;o.above=above;o.matrixWorldNeedsUpdate=false;o.version=(o.version||0)+1
+ return true
+}
+// The version of the parent tells an object when it was carried along.
+function refresh(o){
+ locate(o)
+ for(let i=0,list=o.children;i<list.length;i++)if(!list[i].settled)refresh(list[i])
+ if(o.isInstancedMesh&&o.parent===scene)o.settled=true
+}
+// Groups that only carry positions, parents first. Those at rest and more than
+// 30 m away are looked at every fourth picture, so they start 50 ms late at most.
+const loose={list:[],up:null,rest:null,shown:null,x:null,y:null,z:null,version:null,now:null,past:null,moved:null,tick:0}
+function refreshLoose(){
+ const {list,up,rest,shown,x,y,z,version,now,past,moved}=loose,ex=cam.position.x,ez=cam.position.z,turn=loose.tick++
+ for(let i=0;i<list.length;i++){
+  const o=list[i],on=o.visible&&(up[i]<0||shown[up[i]])?1:0
+  if(on===shown[i]&&rest[i]>90&&(i+turn&3)&&(x[i]-ex)**2+(z[i]-ez)**2>900)continue
+  shown[i]=on
+  if(locate(o)||version[i]!==o.version){rest[i]=0;const e=o.matrixWorld.elements;x[i]=e[12];y[i]=e[13];z[i]=e[14];version[i]=o.version;past.set(now.subarray(i*16,i*16+16),i*16);now.set(e,i*16);moved[i]=turn}
+  else if(rest[i]<100)rest[i]++
+ }
+}
+let wide=false,detail=1
+// The offset has to grow with the size of a shadow texel, otherwise flat faces show stripes.
+function shadowBias(){
+ const coarse=3072/sun.shadow.mapSize.x
+ sun.shadow.normalBias=(wide?.052:.017)*coarse;sun.shadow.bias=-.00009*Math.max(1,coarse*(wide?1:1.25))
+}
+// Lorries stand behind walls and closed doors for everyone inside the hall.
+let lorries=null
+const indoorAir=scene.fog.density
+function hideLorries(eye){
+ // Clear winter air outside, dust in the hall.
+ scene.fog.density=T.MathUtils.lerp(indoorAir,.0026,T.MathUtils.smoothstep(Math.abs(eye.x),79,83))
+ if(!lorries){lorries=[];scene.traverse(o=>{if(o.isMesh&&/^(Tractor|Wheel)/.test(o.name)&&Math.abs(pos.setFromMatrixPosition(o.matrixWorld).x)>82)lorries.push([o,o.layers.mask])})}
+ const inside=Math.abs(eye.x)<77.5
+ for(const [o,mask] of lorries)o.layers.mask=inside?0:mask
+}
+let annexAt=null
 function animate(t){
  updates.forEach(fn=>fn(t))
- scene.updateMatrixWorld()
- const eye=cam.position
+ annex.view(annexAt===null?0:Math.max(0,annex.flow.time-annexAt),cam.position);annexAt=annex.flow.time
+ extras.view(cam.position,true);reachTruck.view(fleetTime,cam.position);amadeus.view(fleetTime,cam.position);pickCell.view(fleetTime,cam.position);mobileRacks.view(fleetTime,cam.position);washer.view(fleetTime,cam.position);baler.view(fleetTime,cam.position);freezer.view(fleetTime,cam.position);heavyLift.view(fleetTime,cam.position);training.view(fleetTime,cam.position);longGoods.view(fleetTime,cam.position);routeTrain.view(fleetTime,cam.position);pocketSorter.view(fleetTime,cam.position);service.view(fleetTime,cam.position)
+ nightlights.view(!!day.night.value,Math.abs(cam.position.x)>77.5)
+ refresh(scene);refreshLoose()
+ hideLorries(cam.position)
+ const eye=cam.position,ex=eye.x,ey=eye.y,ez=eye.z
  for(const {model,p} of workforce)model.cull(pos.setFromMatrixPosition(p.matrixWorld).distanceToSquared(eye))
- for(const [mesh,c,dist] of cells)mesh.visible=c.distanceToSquared(eye)<dist*dist
- for(const [mesh,dist] of smallParts)mesh.visible=pos.setFromMatrixPosition(mesh.matrixWorld).distanceToSquared(eye)<dist*dist
- for(const {mesh,list,range,colors} of dynamic){
-   let count=0
-   const dest=mesh.instanceColor.array
-   for(let i=0;i<list.length;i++){
-     const [local,,parent]=list[i]
-     if(!parent.visible||pos.setFromMatrixPosition(parent.matrixWorld).distanceToSquared(eye)>=range*range)continue
-     dest[count*3]=colors[i*3];dest[count*3+1]=colors[i*3+1];dest[count*3+2]=colors[i*3+2]
-     mesh.setMatrixAt(count++,matrix.multiplyMatrices(parent.matrixWorld,local))
+ goods.follow(eye)
+ for(const [mesh,c,dist] of cells)mesh.visible=c.distanceToSquared(eye)<(dist*detail)**2
+ for(const [mesh,dist] of smallParts)mesh.visible=pos.setFromMatrixPosition(mesh.matrixWorld).distanceToSquared(eye)<(dist*detail)**2
+ for(const [mesh,far] of decals)mesh.layers.set(pos.setFromMatrixPosition(mesh.matrixWorld).distanceToSquared(eye)<far*Math.max(detail,.6)?1:2)
+ for(const {mesh,range,runs} of dynamic){
+   let count=0,from=-1,to=-1
+   const limit=(range*(range<230?detail:1))**2
+   const dest=mesh.instanceMatrix.array,tint=mesh.instanceColor.array
+   const upload=()=>{
+     mesh.instanceMatrix.addUpdateRange(from*16,(to-from)*16);mesh.instanceColor.addUpdateRange(from*3,(to-from)*3)
+     mesh.instanceMatrix.needsUpdate=mesh.instanceColor.needsUpdate=true
    }
+   const {slot,size,first,at,seen,local,color}=runs,{x:X,y:Y,z:Z,shown,version}=loose
+   for(let i=0;i<slot.length;i++){
+     const k=slot[i]
+     if(!shown[k]||(X[k]-ex)**2+(Y[k]-ey)**2+(Z[k]-ez)**2>=limit){at[i]=-1;continue}
+     const n=size[i]
+     // Write only what has moved or changed its place in the buffer.
+     if(at[i]!==count||seen[i]!==version[k]){
+       if(at[i]!==count)for(let j=0,p=first[i]*3,q=count*3;j<n*3;j++)tint[q++]=color[p++]
+       transfer(loose.list[k].matrixWorld.elements,local,dest,count*16,n,first[i]*16)
+       at[i]=count;seen[i]=version[k]
+       if(from>=0&&count-to>48){upload();from=-1}
+       if(from<0)from=count
+       to=count+n
+     }
+     count+=n
+   }
+   if(from>=0)upload()
    mesh.count=count
-   for(const attribute of [mesh.instanceMatrix,mesh.instanceColor]){
-     attribute.clearUpdateRanges()
-     if(count)attribute.addUpdateRange(0,count*attribute.itemSize)
-     attribute.needsUpdate=true
-   }
  }
  let x=Math.round((eye.x-7*Math.sin(yaw))/4)*4,z=Math.round((eye.z-7*Math.cos(yaw))/4)*4
- sun.target.position.set(x,0,z);sun.position.set(x-50,17.15,z-9)
+ // The open yards need a wider light frustum than the bays inside the hall.
+ const open=Math.abs(eye.x)>80
+ if(open!==wide){
+  wide=open
+  const s=open?66:24
+  Object.assign(sun.shadow.camera,{left:-s,right:s,top:s,bottom:-s,far:open?260:105})
+  shadowBias();sun.shadow.camera.updateProjectionMatrix()
+ }
+ if(open){x=Math.round((eye.x-34*Math.sin(yaw))/8)*8;z=Math.round((eye.z-34*Math.cos(yaw))/8)*8}
+ const reach=open?2.6:1
+ if(day.night.value){
+  // Lamps: steep light from below the roof, outside from the hall front into the yard.
+  const s=lampSide(eye.x);day.solar.value.copy(s)
+  sun.intensity=open?5.6:times[hour].power;sun.color.set(open?0xfff0d8:times[hour].sun)
+  const h=open?60:16.2;sun.target.position.set(x,0,z);sun.position.set(x+s.x*h,h,z+s.z*h)
+ }else{const s=day.solar.value;sun.target.position.set(x,0,z);sun.position.set(x+50*reach*s.x,50*reach*s.y,z+50*reach*s.z)}
 }
-function solid(x,z,w,d){blocks.push([x,z,w,d])}
+function solid(x,z,w,d){(raise?upper:blocks).push([x,z+zone,w,d])}
 function texture(w,h,draw){
  let a=document.createElement('canvas');a.width=w;a.height=h;draw(a.getContext('2d'),w,h)
  let t=new T.CanvasTexture(a);t.colorSpace=T.SRGBColorSpace;t.anisotropy=8;return t
 }
+let hour=0
+// Prints and unlit parts follow the light of the hour. Screens keep theirs.
+function hourly(m,own=false){
+ m.onBeforeCompile=s=>{
+  Object.assign(s.uniforms,{solar:day.solar,night:day.night,outBounce:day.outBounce})
+  s.vertexShader='varying vec3 printAt;\n'+s.vertexShader.replace('#include <project_vertex>','#include <project_vertex>\n#ifdef USE_INSTANCING\nprintAt=(modelMatrix*instanceMatrix*vec4(transformed,1.)).xyz;\n#else\nprintAt=(modelMatrix*vec4(transformed,1.)).xyz;\n#endif')
+  s.fragmentShader='varying vec3 printAt;\n'+lampsGLSL+s.fragmentShader.replace('#include <opaque_fragment>',`if(night>.5){bool out_=abs(printAt.x)>80.05;outgoingLight*=out_?(${own?'1.':'min(1.,.8*outBounce.b+.75*pools(printAt))'}):printAt.y>17.?.34:${own?'1.':'.80'};}\n#include <opaque_fragment>`)
+ }
+ m.customProgramCacheKey=()=>'hourly'+own
+ return m
+}
 function plane(t,x,y,z,w,h,p=scene,ry=0,rx=0,opts={}){
- let a=new T.Mesh(new T.PlaneGeometry(w,h),new T.MeshBasicMaterial({map:t,polygonOffset:true,polygonOffsetFactor:-.65,polygonOffsetUnits:-2,...opts}))
- a.position.set(x,y,z);a.rotation.set(rx,ry,0,'YXZ');p.add(a);return a
+ let a=new T.Mesh(new T.PlaneGeometry(w,h),hourly(new T.MeshBasicMaterial({map:t,polygonOffset:true,polygonOffsetFactor:-.65,polygonOffsetUnits:-2,...opts})))
+ if(p===scene||p===origin){p=scene;y+=raise;z+=zone}
+ a.position.set(x,y,z);a.rotation.set(rx,ry,0,'YXZ');p.add(a)
+ // Floor decals live on layer 1. The mirror camera below the floor skips them.
+ if(t===shade){a.layers.set(1);decals.push([a,(26+22*Math.max(w,h))**2])}
+ return a
 }
 
 function sign(str,x,y,z,w,h,p=scene,ry=0,bg='#fff000',fg='#171b1f',rx=0){
@@ -114,11 +337,24 @@ function sign(str,x,y,z,w,h,p=scene,ry=0,bg='#fff000',fg='#171b1f',rx=0){
  }else{
  u.fillStyle=fg;u.font='bold '+b*.66+'px Arial';u.textAlign='center';u.textBaseline='middle';u.fillText(str,a/2,b*.54,a*.91)}})
  let label=plane(t,x,y,z,w,h,p,ry,rx,{transparent:bg==='transparent',depthWrite:bg!=='transparent'})
+ // Printed panels receive light like any other surface. Small dark ones are displays.
+ if(bg!=='transparent'&&(w>=.5||parseInt(bg.slice(1,3),16)>120)){
+  const m=printed[key]??=Object.assign(new T.MeshStandardMaterial({map:t,roughness:.42,polygonOffset:true,polygonOffsetFactor:-.65,polygonOffsetUnits:-2}),{print:true})
+  if(!m.lit){m.lit=true;finishOf.set(m,{slope:.02,rough:.10,dust:0,bevel:0});daylight(m)}
+  label.material=m;label.receiveShadow=true
+ }
  if(w<2)smallParts.push([label,w*32+8])
  return label
 }
 let shade=texture(128,128,u=>{let g=u.createRadialGradient(64,64,5,64,64,64);g.addColorStop(0,'white');g.addColorStop(1,'transparent');u.fillStyle=g;u.fillRect(0,0,128,128)})
+// Long vehicles: even darkness below the chassis with a soft rim, w along x.
+let underside=null
+function below(x,y,z,w,d,p=scene){
+ underside??=texture(256,64,(u,a,b)=>{const c=u.createImageData(a,b);for(let i=0;i<a*b;i++){const x=i%a,y=i/a|0,e=q=>{q=Math.min(1,q);return q*q*(3-2*q)};c.data.set([255,255,255,255*e(Math.min(x,a-1-x)/9)*e(Math.min(y,b-1-y)/13)],i*4)}u.putImageData(c,0,0)})
+ const a=plane(underside,x,y,z,w,d,p,0,-PI/2,{transparent:true,opacity:.95,color:0x05080c,depthWrite:false});a.renderOrder=3;a.layers.set(1);decals.push([a,150**2]);return a
+}
 function shadow(x,z,w,d,p=scene,color=0x081321,opacity=.77){
+ if((p===scene||p===origin)&&color===0x081321&&opacity===.77){blobs.push([x,z+zone,w,d,.014+raise]);return}
  let a=plane(shade,x,.014,z,w,d,p,0,-PI/2,{transparent:true,opacity,color,depthWrite:false,blending:color===0x081321?T.NormalBlending:T.AdditiveBlending});a.renderOrder=3
 }
 
@@ -132,11 +368,56 @@ function glow(x,y,z,w,h,d,c,p=scene){box(x,y,z,w,h,d,c,p,0,cube,emit)}
 function logoPlate(x,y,z,w,p=scene,angle=0){
  sign('SSI SCHÄFER',x,y,z,w,w*.214,p,angle)
 }
+// Rear of an industrial display: service housing, louvres, VESA plate, cable and
+// type plate. (x,y,z) is the centre of the back face, s its outward z direction.
+function displayBack(x,y,z,w,h,s){
+ range=48
+ box(x,y-h*.05,z+s*.017,w*.66,h*.60,.034,0x23282f,scene,0,round)
+ for(let i=0;i<7;i++)box(x,y+h*(.33+i*.018),z+s*.003,w*.52,h*.0075,.007,0x05070a)
+ box(x,y-h*.05,z+s*.042,.20,.20,.018,S)
+ for(const a of sides)for(const b of sides)tube(x+a*.078,y-h*.05+b*.078,z+s*.053,.014,.006,.014,D,scene,0,PI/2)
+ box(x+w*.19,y-h*.25,z+s*.037,w*.12,h*.055,.004,0xc9cdcf)
+ tube(x-w*.12,y-h*.42,z+s*.026,.017,h*.24,.017,K)
+ range=300
+}
+// Free-standing control cabinet: plinth, two rear panels, filter fans, eyebolts.
+function cabinetTrim(x,z,w,h,d,front){
+ const rear=-front*(d/2)
+ range=60
+ box(x,.05,z,w+.012,.10,d+.012,K)
+ box(x,h+.006,z,w+.02,.022,d+.02,0xcfd2d0)
+ for(const s of sides){
+  box(x+s*w/4,h/2+.05,z+rear-front*.007,w/2-.035,h-.17,.014,0xe0e2df)
+  for(const y of [.32,h-.28])for(const a of sides)tube(x+s*w/4+a*(w/4-.055),y,z+rear-front*.016,.017,.006,.017,S,scene,0,PI/2)
+  box(x+s*(w/2+.005),h/2+.05,z,.01,h-.18,d-.09,0xe0e2df)
+  // Filter fan above, outlet filter below.
+  for(const [y,q] of [[h-.42,.25],[.44,.25]]){
+   box(x+s*(w/2+.016),y,z,.016,q,q,0xb9bebd)
+   for(let i=0;i<7;i++)box(x+s*(w/2+.026),y-q*.38+i*q*.127,z,.008,.007,q*.84,0x6d7374)
+  }
+  for(const a of sides)tube(x+s*(w/2-.09),h+.035,z+a*(d/2-.09),.045,.036,.045,S)
+ }
+ sign('⚡',x+w*.25,h*.66,z+rear-front*.0155,.13,.13,scene,front>0?PI:0,'#ffd400','#15191f')
+ sign('=ROB+S1   400 V   50 Hz   63 A',x-w*.25,h*.74,z+rear-front*.0155,.36,.05,scene,front>0?PI:0,'#dfe3e4','#20262b')
+ range=300
+}
 function lamp(x,y,z,p=scene){
  box(x,y,z,.053,.44,.053,D,p)
- for(let i=0;i<3;i++)box(x,y+.2+i*.085,z,.09,.078,.09,[0x00ff89,0x9e7113,0x792128][i],p,0,cyl,lit)
+ for(let i=0;i<3;i++)box(x,y+.2+i*.085,z,.09,.078,.09,[0x00ff89,0x3d2f0d,0x3a1216][i],p,0,cyl,lit)
 }
 
+// Shipping carton without its lid: board of 5 mm, light cut edges, print on the sides.
+function carcass(x,y,z,p=scene){
+ const keep=range
+ box(x,y+.0095,z,.534,.019,.357,0xb0895d,p,0,cube,paperMat)
+ for(const s of sides){
+  box(x+s*.264,y+.1415,z,.005,.245,.357,0xcc9f6a,p,0,cube,paperMat);box(x,y+.1415,z+s*.1755,.522,.245,.005,0xc79966,p,0,cube,paperMat)
+  range=22;box(x+s*.264,y+.2645,z,.0052,.0012,.357,0xecd9b6,p);box(x,y+.2645,z+s*.1755,.522,.0012,.0052,0xecd9b6,p)
+  box(x-.12,y+.17,z+s*.1782,.17,.05,.0008,0x6d5236,p);box(x+.17,y+.10,z+s*.1782,.045,.055,.0008,0x6d5236,p)
+  box(x+s*.2613,y+.1415,z,.0008,.24,.035,0xdcc090,p);range=keep
+ }
+ range=22;box(x,y+.0195,z,.05,.0012,.35,0xd9c191,p);range=keep
+}
 function openBin(x,y,z,w,h,d,c,p){
  box(x,y,z,w,.02,d,c,p)
  for(let s of [-1,1]){
@@ -149,180 +430,267 @@ function openBin(x,y,z,w,h,d,c,p){
 
 // Analytic sunlight through roof glazing and the high western window band.
 const apertures=`
-const vec3 solar=vec3(-1.,.343,-.18);
-float arc(float x,float halfwidth,float aa){return 1.-smoothstep(halfwidth-aa,halfwidth+aa,abs(x));}
+${lampsGLSL}float arc(float x,float halfwidth,float aa){return 1.-smoothstep(halfwidth-aa,halfwidth+aa,abs(x));}
 float sunlit(vec3 p){
- if(p.x< -80.1||p.x>80.1||p.z>159.1||p.z< -63.1)return 1.;
+ float opening=1.;
+ if(p.x< -80.1||p.x>80.1||p.z>${(hall.to+.1).toFixed(2)}||p.z<${(hall.from-.1).toFixed(2)})return night>.5?pools(p):1.;
+ if(night>.5){
+  if(p.y>16.1)return 0.;
+  if(p.z>11.&&p.z<23.&&abs(p.x)<21.){if(p.y>5.5&&p.y<10.2)return 0.;if(p.y<5.4)return .62;}
+  float grid=.88+.12*cos(p.x*.6283-3.1416)*cos(p.z*.7854-3.1416);
+  if(p.z< -8.&&p.z> -56.&&p.x> -55.&&p.x<11.&&p.y<14.5)grid*=mix(.16,1.,smoothstep(9.,15.,p.y));
+  return grid*(1.-.35*smoothstep(12.,16.,p.y));
+ }
  float reach=(19.88-p.y)/solar.y;
  vec2 roof=p.xz+solar.xz*reach;
  vec2 cell=mod(roof-vec2(0.,3.5),vec2(10.,8.))-vec2(5.,4.);
- float skylight=arc(cell.x,1.77,.105)*arc(cell.y,3.14,.093);
+ float skylight=arc(cell.x,1.77,.105)*arc(cell.y,3.14,.093)*step(roof.y,${(hall.to-4).toFixed(1)});
  skylight*=(1.-.86*arc(cell.x,.085,.058))*(1.-.91*arc(mod(cell.y+1.,2.)-1.,.074,.046));
- float wallDist=min(p.x+79.9,(p.z+62.9)/.18);
+ float wallDist=min(solar.x<0.?p.x+79.9:79.9-p.x,(solar.z<0.?p.z-(${(hall.from+.1).toFixed(2)}):${(hall.to-.1).toFixed(2)}-p.z)/abs(solar.z));
  float y=p.y+solar.y*wallDist;
- float mullion=mod(p.z-.18*wallDist+1.,2.)-1.;
+ float mullion=mod(p.z+solar.z*wallDist+1.,2.)-1.;
  float windowLight=arc(y-11.8,1.76,.09)*(1.-arc(mullion,.068,.055))*(1.-arc(y-11.8,.071,.044));
- float opening=mix(windowLight,skylight,step(reach,wallDist));
+ opening=mix(windowLight,skylight,step(reach,wallDist));
  // Prevent light shafts extending through the dense rack core or control room.
  vec3 mid=p+solar*max(0.,min(reach,wallDist))*.28;
- if(mid.z< -8.&&mid.z> -56.&&mid.x> -55.&&mid.x<44.&&mid.y<14.5)opening*=.032;
- if(p.z>51.&&p.z<63.&&abs(p.x)<21.&&p.y<4.53)opening=0.;
+ if(mid.z< -8.&&mid.z> -56.&&mid.x> -55.&&mid.x<11.&&mid.y<14.5)opening*=.032;
+ if(p.z>11.&&p.z<23.&&abs(p.x)<21.&&p.y>5.5&&p.y<10.2)opening=0.;
+ // The room above the pick stations throws its shadow.
+ float lift=(p.y<5.3?5.3-p.y:0.)/solar.y;vec2 under=p.xz+solar.xz*lift;
+ if(p.y<5.3)opening*=1.-smoothstep(21.2,20.8,abs(under.x))*smoothstep(10.8,11.2,under.y)*smoothstep(23.2,22.8,under.y);
  return opening;
 }
 `
+// Snow lies on everything that faces up in the open; on the lanes the traffic has
+// pressed it to slush. Rain darkens the ground and makes it shine.
+const tracks=[...southDocks,63.15,70.75,85.75,100.75,116.75,131.75,146.75].map(z=>z+NORTH)
+const weatherGLSL=`
+float wHash(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
+float wNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(wHash(i),wHash(i+vec2(1.,0.)),f.x),mix(wHash(i+vec2(0.,1.)),wHash(i+1.),f.x),f.y);}
+void weather(inout vec3 c,inout float rough,inout float metal,vec3 p){
+ if(snow+wet<.5)return;
+ if(abs(p.x)<80.6&&p.z>${(hall.from-.4).toFixed(1)}&&p.z<${(hall.to+.4).toFixed(1)})return;
+ // Trailers at the docks are dry inside, and so is whatever drives in and out of them.
+ if(abs(p.x)<95.6&&p.y>-1.1&&p.y<2.95)return;
+ // The cab of the yard vehicle and its working blade stay clear.
+ vec2 k=p.xz-cabin.xy;k=vec2(k.x*cabin.z-k.y*cabin.w,k.x*cabin.w+k.y*cabin.z);
+ if(p.y>-1.14&&(abs(k.x)<.695&&k.y>-1.86&&k.y<-.50&&p.y<.955||abs(k.x)<1.35&&k.y>-3.6&&k.y<-1.86&&p.y<.4))return;
+ vec3 n=normalize(cross(dFdx(p),dFdy(p)));float up=smoothstep(.55,.85,n.y);
+ float soft=wNoise(p.xz*.55)*.6+wNoise(p.xz*2.3)*.4,fine=wNoise(p.xz*19.);
+ if(snow>.5){
+  float cover=up*max(step(p.y,-1.12),smoothstep(.0,.10,soft-.12+.08*fine));
+  // Driving lanes and the strip in front of the docks.
+  float ground=step(p.y,-1.12);
+  float drift=2.6*(wNoise(p.zx*vec2(.11,.5))-.5)+.9*(fine-.5);
+  float rut=.5+.5*sin(p.x*3.05+1.6*wNoise(p.zx*.04)+1.3*(soft-.5));
+  float lane=ground*max(max(smoothstep(6.4,2.4,abs(p.x+108.+drift)),smoothstep(6.4,2.4,abs(p.x+130.+drift)))*(.45+.55*rut),smoothstep(-102.,-96.,p.x+drift)*step(p.x,0.)*(.45+.45*wNoise(p.zx*vec2(.9,.12))));
+  lane=max(lane,ground*step(0.,p.x)*smoothstep(116.,98.,p.x)*(.4+.5*wNoise(p.zx*vec2(.9,.12))));
+  // Curved approaches to the docks of the west side: two wheel tracks each.
+  if(ground>.5&&p.x<-80.&&p.x>-106.){
+   float bend=smoothstep(-96.,-106.,p.x),row=0.;
+   ${tracks.map(z=>`{float d=abs(abs(p.z-(${z.toFixed(1)})+5.*bend*bend)-.98+.05*soft);row=max(row,smoothstep(.34,.16,d));}`).join('')}
+   lane=max(lane*.55,row*(.72+.28*fine));
+  }
+  // The strip the yard vehicle keeps clear: scraped asphalt with streaks along the blade's way.
+  if(ground>.5&&p.x<-114.&&p.x>-127.){
+   vec2 o=vec2(p.x+${((ovalWay.xa+ovalWay.xb)/-2).toFixed(2)},p.z-clamp(p.z,${ovalWay.z0.toFixed(1)},${ovalWay.z1.toFixed(1)}));float d=length(o)-${((ovalWay.xa-ovalWay.xb)/2).toFixed(2)};
+   float strip=smoothstep(1.02,.93,abs(d+.03*(fine-.5)));
+   lane=max(lane*(1.-strip),strip*mix(1.,.30,step(abs(k.x),4.)*smoothstep(-2.9,-3.3,k.y)*smoothstep(-70.,-45.,k.y))*(.60+.40*smoothstep(.25,.6,wNoise(vec2(d*17.,p.z*.35+o.x*.2)))));
+  }
+  cover*=1.-lane*(.72+.28*fine);
+  vec3 white=vec3(.86,.89,.94)*(.90+.10*soft);
+  c=mix(c*mix(1.,.62,ground*lane),white,cover);
+  rough=mix(rough,mix(.42,.86,cover),up);metal*=1.-cover;
+ }else{
+  float film=up*(p.y<-1.12?1.:.75);
+  c*=1.-.52*film;rough=mix(rough,.09+.20*soft,film*.9);
+ }
+}
+`
 function daylight(material){
- material.onBeforeCompile=s=>{
+ const lighting=s=>{
+  Object.assign(s.uniforms,day)
   s.vertexShader='varying vec3 hallPos;\n'+s.vertexShader.replace('#include <worldpos_vertex>','#include <worldpos_vertex>\nhallPos=worldPosition.xyz;')
-  s.fragmentShader=apertures+'\nvarying vec3 hallPos;\n'+s.fragmentShader.replace('#include <opaque_fragment>',`
+  applyFinish(material,s)
+  s.fragmentShader=apertures+weatherGLSL+'\nvarying vec3 hallPos;\n'+s.fragmentShader.replace('#include <lights_physical_fragment>',`weather(diffuseColor.rgb,roughnessFactor,metalnessFactor,hallPos);\n#include <lights_physical_fragment>`).replace('#include <opaque_fragment>',`
    float beam=sunlit(hallPos);
-   float stock=(1.-smoothstep(-8.,-7.,hallPos.z))*smoothstep(-56.4,-55.,hallPos.z)*(1.-smoothstep(14.2,15.,hallPos.y))*step(-55.5,hallPos.x)*step(hallPos.x,44.9);
+   float stock=(1.-smoothstep(-8.,-7.,hallPos.z))*smoothstep(-56.4,-55.,hallPos.z)*(1.-smoothstep(14.2,15.,hallPos.y))*step(-55.5,hallPos.x)*step(hallPos.x,11.2);
    vec3 localIrradiance=vec3(.887,.91,.965);
    float nearRack=(1.-smoothstep(-7.,-3.,hallPos.z))*smoothstep(-61.,-57.,hallPos.z);
    float baseBounce=.92+.08*smoothstep(.03,1.68,hallPos.y);
    float ceiling=1.-.29*smoothstep(11.5,20.,hallPos.y);
    vec3 bounce=localIrradiance*(1.-stock*.347)*baseBounce*ceiling;
-   bounce+=vec3(.112,.071,.014)*smoothstep(52.,80.,abs(hallPos.x));
+   bounce+=(1.-night)*vec3(.112,.071,.014)*smoothstep(52.,80.,abs(hallPos.x));
    float lampFalloff=.93+.07*cos(hallPos.x*.629-3.14)*cos(hallPos.z*.785-3.14);
+   float outside=1.-step(abs(hallPos.x),79.95)*step(${(hall.from+.05).toFixed(2)},hallPos.z)*step(hallPos.z,${(hall.to-.05).toFixed(2)});
+   bounce=mix(bounce*lampFalloff,outBounce+night*vec3(1.,.95,.86)*(3.*pools(hallPos)+4.2*wash(hallPos)),outside);lampFalloff=mix(1.,1.,outside);
+   // Two light lines, bright desks and a softly lit ceiling in the control room.
+   float room=step(abs(hallPos.x),20.95)*step(11.04,hallPos.z)*step(hallPos.z,22.9)*step(5.59,hallPos.y)*step(hallPos.y,9.96);
+   float shade=smoothstep(23.5,20.5,abs(hallPos.x))*smoothstep(9.,12.,hallPos.z)*smoothstep(25.,22.,hallPos.z)*step(hallPos.y,5.5);
+   bounce*=1.-.22*shade;
+   float lines=exp(-1.1*abs(hallPos.z-14.05))+exp(-1.1*abs(hallPos.z-17.25));
+   bounce=mix(bounce,vec3(1.30,1.265,1.19)*(.80+.42*lines+.62*smoothstep(7.5,9.9,hallPos.y)),room);lampFalloff=mix(lampFalloff,1.,room);
    vec3 direct=reflectedLight.directDiffuse+reflectedLight.directSpecular;
-   outgoingLight=(outgoingLight-direct)*bounce*lampFalloff+direct*(.042+beam*.958);
+   // A clear coat dims the layer below it, so the difference can drop under zero.
+   outgoingLight=max(outgoingLight-direct,vec3(0.))*bounce*lampFalloff+direct*(.042+beam*.958);
    ${material===slab.material?`
    float wear=texture2D(roughnessMap,vRoughnessMapUv).g;
    float fresnel=pow(1.-abs(dot(normal,normalize(vViewPosition))),2.6);
-   diffuseColor.a=clamp(.845+wear*.18-.14*fresnel-.08, .66,.949);
+   diffuseColor.a=clamp(.835+wear*.18-.13*fresnel, .72,.955);
    float marks=abs(mod(hallPos.z+2.,4.)-2.);
    outgoingLight*=1.-.085*arc(marks-1.69,.057,.022)*step(-3.,hallPos.z)*step(hallPos.z,10.)*(1.-wear);
    `:''}
    ${material===steel?`
-   outgoingLight*=.976+.024*sin(1070.*hallPos.y+17.*sin(11.*hallPos.z));
+   outgoingLight*=1.-.03*(1.-smoothstep(.2,1.4,1070.*fwidth(hallPos.y)))*(.5+.5*sin(1070.*hallPos.y+17.*sin(11.*hallPos.z)));
    `:''}
    #include <opaque_fragment>
   `)
  }
- material.customProgramCacheKey=()=>String(material.id)
+ material.onBeforeCompile=lighting
+ // Materials without further shader edits share one compiled program.
+ material.customProgramCacheKey=()=>material.onBeforeCompile===lighting&&material!==slab.material&&material!==steel?finishOf.get(material)===false?'daylight plain':'daylight':String(material.id)
 }
 
-// HDR render with depth-derived ambient occlusion, soft glare and a filmic shoulder.
-const target=new T.WebGLRenderTarget(1,1,{samples:4,type:T.HalfFloatType,depthTexture:new T.DepthTexture(1,1)})
-const occlusion=new T.WebGLRenderTarget(1,1,{depthBuffer:false})
-const quad=new T.Mesh(new T.PlaneGeometry(2,2)),ortho=new T.OrthographicCamera(-1,1,1,-1,0,1)
-quad.frustumCulled=false
-const uniforms={eye:{value:cam.position},rotCam:{value:new T.Matrix3()},rgb:{value:target.texture},depth:{value:target.depthTexture},ao:{value:occlusion.texture},px:{value:new T.Vector2()},aspect:{value:1}}
-function pass(fragment){
- return new T.ShaderMaterial({uniforms,depthTest:false,depthWrite:false,vertexShader:`
- varying vec2 uv0;
- void main(){uv0=uv;gl_Position=vec4(position.xy,0.,1.);}`,
- fragmentShader:`
- varying vec2 uv0;
- uniform vec3 eye; uniform mat3 rotCam;
- ${apertures}
- uniform sampler2D rgb,depth,ao;
- uniform vec2 px;
- uniform float aspect;
- float distanceAt(vec2 uv){return (.133*286.)/(286.-texture2D(depth,uv).r*(286.-.133));}
- vec3 viewAt(vec2 uv){return vec3((uv-.5)*vec2(aspect,1.)*1.24974,-1.)*distanceAt(uv);}
- `+fragment})
+const calm=!!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+const post3d=createPost({r,scene,cam,dynamic,groups:loose,apertures,unpack,fog:scene.fog.density,calm})
+let probing=false,probed=0
+// Photographs hall, control room and yard in HDR and lights the scene with them.
+function captureProbe(k){
+ const home=cam.position.clone(),hidden=[floor,pond,...workforce.map(w=>w.p)].filter(o=>o.visible)
+ probing=true;for(const o of hidden)o.visible=false
+ const auto=r.shadowMap.autoUpdate
+ cam.position.set(...probePoints[k]);animate(fleetTime);landscape.sortTrees(cam,k==='yard',detail)
+ r.shadowMap.autoUpdate=false;r.shadowMap.needsUpdate=true
+ const shot=photograph(r,scene,probePoints[k])
+ r.shadowMap.autoUpdate=auto;for(const o of hidden)o.visible=true
+ probing=false;cam.position.copy(home);animate(fleetTime);r.shadowMap.needsUpdate=true
+ const old=k==='hall'?scene.environment:k==='yard'?probes.envYard.value:probes.envRoom.value
+ if(k==='hall')scene.environment=shot;else if(k==='yard')probes.envYard.value=shot;else probes.envRoom.value=shot
+ if(![scene.environment,probes.envYard.value,probes.envRoom.value].includes(old))old.dispose()
 }
-const contact=pass(`
- void main(){
- vec3 p=viewAt(uv0);
- vec3 a=viewAt(uv0+vec2(px.x,0.))-p,b=p-viewAt(uv0-vec2(px.x,0.));
- vec3 c=viewAt(uv0+vec2(0.,px.y))-p,d=p-viewAt(uv0-vec2(0.,px.y));
- vec3 n=normalize(cross(abs(a.z)<abs(b.z)?a:b,abs(c.z)<abs(d.z)?c:d));
- float rot=6.283*fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.00584))));
- vec2 dir=vec2(cos(rot),sin(rot));float occ=0.;
- for(int j=0;j<20;j++){
-  dir=mat2(-.7374,.6755,-.6755,-.7374)*dir;
-  float f=(float(j)+.7)/20.;
-  vec2 shift=dir*vec2(1./aspect,1.)*(1.6*px.y+min(.22,1./-p.z)*f*f);
-  vec3 v=viewAt(uv0+shift)-p;
-  float len=length(v);
-  occ+=max(0.,dot(n,v)/max(.0001,len)-.075)*(1.-smoothstep(.0,1.45,len));
- }
- vec3 ray=rotCam*normalize(p);
- float phase=pow(max(0.,dot(ray,normalize(solar))),6.);
- float haze=0.,end=min(94.,length(p));
- float noise=fract(rot*1.414);
- for(int i=0;i<36;i++){
-  float d=(float(i)+noise)*end/36.;
-  vec3 point=eye+d*ray;
-  haze+=sunlit(point)*mix(.14,1.,(1.-smoothstep(80.,83.,abs(point.x))))*exp(-.021*d)*(1.-.61*smoothstep(16.,20.,point.y));
- }
- haze*=end/36.*(.0081+.071*phase);
- gl_FragColor=vec4(1.-min(.74,occ*.145),min(haze,1.),0.,1.);
- }`)
-const finish=pass(`
- void main(){
- vec3 col=texture2D(rgb,uv0).rgb;
- float fog=0.,shade=0.,sum=0.,z=distanceAt(uv0);
- for(int j=-1;j<=1;j++)for(int k=-1;k<=1;k++){
- vec2 q=uv0+vec2(float(j),float(k))*px*1.6;
- float w=1./(1.+abs(distanceAt(q)-z)*30.);
- sum+=w;vec2 sampleAO=texture2D(ao,q).rg;shade+=w*sampleAO.r;fog+=w*sampleAO.g;
- }
- col*=shade/sum;
- vec2 ray=vec2(.0,1.);
- vec3 glare=vec3(0.);
- for(int i=1;i<=16;i++){
- ray=mat2(-.7374,.6755,-.6755,-.7374)*ray;
- glare+=max(texture2D(rgb,uv0+ray*px*float(i)*1.43).rgb-1.,vec3(0.));
- }
- col+=glare*.0036;
- col+=vec3(1.,.726,.409)*fog/sum;
- // Soft roll-off keeps the detail in white helmets and the window mullions.
- vec2 l=uv0-.5;
- float vignette=1.-.41*dot(l,l);
- col*=vec3(1.032,1.007,.986)*1.09*vignette;
- float luminance=dot(col,vec3(.2126,.7152,.0722));
- col=mix(vec3(luminance),col,1.035);
- col=max(vec3(.0002),col-.008);
- col=col*(1.65*col+.139)/(col*(1.516*col+.832)+.127);
- col+=vec3(.004,.006,.011)*(1.-smoothstep(.0,.28,luminance));
- col+=.0021*(fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.00584))))-.5);
- gl_FragColor=vec4(col,1.);
- #include <colorspace_fragment>
- }`)
-function draw(){
- cam.updateMatrixWorld()
- uniforms.rotCam.value.setFromMatrix4(cam.matrixWorld);
- r.setRenderTarget(target);r.render(scene,cam)
- quad.material=contact;r.setRenderTarget(occlusion);r.render(quad,ortho)
- quad.material=finish;r.setRenderTarget(null);r.render(quad,ortho)
+// With 'spread' only the surroundings of the viewer are taken at once, the others a few frames later.
+let duePhotos=[]
+function captureProbes(spread){
+ const here=Math.abs(cam.position.x)>80?'yard':deck&&cam.position.z>11?'room':'hall',order=[here,...['yard','hall','room'].filter(k=>k!==here)]
+ duePhotos=spread?order.slice(1):[];for(const k of spread?[here]:order)captureProbe(k)
+ skylight.intensity=times[hour].ambient;probes.probeGain.value.set(times[hour].gain??1,times[hour].night?1.75:1.25,.92)
+ post3d.reset()
+}
+// Paints the sky anew, moves the light and photographs hall and yard again.
+function setTime(i){
+ hour=(i+times.length)%times.length
+ const t=times[hour];applyTime(t);haze.set(t.fog);scene.fog.color.set(t.fog)
+ // The renderer keeps a converted copy per texture, so the old sky goes as a whole.
+ const old=scene.background;scene.background=paintSky(r,t.sky);old.dispose()
+ if(!probed){const e=scene.environment;scene.environment=probes.envYard.value=probes.envRoom.value=skyLight(r,scene.background);e.dispose()}
+ sun.color.set(t.sun);sun.intensity=t.power;skylight.intensity=t.ambient;nightGlow.visible=halos.visible=!!t.night
+ r.shadowMap.needsUpdate=true;applyQuality()
+ if(probed){captureProbes(!globalThis.studioImage);skylight.intensity=t.ambient}
+ lightLabel(t.name)
+}
+// Changing the mood takes several hundred milliseconds. The last picture stays on top
+// meanwhile and then dissolves into the new one. Further presses only move the target.
+let fadeView=null,wanted=null,turning=false
+function changeMood(){
+ wanted=((wanted??hour)+1)%times.length;toast('Licht und Wetter: '+times[wanted].name)
+ if(globalThis.studioImage){setTime(wanted);wanted=null;return}
+ if(!turning)turnMood()
+}
+function turnMood(){
+ turning=true
+ if(!fadeView){fadeView=document.createElement('canvas');fadeView.id='moodFade';r.domElement.after(fadeView)}
+ fadeView.width=r.domElement.width;fadeView.height=r.domElement.height
+ draw(0);fadeView.getContext('2d').drawImage(r.domElement,0,0);fadeView.className='on'
+ // Two pauses: the copy is on the screen before the work starts.
+ setTimeout(()=>setTimeout(()=>{
+  try{setTime(wanted)}finally{wanted=null}
+  const lift=()=>{
+   if(duePhotos.length){setTimeout(lift,30);return}
+   fadeView.className='';setTimeout(()=>{turning=false;if(wanted!==null&&wanted!==hour)turnMood();else wanted=null},calm?60:950)
+  }
+  setTimeout(lift,60)
+ },30),30)
+}
+function draw(dt=1/60){
+ cam.updateMatrixWorld();refresh(scene)
+ landscape.sortTrees(cam,Math.abs(cam.position.x)>80,detail)
+ post3d.render(dt)
 }
 // Polished concrete. Filter the reflected image with a widening footprint.
+const mirrorCode=Reflector.ReflectorShader.fragmentShader
 const shader={...Reflector.ReflectorShader,
  vertexShader:'varying vec2 stoneUV;\n'+Reflector.ReflectorShader.vertexShader.replace('vUv = textureMatrix','stoneUV=uv;vUv = textureMatrix'),
- fragmentShader:'uniform sampler2D stone; varying vec2 stoneUV;\n'+Reflector.ReflectorShader.fragmentShader.replace('vec4 base = texture2DProj( tDiffuse, vUv );',`
+ fragmentShader:'uniform sampler2D stone; varying vec2 stoneUV;\n'+unpack+mirrorCode.replace('vec4 base = texture2DProj( tDiffuse, vUv );',`
  vec2 uv=vUv.xy/vUv.w;
  vec4 base=vec4(0.);
- vec2 off=vec2(.0,.00012+.0011*texture2D(stone,stoneUV*vec2(26.,21.)).g);
- for(int j=1;j<=12;j++){
+ vec2 off=vec2(.0,.00016+.0006*texture2D(stone,stoneUV*vec2(26.,21.),2.5).g);
+ for(int j=1;j<=16;j++){
  off=mat2(-.7374,.6755,-.6755,-.7374)*off;
- base+=texture2D(tDiffuse,uv+off*vec2(.62,1.)*float(j));
+ base+=texture2D(tDiffuse,uv+off*vec2(1.5,3.4)*float(j),2.6);
  }
- base/=12.;`)}
-let floor=new Reflector(new T.PlaneGeometry(161,223),{textureWidth:1280,textureHeight:720,multisample:0,color:0xbcbcbc,shader})
-floor.position.y=-.018;floor.position.z=48;floor.rotation.x=-PI/2;scene.add(floor)
+ base/=16.;base.rgb=unpack(base.rgb);base.rgb/=1.+.30*dot(base.rgb,vec3(.3333));`).replace('#include <colorspace_fragment>','#include <colorspace_fragment>\n'+pack)}
+let floor=new Reflector(new T.PlaneGeometry(161,hall.length+1),{textureWidth:1280,textureHeight:720,multisample:0,color:0xbcbcbc,shader})
+floor.position.y=-.018;floor.position.z=hall.mid;floor.rotation.x=-PI/2;scene.add(floor)
+Object.assign(floor.getRenderTarget().texture,{generateMipmaps:true,minFilter:T.LinearMipmapLinearFilter})
 const reflection=floor.onBeforeRender
+let singles=null
+// The picture in the mirror keeps the projection it was taken with, so it may be a little older.
+const resting=()=>frames>3&&frames%levels[governor.level].every!==0
+floor.getReflectionCamera(cam).layers.set(0)
 floor.onBeforeRender=function(...args){
+ if(probing||Math.abs(cam.position.x)>80)return
+ // On all but the two best levels mirror and shadows take turns.
+ if(resting())return
  const skip=[]
+ for(const m of landscape.outdoors)if(m.visible){m.visible=false;skip.push(m)}
  for(const [m,c,d] of cells)if(m.visible&&c.distanceTo(cam.position)>24){m.visible=false;skip.push(m)}
  for(const [m] of smallParts)if(m.visible){m.visible=false;skip.push(m)}
+ // Single parts further away than ten times their size are lost in the polish.
+ if(!singles){singles=[];scene.traverse(o=>{if(!o.isMesh||o.isInstancedMesh||o.isSkinnedMesh||o===floor||o===pond||!o.frustumCulled)return;o.geometry.boundingSphere||o.geometry.computeBoundingSphere();const size=o.geometry.boundingSphere.radius*o.matrixWorld.getMaxScaleOnAxis();if(size<5)singles.push([o,(14+10*size)**2])})}
+ for(const [o,far] of singles)if(o.visible&&pos.setFromMatrixPosition(o.matrixWorld).distanceToSquared(cam.position)>far){o.visible=false;skip.push(o)}
+ // Of people, the mirror needs only the outline, and only close by.
+ for(const {model,p} of workforce){
+  const near=pos.setFromMatrixPosition(p.matrixWorld).distanceToSquared(cam.position)<26**2
+  for(const m of model.draw)if(m.visible&&!(near&&/^(skin|vest|male_worksuit01|shoes03)$/.test(m.name))){m.visible=false;skip.push(m)}
+ }
  reflection.apply(this,args)
  for(const m of skip)m.visible=true
 }
-const [baseData,roughData]=grain.map(x=>atob(x))
+// Second mirror for standing water in the west yard. It is rendered only while the
+// viewer is outside, when the hall floor mirror rests, so the cost stays level.
+const pond=new Reflector(new T.PlaneGeometry(118,yard.length),{textureWidth:1280,textureHeight:720,multisample:0,color:0xffffff})
+pond.position.set(-138.75,-1.215,yard.mid);pond.rotation.x=-PI/2;pond.renderOrder=-3;scene.add(pond)
+Object.assign(pond.getRenderTarget().texture,{generateMipmaps:true,minFilter:T.LinearMipmapLinearFilter})
+const pondRender=pond.onBeforeRender
+pond.getReflectionCamera(cam).layers.set(0)
+pond.onBeforeRender=function(...args){
+ if(probing||cam.position.x>-80||resting())return
+ const skip=[]
+ for(const [m] of smallParts)if(m.visible){m.visible=false;skip.push(m)}
+ floor.visible=slab.visible=yardMirror.ground.visible=false
+ pondRender.apply(this,args)
+ floor.visible=slab.visible=yardMirror.ground.visible=true
+ for(const m of skip)m.visible=true
+}
+const yardMirror={map:{value:pond.getRenderTarget().texture},matrix:pond.material.uniforms.textureMatrix,unpack}
+const [baseData,roughData]=grain.map(x=>atob(x)),side=Math.sqrt(baseData.length)
 let concrete=texture(1024,1024,(u,w,h)=>{
  const data=u.createImageData(w,h),pix=data.data,g=Float32Array.from({length:65536},()=>rand()-.5)
- function noise(x,y,n){
-  let i=Math.floor(x),j=Math.floor(y),a=x-i,b=y-j
-  const f=(s,t)=>g[(s%n)+(t%n)*256]
-  return mix(mix(f(i,j),f(i+1,j),a),mix(f(i,j+1),f(i+1,j+1),a),b)
+ // Sum the octaves first. Lattice cells are resolved once per row.
+ const sum=new Float64Array(w*h)
+ for(let n=4;n<=256;n*=2)for(let y=0;y<h;y++){
+  const v=y*n/h,j=Math.floor(v),b=v-j,r=(j%n)*256,q=((j+1)%n)*256
+  for(let x=0;x<w;x++){
+   const u=x*n/w,i=Math.floor(u),a=u-i,c=i%n,d=(i+1)%n
+   const top=g[c+r]+(g[d+r]-g[c+r])*a,low=g[c+q]+(g[d+q]-g[c+q])*a
+   sum[y*w+x]+=(top+(low-top)*b)*8
+  }
  }
  for(let i=0;i<w*h;i++){
   let x=i%w,y=i>>10,v=165+(rand()-.5)*17
-  for(let n=4;n<=256;n*=2)v+=noise(x*n/w,y*n/h,n)*8
+  v+=sum[i]
   if(rand()<.018)v-=rand()*38
-  v+=.73*(baseData.charCodeAt(Math.floor(x*1.5)+1536*Math.floor(y*1.5))-60)
+  v+=.73*(baseData.charCodeAt(Math.floor(x*side/1024)+side*Math.floor(y*side/1024))-60)
   if(x===0||y===0)v*=.52
   pix.set([v,v+1,v+2,255],i*4)
  }
@@ -339,56 +707,59 @@ const wear=texture(1024,1024,(u,w,h)=>{
 })
 wear.colorSpace=T.NoColorSpace;wear.wrapS=wear.wrapT=T.RepeatWrapping;wear.repeat.set(26,37)
 floor.material.uniforms.stone={value:wear}
-let slab=new T.Mesh(new T.PlaneGeometry(160,222),new T.MeshStandardMaterial({map:concrete,bumpMap:concrete,bumpScale:.003,transparent:true,opacity:.85,roughness:.886,roughnessMap:wear}))
-slab.position.z=48;slab.rotation.x=-PI/2;slab.position.y=.002;slab.receiveShadow=true;slab.renderOrder=-2;scene.add(slab)
+//@step 8 Hallenboden
+let slab=new T.Mesh(new T.PlaneGeometry(160,hall.length),new T.MeshStandardMaterial({map:concrete,bumpMap:concrete,bumpScale:.003,transparent:true,opacity:.85,roughness:.886,roughnessMap:wear}))
+slab.position.z=hall.mid;slab.rotation.x=-PI/2;slab.position.y=.002;slab.receiveShadow=true;slab.renderOrder=-2;scene.add(slab)
 const marking=paint.clone()
-Object.assign(marking,{polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1})
+Object.assign(marking,{roughness:.74,metalness:0,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1})
 function line(x,z,w,d,c=Y){box(x,c===W?.009:c===Y?.007:.005,z,w,.003,d,c,scene,0,cube,marking)}
 function fence(x,z,w,h=2.4,p=scene,base=0){
  const n=Math.ceil(w/2)
  for(let j=0;j<=n;j++)box(x-w/2+j*w/n,base+h/2,z,.058,h,.06,S,p)
  for(let y of [.08,h-.05])box(x,base+y,z,w,.05,.05,S,p)
- const old=range;range=24
- for(let i=.065;i<w;i+=.065)box(x-w/2+i,base+h/2,z,.004,h,.004,B,p)
- for(let y=.16;y<h;y+=.105)box(x,base+y,z,w,.005,.005,B,p)
+ const old=range;range=140
+ box(x,base+h/2-.02,z,w,h-.07,.004,B,p,0,cube,wireMat)
  range=old
 }
-function rail(x,z,w,base=0,h=1.1){
- for(let j=0;j<=Math.ceil(w/2);j++)box(x-w/2+w*j/Math.ceil(w/2),base+h/2,z,.062,h,.06,D)
- for(let y of [.52,1])box(x,base+y*h,z,w,.064,.067,Y)
- box(x,base+.085,z,w,.17,.044,D)
+function rail(x,z,w,base=0,h=1.1,p=scene){
+ for(let j=0;j<=Math.ceil(w/2);j++)box(x-w/2+w*j/Math.ceil(w/2),base+h/2,z,.062,h,.06,D,p)
+ for(let y of [.52,1])box(x,base+y*h,z,w,.064,.067,Y,p)
+ box(x,base+.085,z,w,.17,.044,D,p)
 }
+// Suspended equipment hangs from the roof trusses or from the slab of the control room.
+const ceilingAt=(x,z)=>Math.abs(x)<21&&z>loftSpace.from&&z<loftSpace.to?5.35:16.75
 // Envelope, northlights, roof trusses, ducts, service lines
 cast=false
 for(const s of sides){
  for(let [y,h,c] of [[5,10,0xd9dbdd],[11.8,3.6,0xffedc8],[16.8,6.4,W],[.64,1.28,0x939a9d]]){
- const m=y===11.8?emit:paint
+ const m=y===11.8?pane:paint
  if(y<10){
-  let start=-63
-  for(const end of [...gates(s).map(v=>v-2),159]){
+  let start=hall.from
+  for(const end of [...gates(s).map(v=>v-2),hall.to]){
    box(s*(y===.64?79.92:80),y,(start+end)/2,.21,h,end-start-(y===.64?.022:0),c)
-   if(y===5&&end<159)box(80*s,7.25,end+2,.21,5.5,4,c)
+   if(y===5&&end<hall.to)box(80*s,7.25,end+2,.21,5.5,4,c)
    start=end+4
   }
- }else box(s*80,y,48,.21,h,222,c,scene,0,cube,m)
- box(0,y,48+s*(y===.64?110.92:111),y===.64?159.97:160,h,.21,c,scene,0,cube,m)
+ }else box(s*80,y,hall.mid,.21,h,hall.length,c,scene,0,cube,m)
+ box(0,y,hall.mid+s*(hall.length/2-(y===.64?.08:0)),y===.64?159.97:160,h,.21,c,scene,0,cube,m)
  }
  for(let y of [3,6,9,10,11.8,13.6,16.6,19.6]){
-  if(y>4)box(s*79.86,y,48,.11,.069,222,S);box(0,y,48+s*110.86,159.968,.069,.11,S)
+  if(y>4)box(s*79.86,y,hall.mid,.11,.069,hall.length,S);box(0,y,hall.mid+s*(hall.length/2-.14),159.968,.069,.11,S)
  }
- for(let x=-79;x<=79;x+=2)box(x,10,48+s*110.83,.064,20,.09,S)
- for(let z=-62;z<=158;z+=2)if(!gates(s).some(a=>Math.abs(z-a)<2))box(s*79.83,10,z,.09,20,.064,S)
+ for(let x=-79;x<=79;x+=2)box(x,10,hall.mid+s*(hall.length/2-.17),.064,20,.09,S)
+ for(let z=hall.from+2;z<=hall.to-2;z+=2)if(!gates(s).some(a=>Math.abs(z-a)<2))box(s*79.83,10,z,.09,20,.064,S)
 }
-box(0,20.13,48,160,.24,222,0xbfc5c9,scene,0,cube,lit)
-for(let x=-79;x<80;x+=.62)box(x,19.92,48,.12,.14,222,0x959da1,scene,0,cube,lit)
-for(let z=-60;z<=156;z+=8){
+box(0,20.13,hall.mid,160,.24,hall.length,0xbfc5c9,scene,0,cube,lit)
+for(let x=-79;x<80;x+=.62)box(x,19.92,hall.mid,.12,.14,hall.length,0x959da1,scene,0,cube,lit)
+for(let z=hall.from;z<=hall.to-4;z+=8){
  for(let y of [16.91,19.69]){
   box(0,y,z,160,.28,.116,S)
   for(let s of sides)box(0,y+s*.144,z,159.96,.051,.36,W)
  }
  for(let j=0;j<64;j++)box(-78.75+j*2.5,18.3,z,.123,3.68,.16,W,scene,j%2?.732:-.732)
  for(let x=-75;x<=75;x+=10){
-  box(x,19.84,z+3.5,3.55,.12,6.42,0xfff1cb,scene,0,cube,emit)
+  if(z+7>hall.to)continue
+  box(x,19.84,z+3.5,3.55,.12,6.42,0xfff1cb,scene,0,cube,pane)
   box(x,19.742,z+3.5,.132,.131,6.446,D)
   for(let step of [-2,0,2])box(x,19.742,z+3.5+step,3.614,.12,.115,D)
   for(let s of sides)box(x+s*1.81,19.75,z+3.5,.086,.24,6.52,S)
@@ -400,20 +771,30 @@ for(let z=-60;z<=156;z+=8){
  for(let x=-78;x<79;x+=4)tube(x,16.45,z+.74,.048,.24,.048,red)
 }
 for(let x=-70;x<=70;x+=20){
- tube(x,16.41,48,.19,222,.19,red,scene,0,PI/2)
- tube(x+2,17.93,48,.89,222,.89,S,scene,0,PI/2)
- for(let z=-61;z<=157;z+=3)tube(x+2,17.93,z,.94,.083,.94,D,scene,0,PI/2)
+ tube(x,16.41,hall.mid,.19,hall.length,.19,red,scene,0,PI/2)
+ tube(x+2,17.93,hall.mid,.89,hall.length-4.6,.89,S,scene,0,PI/2)
+ for(const s of sides){tube(x+2,17.93,hall.mid+s*(hall.length/2-2.3),.97,.07,.97,D,scene,0,PI/2);tube(x,16.41,hall.mid+s*(hall.length/2-.16),.36,.05,.36,D,scene,0,PI/2)}
+ for(let z=hall.from+4;z<=hall.to-4;z+=3)tube(x+2,17.93,z,.94,.083,.94,D,scene,0,PI/2)
 }
 cast=true
-for(let x of [-79,-56,56,79,-28,0,28])for(let z of [-60,-32,-7,25,50,61,81,96,111,127,142,157]){
- if(z>61&&(x===56||x===-56)||Math.abs(x)<50&&z<0&&z>-60||z===61&&x===0||Math.abs(x)===79)continue
+for(let x of [-79,-56,56,79,-28,0,28])for(let z of [...[81,96,111,127,142].map(z=>z+NORTH),-32,-7,25,50,61]){
+ if(z<-62&&(x===56||x===-56)||Math.abs(x)<50&&z<0&&z>-60||z===61&&x===0||Math.abs(x)===79)continue
  box(x,8.5,z,.5,17,.54,0xc1c6cc);box(x,.72,z,.62,1.44,.66,Y)
  for(let h of [.47,1.08])box(x,h,z,.626,.19,.668,K)
  solid(x,z,.67,.71);shadow(x,z,2.4,2.4)
+ // The columns stand between two trusses and carry a girder that links them.
+ const first=hall.from+8*Math.floor((z-hall.from)/8)
+ box(x,16.9,first+4,.30,.44,8,0xc1c6cc);for(const h of [-.2,.2])box(x,16.9+h,first+4,.44,.05,8,W)
+ box(x,16.65,z,.78,.05,.82,W);for(const e of sides)box(x,16.3,z+e*.40,.05,.66,.26,0xc1c6cc)
 }
 
+//@step 16 Regale und Fördertechnik
 // Reusable moulded bins, cartons, transport trays
-const binSkin=texture(256,160,(u,w,h)=>{
+// Upper half: the four sides. Lower half: the inset lid with its raised rim.
+const binSkin=texture(256,320,(u,w,H)=>{
+ const h=160
+ u.fillStyle='#e9e9e9';u.fillRect(0,h,w,h);u.fillStyle='#8f8f8f';u.fillRect(9,h+8,w-18,h-16);u.fillStyle='#d2d2d2';u.fillRect(12,h+12,w-24,h-23)
+ for(const x of [70,127,184]){u.fillStyle='#b3b3b3';u.fillRect(x,h+20,3,h-40);u.fillStyle='#ececec';u.fillRect(x+3,h+20,2,h-40)}
  u.fillStyle='#efefef';u.fillRect(0,0,w,h)
  for(const x of [7,23,211,227]){
   let grad=u.createLinearGradient(x,0,x+17,0)
@@ -430,16 +811,61 @@ const paperSkin=texture(256,192,(u,w,h)=>{
  u.fillStyle='#fff';u.fillRect(115,0,26,53);u.fillRect(115,163,26,29)
  u.fillStyle='#888';u.fillRect(0,1,w,2);u.font='bold 20px Arial';u.fillText('↑↑',17,162)
 })
-const binMat=new T.MeshStandardMaterial({map:binSkin,roughness:.35}),paperMat=new T.MeshStandardMaterial({map:paperSkin,roughness:.79})
-const labelTex=texture(256,125,(u,w,h)=>{
- u.fillStyle='white';u.fillRect(0,0,w,h);u.fillStyle='#121821'
- u.font='bold 18px Arial';u.fillText('CH    041 / 0800     ZRH',12,22)
- for(let i=13;i<241;i+=2+Math.floor(rand()*4))u.fillRect(i,34,Math.ceil(rand()*3),55)
- u.font='16px monospace';u.fillText('00 452814 00652245',20,112)
+const crate=new T.BoxGeometry()
+{const a=crate.attributes.uv;for(let i=0;i<24;i++)a.setY(i,i>7&&i<16?a.getY(i)*.5:.5+a.getY(i)*.5)}
+// Pallet loads: layers of cartons in bond, with joints, tape and a few labels.
+const stackSkin=texture(512,512,(u,w,h)=>{
+ for(let row=0;row<4;row++)for(let k=-1;k<3;k++){
+  const cw=w/(row%2?3:2),x=k*cw,y=row*h/4,v=206+Math.floor(rand()*44)
+  u.fillStyle='rgb('+v+','+v+','+v+')';u.fillRect(x,y,cw,h/4)
+  u.fillStyle='#ffffff66';u.fillRect(x+cw*.44,y,cw*.12,h/4*.26)
+  u.fillStyle='#2a1c10c0';u.fillRect(x-1.5,y,3,h/4);u.fillRect(x,y-1.5,cw,3.4)
+  if(rand()<.5){u.fillStyle='#fff';u.fillRect(x+cw*.66,y+h*.13,cw*.2,h*.05);u.fillStyle='#333';for(let j=0;j<9;j++)u.fillRect(x+cw*.68+j*cw*.018,y+h*.14,1+j%2,h*.03)}
+ }
 })
-function carton(x,y,z,w,h,d,p=scene){
- box(x,y+h/2,z,w,h,d,rand()<.5?0xd4ae7d:0xc59b68,p,0,cube,paperMat)
- box(x,y+h,z,w*.104,.004,d-.009,0xeedfc0,p)
+const stackMat=new T.MeshStandardMaterial({map:stackSkin,roughness:.8})
+const goods=createGoods({texture,box,range:v=>range=v})
+goods.material.userData.cell=48
+const binMat=new T.MeshStandardMaterial({map:binSkin,roughness:.35}),paperMat=new T.MeshStandardMaterial({map:paperSkin,roughness:.79})
+const labelTex=texture(1024,1000,u=>{
+ let seed=77
+ for(let n=0;n<32;n++){u.save();u.translate(n%4*256,Math.floor(n/4)*125);const own=()=>(seed=seed*16807%2147483647)/2147483647,rand0=rand;stamp(u,256,125,n?own:rand0,n);u.restore()}
+})
+function stamp(u,w,h,rand,n){
+ u.fillStyle='white';u.fillRect(0,0,w,h);u.fillStyle='#121821'
+ u.font='bold 24px Arial';u.fillText('B '+(104+n*37)+'  '+String(233+n*61).padStart(4,'0'),12,24)
+ for(let i=13;i<241;i+=2+Math.floor(rand()*4))u.fillRect(i,34,Math.ceil(rand()*3),55)
+ u.font='16px monospace';u.fillText('00 452814 '+String(652245+n*7919).padStart(8,'0'),20,112)
+}
+// Shippers of three kinds of goods: plain kraft, white with a printed band, dark recycled board.
+function carton(x,y,z,w,h,d,p=scene,look=0){
+ if(look===4){
+  // Folding plastic crate: ribbed walls, stiff rim, closed handle, lid.
+  const c=[0x2f6fae,0x3c8a55,0x9a3b30][p.id%3],keep=range
+  box(x,y+h*.49,z,w-.016,h*.94,d-.016,c,p,0,cube,binMat);range=70
+  for(const e of [.05,.965])box(x,y+h*e,z,w,h*.07,d,c,p)
+  for(const s of sides)for(const e of sides)box(x+s*(w/2-.012),y+h/2,z+e*(d/2-.012),.03,h,.03,c,p)
+  range=34
+  for(const s of sides){for(const e of [-.17,0,.17])box(x+e,y+h*.5,z+s*(d/2-.006),.012,h*.84,.012,c,p);box(x+s*(w/2-.004),y+h*.76,z,.012,.035,.13,K,p);box(x+.14,y+h*.42,z+s*(d/2+.001),.14,.072,.005,W,p,0,cube,labelMat)}
+  range=keep;return
+ }
+ if(look===3){
+  // Printed shelf-ready carton.
+  const c=[0xb8402f,0x2f7a86,0xd39a2e,0x5c4a86][p.id%4],keep=range
+  box(x,y+h/2,z,w,h,d,c,p,0,cube,paperMat);range=70
+  box(x,y+h*.13,z,w+.003,h*.20,d+.003,0xf0ede4,p,0,cube,paperMat);range=34
+  for(const s of sides){box(x-w*.12,y+h*.64,z+s*(d/2+.0015),w*.44,h*.26,.002,0xf6f3ea,p);box(x-w*.12,y+h*.64,z+s*(d/2+.0025),w*.32,h*.09,.002,c,p);box(x+s*(w/2+.0015),y+h*.64,z,.002,h*.26,d*.5,0xf6f3ea,p);box(x+w*.3,y+h*.55,z+s*(d/2+.001),.12,.072,.005,W,p,0,cube,labelMat)}
+  range=keep;return
+ }
+ const tone=rand()<.5
+ box(x,y+h/2,z,w,h,d,[tone?0xd4ae7d:0xc59b68,tone?0xdedbd2:0xd5d1c7,tone?0xa9845a:0x9f7a50][look],p,0,cube,paperMat)
+ box(x,y+h,z,w*.104,.004,d-.009,[0xeedfc0,0xf3f1ea,0x7c6345][look],p)
+ if(look){
+  const keep=range;range=110
+  if(look===1){box(x,y+h*.20,z,w+.003,h*.17,d+.003,0x2f5f86,p,0,cube,paperMat);range=40;for(const s of sides)box(x-w*.24,y+h*.62,z+s*(d/2+.0015),w*.34,h*.16,.002,0x2f5f86,p)}
+  else{box(x,y+h*.86,z,w+.003,h*.05,d+.003,0x3d4a40,p,0,cube,paperMat);range=40;for(const s of sides)box(x-w*.22,y+h*.42,z+s*(d/2+.0015),w*.26,h*.30,.002,0x3d4a40,p)}
+  range=keep
+ }
  const old=range;range=26
  box(x+w*.255,y+h*.53,z+d/2,.14,.072,.006,W,p,0,cube,labelMat)
  range=old
@@ -473,7 +899,8 @@ function conveyor(x,z,len,y=.65,end=y){
    const h=mix(y,end,j/len),a=x+s*.388,b=z-len/2+j
    box(a,h/2,b,.062,h,.062,S);box(a,.065,b,.076,.13,.076,D)
    box(a,.018,b,.151,.036,.15,K)
-   box(a,h-.305,b,.082,.056,.52,B)
+   // One tie joins both feet of a stand.
+   if(s>0)box(x,.27,b,.776,.045,.045,S)
   }
  }
  range=33
@@ -483,7 +910,7 @@ function conveyor(x,z,len,y=.65,end=y){
  solid(x,z,.912,len)
  shadow(x,z,2.41,len*1.5)
 }
-const aisles=Array.from({length:18},(_,i)=>-53.2+i*5.6),stations=aisles.map(x=>x+11.2)
+const aisles=Array.from({length:F.lanes},(_,i)=>-53.2+i*5.6),stations=aisles.map(x=>x+11.2)
 const levelHeight=l=>.56+l*.65
 function shuttle(x,i,l){
  const g=group(x,levelHeight(l),-9)
@@ -539,10 +966,10 @@ function rack(x,i){
     const z=-8-(j+.5)*2/3
     if(!F.levels.includes(l)&&(l+i)%3===0&&Math.abs(z-(s===1?-13-2*(l%4):-47-2*(i%3)))<.45)continue
     if(i===9&&((s<0&&l>=1&&l<=4&&z> -20&&z< -14)||(s>0&&l===2&&z> -19&&z< -14)))continue
-    if(rand()<[.055,.167,.115][Math.floor(i/6)]||(s===1&&F.levels.includes(l)&&(Math.abs(z-F.bayAt(i))<.48||Math.abs(z-F.bayAt(i,4))<.48)))continue
-    let v=rand()+[.042,0,-.138][Math.floor(i/6)],h=.281+Math.floor(rand()*3)*(v>=.74?.087:.049)
+    if(rand()<[.055,.167,.115][Math.floor(i/F.lines)]||(s===1&&F.levels.includes(l)&&(Math.abs(z-F.bayAt(i))<.48||Math.abs(z-F.bayAt(i,4))<.48)))continue
+    let v=rand()+[.042,0,-.138][Math.floor(i/F.lines)],h=.281+Math.floor(rand()*3)*(v>=.74?.087:.049)
     let col=v<.39?0xffd414:v<.67?0xbebfc0:v<.74?(i<6?0x466379:0x484f5a):[0xe0c7a5,0xb18b66,0xd5b88f][(i+j)%3]
-    range=(j<3||i===0||i===17)?130:38
+    range=(j<3||i===0||i===F.lanes-1)?130:38
     box(a,y+h/2,z,1.254,h,.586,col,scene,0,cube,v<.74?binMat:paperMat)
     if(j%3===0||j===1){
      range=27
@@ -606,7 +1033,7 @@ function rack(x,i){
   for(let l=0;l<22;l++)box(x+s*.751,levelHeight(l),-7.41,.123,.071,.164,D)
  }
  box(x,14.73,-7.07,1.67,.486,.75,D)
- sign('SSI FLEXI   /   '+num(i+1),x,14.73,-6.688,1.6,.337)
+ sign('SSI FLEXI   ·   A'+num(i+1),x,14.73,-6.688,1.6,.337)
  const lift=group(x,0,-7.08)
  box(0,-.118,0,1.182,.186,1.205,Y,lift)
  for(let j=-6;j<=6;j++)tube(0,-.038,j*.085,.071,.938,.071,S,lift,PI/2)
@@ -681,11 +1108,29 @@ function bandGeometry(side){
 const strips=sides.map(bandGeometry)
 const stripeMat=new T.MeshStandardMaterial({side:T.DoubleSide,metalness:.06,roughness:.31,emissive:0x684800})
 const bots=[],fleetUpdates=[],operators=[]
-let fleetTime=10.86
+// People and vehicles ignore a camera that flies along or rides on a vehicle.
+let ride=null
+const away=()=>deck||follow||!!ride?.on
+let inLane=0,fleetTime=10.86
 const transit=new Transit(fleetTime)
 function advanceFleet(dt,person=null){
  if(Math.abs(fleetTime-transit.time)>1e-7)transit.reset(fleetTime)
  fleetTime=transit.step(dt,person)
+ if(annex)annex.step(dt,fleetTime,away()?null:cam.position)
+ if(extras)extras.step(dt,away()?null:cam.position)
+ if(pocketSorter)pocketSorter.step(Math.min(dt,.1))
+ if(service)service.step(Math.min(dt,.1),follow||ride?.on?null:cam.position)
+ if(routeTrain)routeTrain.step(Math.min(dt,.1),away()?null:cam.position)
+ if(pickCell)pickCell.step(Math.min(dt,.1))
+ if(longGoods)longGoods.step(Math.min(dt,.1),away()?null:cam.position)
+ if(training)training.step(Math.min(dt,.1),away()?null:cam.position)
+ if(heavyLift)heavyLift.step(Math.min(dt,.1),away()?null:cam.position)
+ if(freezer)freezer.step(Math.min(dt,.1),away()?null:cam.position)
+ if(baler)baler.step(Math.min(dt,.1),away()?null:cam.position)
+ if(washer)washer.step(Math.min(dt,.1),away()?null:cam.position)
+ if(mobileRacks)mobileRacks.step(Math.min(dt,.1),away()?null:cam.position)
+ if(amadeus)amadeus.step(Math.min(dt,.1),away()?null:cam.position)
+ if(reachTruck)reachTruck.step(Math.min(dt,.1),away()?null:cam.position)
  fleetUpdates.forEach(fn=>fn(fleetTime))
 }
 function transferAge(o,now){
@@ -753,7 +1198,7 @@ function robot(n,moving=true){
  }
  tube(-.118,.274,-.474,.023,.028,.023,0x8b2918,g,0,PI/2)
  box(-.118,.274,-.493,.051,.017,.051,0xe5170b,g,0,cyl,enamel,PI/2)
- sign('FB0'+String(10035021+n),0,.21,-.432,.129,.021,g,PI,'#e3e2da','#141414')
+ sign('FB '+(201+n),0,.21,-.432,.129,.021,g,PI,'#e3e2da','#141414')
  sign('FASTBOT',.107,.106,-.423,.187,.045,g,PI,'transparent','#ececec')
  box(0,.213,.42,.359,.041,.009,0x161a1d,g,0,round,casing)
  box(0,.211,.427,.262,.009,.006,0xffa223,stop,0,round,emit)
@@ -893,6 +1338,46 @@ for(let x of [-47.6,-14,42]){
  logoPlate(x,15.43,-6.663,5.81)
 }
 for(let z of [-2.97,10.97])line(-.1,z,111,.057,W)
+// The robot field is entered only at marked points: stop bar, floor pictogram and post sign.
+for(const s of sides)for(const z of [-1.7,9.7]){
+ for(let k=0;k<5;k++)line(s*56.1+k*.0,z-.72+k*.36,1.1,.18,Y)
+ sign('STOPP  ·  FTF-VERKEHR',s*57.1,.0135,z,1.7,.26,scene,-s*PI/2,'#ffd400','#15191f',-PI/2)
+ tube(s*56.1,1.05,z+1.15,.05,2.1,.05,S);box(s*56.1,.03,z+1.15,.24,.06,.24,D)
+ for(const e of sides)sign('⚠  FAHRERLOSE TRANSPORTFAHRZEUGE',s*56.1+e*.034,1.92,z+1.15,1.05,.24,scene,e*PI/2,'#ffd400','#15191f')
+ for(const e of sides)sign('Zutritt nur für unterwiesenes Personal',s*56.1+e*.034,1.70,z+1.15,1.05,.13,scene,e*PI/2,'#f4f4f0','#1d2126')
+}
+// Crossover bridge: the walkway passes above the pallet line at z=35 with full
+// load clearance. Both stairs can be climbed in the walk-through.
+{
+ const X=59.3,Z=35,top=2.85,half=1.15,run=2.95,n=15,len=Math.hypot(run,top),slope=Math.atan2(top,run)
+ box(X,top-.03,Z,1.0,.06,half*2,0x565d62);for(const e of sides)box(X+e*.53,top-.10,Z,.06,.22,half*2+.1,D)
+ for(let k=-5;k<=5;k++)box(X,top+.002,Z+k*.2,.98,.006,.012,S)
+ for(const d of sides){
+  const mid=Z+d*(half+run/2)
+  for(let j=0;j<n;j++){
+   const y=top*(1-(j+1)/n)+.0,z=Z+d*(half+(j+.5)*run/n)
+   if(y>.05){box(X,y+top/n*.5-.02,z,.98,.04,run/n+.03,0x62696e);box(X,y+top/n*.5+.002,z+d*(run/n*.5-.01),.98,.006,.035,Y)}
+  }
+  for(const e of sides){
+   box(X+e*.53,top/2-.08,mid,.05,.24,len,D,scene,0,cube,paint,d*slope)
+   for(const h of [.55,1.08])box(X+e*.53,top/2+h,mid,.045,.045,len,Y,scene,0,cube,paint,d*slope)
+   for(let j=0;j<=3;j++){const u=j/3;box(X+e*.53,top*(1-u)+.52,Z+d*(half+u*run),.045,1.12,.045,Y)}
+   box(X+e*.53,(top-.2)/2,Z+d*half,.09,top-.2,.09,D);box(X+e*.53,.02,Z+d*half,.2,.04,.2,K)
+   box(X+e*.53,.02,Z+d*(half+run),.16,.04,.2,K)
+   solid(X+e*.53,Z+d*(half+run/2),.06,run)
+  }
+  solid(X,Z+d*(half+.25),1.0,run*1.05)
+  sign('ÜBERGANG  ·  Handlauf benutzen',X,top+1.42,Z+d*(half+.03),1.06,.2,scene,d>0?0:PI,'#1b5fa8','#ffffff')
+  for(const e of sides)box(X+e*.53,top+.95,Z+d*half,.045,1.1,.045,Y)
+  line(X,Z+d*(half+run+.35),1.5,.1,Y)
+ }
+ for(const e of sides){for(const h of [.55,1.08])box(X+e*.53,top+h,Z,.045,.045,half*2,Y);box(X+e*.53,top+.07,Z,.02,.14,half*2,Y)}
+}
+// Pedestrian crossings where forklifts cut across the green walkway.
+for(const [s,z] of [[1,25],[1,45],[-1,-15],[-1,-25],[-1,-35]]){
+ for(let k=-3;k<=3;k++)line(s*59.3+k*.30,z,.16,2.6,W)
+ for(const e of sides){line(s*59.3,z+e*1.62,2.26,.12,Y);sign('◄  STAPLERVERKEHR  ►',s*59.3,.0135,z+e*2.05,1.7,.26,scene,0,'#ffd400','#15191f',-PI/2)}
+}
 for(let x=-54;x<55;x+=2.8)for(let z of [0,4,8])line(x,z,.06,.06,D)
 for(let s of sides){
  line(s*59.3,0,2.26,122,0x477774)
@@ -905,9 +1390,9 @@ for(let i=0;i<11;i++){
  box(x,1,13.94,.514,1.903,.481,K)
  box(x,1.839,13.94,.545,.223,.502,Y)
  box(x,1.39,13.68,.328,.496,.047,D)
- glow(x,1.386,13.65,.119,.038,.021,0x00f585)
+ if(i%3!==1&&i!==7)glow(x,1.386,13.65,.119,.038,.021,0x00f585)
  solid(x,13.41,.912,1.6)
- if(i%3!==1)robot(i+70,false).position.set(x,0,13.16)
+ if(i%3!==1&&i!==7)robot(i+70,false).position.set(x,0,13.16)
 }
 for(let i=0;i<11;i++){
  const x=-54.6+i*1.049
@@ -920,11 +1405,13 @@ for(let i=0;i<11;i++){
   box(x+s*.263,.543,13.653,.058,.417,.125,0xc89c46)
  }
  box(x,1.375,13.635,.186,.315,.034,K)
- for(let j=0;j<5;j++)glow(x,1.261+.053*j,13.611,.12,.031,.009,j<=i%5?0x10ff4f:0x112217)
+ const docked=i%3!==1&&i!==7
+ for(let j=0;j<5;j++)box(x,1.261+.053*j,13.611,.12,.031,.009,docked&&j<=i%5?0x10ff4f:0x0d1210,scene,0,cube,docked&&j<=i%5?emit:paint)
+ if(!docked)glow(x,1.50,13.611,.03,.03,.009,0x3a78ff)
  sign('C  '+num(i+1),x,1.811,13.671,.252,.089,scene,PI)
 }
 fence(-49.15,14.32,11.79)
-sign('FASTBOTS   /   CHARGING',-49.15,2.11,14.25,3.11,.4,scene,PI)
+sign('FASTBOTS   /   LADESTATION',-49.15,2.72,14.25,3.11,.4,scene,PI)
 
 // Screens redraw on a process change, independently of the viewer's selection.
 function stationDisplay(i){
@@ -1035,7 +1522,7 @@ function station(x,i){
     place(tilted,F.stationPose(x,Math.max(23.14,q)))
   })
   if(k!==2)tote(0,0,0,tilted,0xc6c8c8,[0x394351,0x459451,0xe7e6de,0x26344a][k])
-  if(k===3)openBin(a,.797,20.86,.56,.257,.352,0xc49d72,scene)
+  if(k===3)carcass(a,.797,20.86)
   let grid=group(a,.837,20.86)
   for(let j=-2;j<=2;j++){
    glow(j*.096,0,0,.004,.003,.323,0xff1515,grid)
@@ -1053,52 +1540,113 @@ function station(x,i){
  plane(stationDisplay(i),x+.89,2.04,20.372,.67,.387)
  box(x+.89,2.401,20.31,.049,.425,.051,S)
  box(x,.073,21.811,4.66,.146,1.287,W)
- box(x,.147,21.811,4.604,.019,1.241,K)
+ // Ribbed anti-fatigue mat with a yellow bevel on the working edge.
+ box(x,.147,21.811,4.604,.019,1.241,0x4d5357)
+ for(let j=0;j<11;j++)box(x,.1572,21.29+j*.104,4.56,.0022,.045,0x5e656a)
+ for(const e of [-.605,.605])box(x,.1575,21.811+e,4.604,.004,.032,Y)
  for(let j=-2;j<=2;j++)box(x+j*1.134,.682,22.431,.052,1.069,.052,W)
  for(let y of [.684,1.189])box(x,y,22.431,4.6,.054,.058,W)
  solid(x,22.431,4.61,.07)
  box(x,3.593,20.196,4.349,.483,.067,D)
  sign('ADVANCED PICK STATION   /   '+num(i+1),x,3.593,20.234,4.348,.481,scene,0,'#262b30','white')
  sign('APS   '+num(i+1),x,3.593,20.157,1.498,.474,scene,PI)
- for(let dx of [-1.42,1.42])box(x+dx,10.27,20.196,.021,13.006,.021,K)
+ for(let dx of [-1.42,1.42])box(x+dx,(3.77+ceilingAt(x+dx,20.196))/2,20.196,.021,ceilingAt(x+dx,20.196)-3.77,.021,K)
 }
 stations.forEach(station)
 
+const exit=texture(410,190,(u,w,h)=>{
+ u.fillStyle='#0b8a45';u.fillRect(0,0,w,h);u.fillStyle='#fff';u.fillRect(262,22,96,146);u.strokeStyle=u.fillStyle='#fff';u.lineCap=u.lineJoin='round'
+ // Running figure in front of the open door, arrow pointing down through it.
+ const limb=(c,b,...p)=>{u.strokeStyle=c;u.lineWidth=b;u.beginPath();u.moveTo(p[0],p[1]);for(let i=2;i<p.length;i+=2)u.lineTo(p[i],p[i+1]);u.stroke()}
+ u.beginPath();u.arc(222,42,14,0,7);u.fill()
+ limb('#fff',22,208,68,190,104);limb('#fff',13,190,106,222,124,212,160);limb('#fff',13,188,106,170,136,136,140);limb('#fff',10,206,68,236,86,254,72);limb('#fff',10,202,66,172,74,160,98)
+ limb('#fff',13,70,36,70,148);limb('#fff',13,34,112,70,150,106,112)
+})
+function exitPanel(x,y,z,p,ry=0){const g=group(x,y,z,p);g.rotation.y=ry;box(0,0,0,.86,.42,.07,0xe9efea,g);plane(exit,0,0,.038,.82,.38,g);glow(0,.21,.04,1.1,.02,.05,0xe8fff0,g)}
+
 // Elevated observation deck and steel access stair
-box(0,5.474,9.6,108,.252,2.28,S)
-box(0,5.594,9.6,107.96,.023,2.24,D)
-for(let x=-53.5;x<54;x+=1)box(x,5.607,9.6,.01,.005,2.2,S)
-for(let x=-50;x<54;x+=4){
+const deckEnd=46.2,flight=4.8,landing=1.3,stairFoot=deckEnd+2*flight+landing
+const deckMid=(deckEnd-54)/2,deckSpan=deckEnd+54
+box(deckMid,5.474,9.6,deckSpan,.252,2.28,S)
+box(deckMid,5.594,9.6,deckSpan-.04,.023,2.24,D)
+for(let x=-53.5;x<deckEnd;x+=1)box(x,5.607,9.6,.01,.005,2.2,S)
+for(let x=-50;x<deckEnd;x+=4){
  box(x,5.248,9.6,.157,.157,2.14,S)
  glow(x,5.156,9.6,.099,.028,1.543,0xfffbef)
 }
-for(let s of sides)box(0,5.103,9.6+s*.82,108,.061,.091,S)
+for(let s of sides)box(deckMid,5.103,9.6+s*.82,deckSpan,.061,.091,S)
 for(let z of [8.49,10.71]){
- rail(0,z,108,5.6)
- box(0,5.282,z,108,.32,.102,D)
- for(let j=0;j<34;j++){
-  let x=64.05-j*.3,y=(j+1)*5.6/34
-  if(z<9)box(x,y-.088,9.6,.3,.176,2.27,S)
-  if(j%2===0)box(x,y+.43,z,.061,1.195,.054,D)
-  if(j%4===0)box(x,y+.004,9.6,.052,.006,2.215,Y)
- }
- box(59.1,2.567,z,11.66,.345,.144,D,scene,-.502)
- for(let h of [.57,1.13])box(59.1,2.83+h,z,11.665,.052,.072,Y,scene,-.502)
+ if(z<9)rail(deckMid,z,deckSpan,5.6)
+ else {rail(-27.65,z,52.7,5.6);rail((1.3+deckEnd)/2,z,deckEnd-1.3,5.6)}
+ box(deckMid,5.282,z,deckSpan,.32,.102,D)
 }
-for(let x of [-53.88,-37.8,-21,-4.2,12.6,29.4,46.2,53.88]){
+// A flight has 17 risers and climbs 2.8 m from its foot at (x,z) towards dx or dz.
+function stairs(x,z,dx,dz,base,wide){
+ const at=(u,y,v,l,h,w,c,pitch=0)=>dx?box(x+dx*u,y,z+v,l,h,w,c,scene,dx*pitch):box(x+v,y,z+dz*u,w,h,l,c,scene,0,cube,c===S?steel:paint,-dz*pitch)
+ const rise=2.8/17,slope=Math.atan2(2.8-rise,flight),long=Math.hypot(flight,2.8-rise)
+ for(let j=0;j<16;j++){
+  const u=.15+j*.3,y=base+(j+1)*rise
+  at(u,y-.02,0,.31,.04,wide-.08,S);at(u-.14,y+.004,0,.035,.006,wide-.09,Y)
+ }
+ for(const s of sides){
+  const v=s*wide/2
+  at(flight/2+.02,base+(2.8+rise)/2-.10,v,long+.12,.25,.06,D,slope)
+  for(let j=0;j<=16;j+=4)at(.1+j*.29,base+(j+1)*rise+.45,v,.045,1.02,.045,D)
+  for(const h of [.52,1.0])at(flight/2,base+(2.8+rise)/2+h,v,long,.045,.05,Y,slope)
+  // Both rails end in a vertical loop, so that no sleeve catches on them.
+  for(const e of [0,1])at(e?flight:0,base+rise+e*(2.8-rise)+.76,v,.045,.525,.05,Y)
+ }
+}
+function platform(x,z,w,d,y){box(x,y-.03,z,w,.05,d,D);for(const s of sides){box(x,y-.14,z+s*(d/2-.04),w,.2,.07,S);box(x+s*(w/2-.04),y-.14,z,.07,.2,d,S)}}
+stairs(stairFoot,9.6,-1,0,0,2.22)
+stairs(deckEnd+flight,9.6,-1,0,2.8,2.22)
+platform(deckEnd+flight+landing/2,9.6,landing,2.24,2.8)
+for(const s of sides){
+ rail(deckEnd+flight+landing/2,9.6+s*1.11,landing,2.8)
+ for(const e of sides){const x=deckEnd+flight+landing/2+e*.55,z=9.6+s*1.02;box(x,1.33,z,.12,2.66,.12,S);box(x,.02,z,.24,.04,.24,S);solid(x,z,.14,.14)}
+}
+// Nobody may walk where the headroom drops below two metres.
+{const g=group(53.15,0,9.6);g.rotation.y=PI/2;rail(0,0,2.3,0,1.05,g);solid(53.15,9.6,.1,2.3)
+ for(const z of [8.42,10.78]){rail(55.1,z,3.9);solid(55.1,z,3.9,.1)}}
+sign('◄   GALERIE  ·  LEITSTAND',stairFoot-.4,2.55,8.43,1.9,.3,scene,PI,'#232730','#fafbfb')
+sign('GALERIE  ·  LEITSTAND   ►',stairFoot-.4,2.55,10.77,1.9,.3,scene,0,'#232730','#fafbfb')
+for(const z of [8.46,10.74]){box(stairFoot-1.2,1.65,z,.05,1.95,.05,S);box(stairFoot+.4,1.36,z,.05,2.72,.05,S);solid(stairFoot+.4,z,.08,.08);box(stairFoot+.4,.01,z,.16,.02,.16,S)
+ box(stairFoot-.4,2.55,z<9?8.4425:10.7575,1.92,.32,.02,0x8b9498)}
+// Second way out at the west end: a stair with an alarmed gate.
+platform(-55.17,9.6,2.3,2.24,5.6)
+stairs(-54.60,3.75+.05,0,1,2.8,1.06)
+stairs(-55.76,3.75+flight,0,-1,0,1.06)
+platform(-55.18,3.1,2.3,1.4,2.8)
+rail(-55.18,2.42,2.3,2.8);rail(-55.17,10.71,2.3,5.6)
+rail(-55.76,8.5,1.1,5.6)
+for(const [z,d,b] of [[9.6,2.2,5.6],[3.1,1.36,2.8]]){const g=group(-56.31,b,z);g.rotation.y=PI/2;rail(0,0,d,0,1.1,g)}
+{const g=group(-54.04,2.8,3.1);g.rotation.y=PI/2;rail(0,0,1.36,0,1.1,g)}
+for(const x of [-54.10,-56.26])for(const [z,h] of [[2.5,2.62],[3.72,2.62],[8.56,5.42],[10.64,5.42]]){box(x,h/2,z,.12,h,.12,S);box(x,.02,z,.24,.04,.24,S)}
+solid(-55.18,5.55,2.5,6.4)
+{const g=group(-53.98,5.6,9.6);g.rotation.y=PI/2
+ for(const e of sides){rail(e*.82,0,.56,0,1.1,g);box(e*.52,.56,0,.06,1.12,.07,Y,g)}
+ for(const h of [.15,.62,1.07])box(0,h,0,.98,.05,.045,0x1f9b4c,g)
+ box(.40,.85,.06,.10,.20,.07,red,g,0,round);sign('NUR IM NOTFALL  ·  ALARMGESICHERT',0,.38,.03,.92,.12,g,0,'#0b8a45','#ffffff')
+ box(0,2.55,0,1.3,.05,.05,D,g);for(const e of sides)box(e*.62,1.3,0,.05,2.6,.05,D,g)
+ exitPanel(0,2.28,.03,g)}
+for(let x of [-53.88,-37.8,-21,-4.2,12.6,29.4,46.02]){
  solid(x,9.61,.28,.36)
  box(x,2.69,9.61,.21,5.38,.28,S)
  box(x,.51,9.61,.28,1.02,.36,Y)
  shadow(x,9.61,1.6,2.26)
 }
-for(let h of [.58,1.09])box(-53.98,5.6+h,9.6,.061,.06,2.18,Y)
 
 
 // Receiving and dispatch
 function pallet(x,z,n=3,y=0,p=scene){
+ const load=p===scene&&n>0&&goods.hash(x,z,y)>.38?goods.pick(x,z,y):null
+ if(load){goods.put(load,x,y+.168,z,p,(goods.hash(z,x,1)-.5)*.03);if(y===0){solid(x,z,1.21,.99);shadow(x,z,2.44,2.3)}if(load.own)return;n=0}
+ // Bottom boards run lengthwise and ride on the rollers. Stringer boards join the
+ // blocks across, so the blades enter between the runners.
+ for(let b of [-1,0,1])box(x,y+.0125,z+b*.411,1.2,.025,b?.118:.142,0x9a704d,p,0,cube,palletWood)
  for(let j of [-1,0,1]){
-  box(x+j*.474,y+.018,z,.147,.035,.939,0x916947,p,0,cube,palletWood)
-  for(let b of [-1,0,1])box(x+j*.474,y+.076,z+b*.399,.148,.099,.142,0xb48962,p,0,cube,palletWood)
+  box(x+j*.527,y+.114,z,.145,.021,.965,0xbf9468,p,0,cube,palletWood)
+  for(let b of [-1,0,1])box(x+j*.527,y+.064,z+b*.411,.145,.079,b?.118:.142,0xb48962,p,0,cube,palletWood)
  }
  for(let j=-2;j<=2;j++)box(x,y+.146,z+j*.193,1.2,.043,.169,0xe6c18e,p,0,cube,palletWood)
  if(n>0){
@@ -1106,7 +1654,7 @@ function pallet(x,z,n=3,y=0,p=scene){
    carton(x+dx,y+.169+k*.34,z+dz,.576,.336,.452,p)
   if(n>2&&rand()>.44)for(let a of [-.33,.33])box(x+a,y+.17+n*.17,z,.018,n*.34+.003,.929,0x345345,p)
  }
- if(p===scene&&y===0){solid(x,z,1.21,.99);shadow(x,z,2.44,2.3)}
+ if(p===scene&&y===0&&!load){solid(x,z,1.21,.99);shadow(x,z,2.44,2.3)}
 }
 function truck(x,z,yaw,live=false){
  const p=group(x,0,z)
@@ -1116,7 +1664,7 @@ function truck(x,z,yaw,live=false){
  logoPlate(0,.748,-1.353,.583,p,PI)
  for(const s of sides){
    sign('E  25',s*.622,.761,-.26,.255,.099,p,PI/2*s,'#222a32','#eeeeed')
-   logoPlate(.593*s,.887,-.752,.522,p,PI/2*s)
+   logoPlate(.593*s,.935,-.752,.40,p,PI/2*s)
    for(let j=0;j<2;j++)shadow(.516*s,j?.753:-.896,.62,.85,p,0x081321,.95)
  }
  if(live)return model
@@ -1126,7 +1674,9 @@ function truck(x,z,yaw,live=false){
 for(let s of sides){
  for(let j=0;j<12;j++){
   const z=-55+j*10,x=79.55*s
-  if(isGate(s,z)){openDock(z,s)}else{
+  if(s>0&&z<0)continue
+  const gated=isGate(s,z)
+  if(gated){openDock(z,s)}else if(s>0){
   box(x,2.356,z,.447,4.715,4.821,D)
   for(let k=0;k<13;k++){
    box(x-.245*s,.18+k*.341,z,.085,.326,4.223,0xa5abad)
@@ -1136,21 +1686,30 @@ for(let s of sides){
    }
   }
   box(s*78.365,.012,z,1.71,.022,3.168,B)}
+  if(gated||s>0){
   box(x-s*.522,5.352,z,.124,.991,2.692,D)
-  sign((s<0?'WE   ':'WA   ')+num(j+1),x-s*.589,5.352,z,2.544,.835,scene,-s*PI/2,'#252b33','white')
+  sign((s<0?'WE   ':'WA   ')+num(s<0?j+5:j+1),x-s*.589,5.352,z,2.544,.835,scene,-s*PI/2,'#252b33','white')
   for(let d of sides){
    post(s*78.46,z+d*2.365)
    line(s*74.13,z+d*2.21,8.98,.083)
   }
   box(s*79.07,1.33,z+2.71,.35,.521,.275,K)
   for(let k=0;k<3;k++)box(s*78.891,1.199+k*.143,z+2.71,.035,.068,.068,k===2?red:Y)
+  }
   for(let a=0;a<4;a++)for(let b=0;b<4;b++){
    if(rand()<.221||isGate(s,z)||s<0&&z===-5)continue
    pallet(s*(64.04+a*1.416),z+b*1.17,1+Math.floor(rand()*5))
   }
-  for(let dz of [-.777,4.277])line(s*66.184,z+dz,5.676,.067,W)
+  for(let dz of [-.777,4.277])if(!(s>0&&(z===15&&dz>0||z===25&&dz<0)))line(s*66.184,z+dz,5.676,.067,W)
   if(!isGate(s,z)&&j%3===0&&!(s<0&&z===-5))truck(s*73.674,z+1.489,j%2?PI:-.225)
-  if(!isGate(s,z)&&j%4===1)for(let n=0;n<4;n++)pallet(s*74,z-1.01+n*1.1,4)
+  if(!isGate(s,z)&&j%4===1){
+   // Numbered bays with room to handle each pallet, a transport label towards the aisle.
+   for(let n=0;n<4;n++){
+    const q=z-2.0+n*1.34;pallet(s*74,q,4);line(s*74,q-.67,1.7,.07);if(n===3)line(s*74,q+.67,1.7,.07)
+    sign((s<0?'WE':'WA')+'-PLATZ  '+num(n+1+(j-1)),s*72.98,.013,q,.92,.17,scene,-s*PI/2,'transparent','#ffd400',-PI/2)
+    const far=range;range=45;box(s*73.396,.62,q+.28,.004,.21,.148,W,scene,0,cube,labelMat);range=far
+   }
+   line(s*74.85,z,.07,5.4)}
   if(j%4===2){
    sign(s<0?'WARENEINGANG':'VERSAND',s*79.41,8.062,z,10.221,1.411,scene,-s*PI/2)
    logoPlate(s*79.43,8.062,z+9.62,5.514,scene,-s*PI/2)
@@ -1175,9 +1734,9 @@ function portal(x,z,y){
  lamp(x,y+1.289,z)
 }
 for(let s of sides){
- box(-13.5,overhead-.138,27+s*.478,67,.245,.1,S)
- if(s<0)box(-12.5,overhead+.093,27+s*.478,64,.046,.052,D)
- for(let x=-44;x<=19;x+=5.5){
+ box(-20.5,overhead-.138,27+s*.478,53,.245,.1,S)
+ if(s<0)box(-19.5,overhead+.093,27+s*.478,50,.046,.052,D)
+ for(let x=-44;x<=6;x+=5.5){
   box(x,overhead/2,27+s*.478,.142,overhead,.131,S)
   box(x,.443,27+s*.478,.236,.886,.246,Y)
   box(x,overhead-.588,27+s*.478,.091,1.287,.086,S,scene,PI/4)
@@ -1185,11 +1744,11 @@ for(let s of sides){
   shadow(x,27+s*.478,1.251,1.23)
  }
 }
-box(-13.5,overhead-.082,27,67,.131,.886,K)
+box(-20.5,overhead-.082,27,53,.131,.886,K)
 range=33
-for(let x=-46.5;x<19.5;x+=.092)tube(x,overhead-.042,27,.082,.859,.082,S,scene,0,PI/2)
+for(let x=-46.5;x<5.7;x+=.092)tube(x,overhead-.042,27,.082,.859,.082,S,scene,0,PI/2)
 range=300
-for(let x of [-41,-21,0,8,15])portal(x,27,overhead)
+for(let x of [-41,-21,1.5])portal(x,27,overhead)
 const packMonitors=[],cellMonitors=[]
 function lineMonitor(name){
  const tex=texture(512,288,()=>{})
@@ -1214,6 +1773,7 @@ function lineMonitor(name){
 function lidder(x,i,display){
  const steelBlue=0x285f94,ally=0xa6adb2
  const glass=new T.MeshStandardMaterial({color:0xbedbec,transparent:true,opacity:.084,depthWrite:false,roughness:.21,metalness:.16})
+ daylight(glass)
  const left=x-1.387,right=x+.54,mid=(left+right)/2,span=right-left
  for(const side of sides){
   const col=side===1?right:left
@@ -1338,6 +1898,38 @@ function lidder(x,i,display){
    roll.rotation.x=-distance/.059
  }}
 }
+// What lies on a packing table: keyboard and mouse everywhere, the rest differs.
+const keyboard=texture(256,96,u=>{u.fillStyle='#22272b';u.fillRect(0,0,256,96);for(let r=0;r<5;r++)for(let c=0;c<17;c++){if(r===4&&c>3&&c<9)continue;u.fillStyle=c>12&&r?'#4b535a':'#3b4248';u.fillRect(5+c*14.6,6+r*17.6,12.4,14.4);u.fillStyle='#aeb7bc';u.fillRect(9+c*14.6,10+r*17.6,3,4)}u.fillStyle='#3b4248';u.fillRect(63.4,76.4,71,14.4)})
+function packTable(a,z,t){
+ const top=.930,far=range;range=45
+ box(a,top+.012,z,.46,.022,.17,D,scene,0,round);plane(keyboard,a,top+.0238,z,.44,.155,scene,0,-PI/2)
+ box(a+.33,top+.016,z+.01,.062,.030,.105,D,scene,0,round);box(a+.33,top+.003,z+.01,.22,.004,.20,0x2f3d4a)
+ box(a+.02,top+.004,z-.30,.012,.008,.42,K);const kind=t%4,L=a-.60,R=a+.62
+ if(kind===0){
+  // Tape dispenser, pen cup, mug, delivery notes.
+  box(L,top+.035,z+.55,.09,.07,.24,0xb5362b,scene,0,round);tube(L,top+.095,z+.52,.13,.05,.13,0xc9a274,scene,PI/2);box(L,top+.075,z+.67,.07,.02,.02,S)
+  tube(R,top+.05,z-.05,.075,.10,.075,D);for(let i=0;i<4;i++)tube(R-.02+i*.013,top+.12,z-.05+(i%2-.5)*.025,.009,.13,.009,[0x2f5f8c,red,K,0x3b7a4c][i],scene,(i-1.5)*.10)
+  tube(R-.03,top+.045,z+.25,.078,.09,.078,0xe8e6df);for(let i=0;i<4;i++)box(R-.05,top+.004+i*.004,z+.75,.21,.004,.297,W,scene,0,cube,paint,0,(i-1.5)*.05)
+ }else if(kind===1){
+  // Label printer with a strip hanging out, scanner in its stand.
+  box(L-.02,top+.09,z+.50,.25,.18,.28,0x3a4147,scene,0,round);box(L-.02,top+.075,z+.645,.15,.02,.01,K);box(L-.02,top+.045,z+.668,.10,.075,.002,W,scene,0,cube,labelMat);glow(L+.07,top+.145,z+.642,.012,.012,.004,0x37e08a)
+  tube(R,top+.012,z+.2,.13,.024,.13,K);tube(R,top+.09,z+.2,.018,.16,.018,S);box(R,top+.19,z+.215,.065,.055,.15,Y,scene,0,round);box(R,top+.13,z+.165,.035,.11,.045,K,scene,0,round)
+  for(let i=0;i<3;i++)tube(R-.03+i*.03,top+.03+.055*(i===2),z+.62+(i%2)*.115,.11,.055,.11,0xc9a274)
+ }else if(kind===2){
+  // Paper cushioning in a cage below, cutter, a carton being filled.
+  for(let i=0;i<9;i++)box(L+.02+(i*37%9-4)*.018,top+.05+(i%3)*.045,z+.62+(i*53%11-5)*.022,.17,.035,.12,i%2?0xd1ab78:0xc29a66,scene,(i%5-2)*.2,round,paperMat,(i%4-1.5)*.2,i*1.1)
+  box(R,top+.012,z+.1,.03,.022,.16,Y,scene,0,round);box(R,top+.012,z+.19,.018,.004,.05,S);tube(R-.02,top+.055,z+.62,.09,.11,.09,0x2f5f8c)
+  box(a-.35,.36,32.3,.50,.70,.55,0xc9a274,scene,0,cube,paperMat);for(let i=0;i<7;i++)box(a-.35+(i*37%9-4)*.03,.72+(i%2)*.03,32.3+(i*53%11-5)*.035,.2,.04,.16,0xd1ab78,scene,(i%5-2)*.2,round,paperMat,0,i*.9)
+ }else{
+  // Parcel scale with display, gloves, flat cartons leaning below.
+  box(L+.03,top+.03,z+.62,.34,.05,.32,0xd8dcdc,scene,0,round);box(L+.03,top+.06,z+.62,.32,.01,.30,S);box(L-.16,top+.10,z+.50,.05,.12,.18,0x343b41,scene,0,round);glow(L-.133,top+.115,z+.50,.004,.035,.11,0x9fe8c8)
+  for(const s of sides)box(R-.03+s*.05,top+.012,z+.2+s*.03,.10,.024,.19,0x3a4046,scene,0,round,paint,0,s*.35)
+  for(let i=0;i<8;i++)box(a-.30+i*.022,.36,32.35,.014,.70,.95-(i%3)*.06,i%2?0xc9a274:0xb58c5f,scene,-.10,cube,timber)
+ }
+ // Waste bin or crate of closing film beside the leg.
+ if(t%3!==1){tube(a+.52,.20,32.85,.30,.40,.30,t%3?0x2f5f8c:0x5b6266);tube(a+.52,.401,32.85,.27,.01,.27,K);for(let i=0;i<4;i++)box(a+.46+i*.04,.41+i%2*.02,32.82+i%3*.04,.12,.02,.09,i%2?W:0xc9a274,scene,.3-i*.2,cube,paperMat,.2)}
+ range=far
+}
 function packLine(x,i){
  const display=lineMonitor('PACK '+num(i+1))
  const sensors=[31,32.6,34.2,36].map(z=>{
@@ -1354,10 +1946,13 @@ function packLine(x,i){
  packMonitors.push({display,sensors,hold,machine:lidder(x,i,display)})
  conveyor(x,34.58,11.27,.863)
  conveyor(x,43.13,5.852,.863)
- box(x+.71,2.272,28.53,.311,4.539,1.985,W)
- box(x,2.067,29.536,1.313,1.093,.046,D)
- solid(x,28.53,1.764,1.986)
- sign('PACK   '+num(i+1),x,2.609,29.533,1.255,.378,scene,0,'#29323d','#fff')
+ box(x+.90,1.10,28.53,.34,2.0,.80,W,scene,0,round);box(x+.90,.05,28.53,.36,.10,.82,D)
+ box(x+1.073,1.10,28.53,.006,1.92,.008,D);box(x+1.08,1.12,28.62,.02,.16,.03,K);sign('⚡',x+1.074,1.72,28.36,.13,.13,scene,PI/2,'#ffd400','#15191f')
+ for(let k=0;k<6;k++)box(x+1.072,.34+k*.035,28.72,.006,.012,.22,D)
+ tube(x+1.09,1.45,28.36,.06,.05,.06,red,scene,0,0)
+ box(x,2.58,29.02,1.313,.44,.03,D);for(const s of sides)box(x+s*.6,2.4,29.0,.04,.4,.04,D)
+ solid(x+.15,28.53,1.95,.95)
+ for(const s of sides)sign('PACK   '+num(i+1),x,2.58,29.02+s*.02,1.255,.378,scene,s>0?0:PI,'#29323d','#fff')
 
  for(let s of sides){
   box(x+s*.39,1.413,44.97,.104,1.302,.142,D)
@@ -1371,14 +1966,16 @@ function packLine(x,i){
   box(a,.894,32.194,1.655,.071,2.372,W,scene,0,cube,timber)
   for(let b of sides)for(let c of sides)box(a+.66*b,.442,32.194+c,.067,.884,.067,D)
   box(a,1.344,31.431,.091,.884,.078,S)
-  box(a,1.558,31.496,.763,.452,.083,K)
+  box(a,1.558,31.496,.763,.452,.083,K);displayBack(a,1.558,31.454,.763,.452,-1)
   plane(display.tex,a,1.558,31.55,.714,.399)
-  box(a,.958,31.988,.519,.055,.215,D)
-  carton(a,.937,32.805,.56,.39,.521)
+  packTable(a,32.22,i*2+(k>0?1:0))
+  // Finished parcels differ in size and place.
+  const q=(i*2+(k>0?1:0))%4
+  if(q===0)carton(a-.20,.932,33.02,.42,.30,.36);else if(q===1){carton(a+.08,.932,33.02,.40,.20,.30);carton(a+.05,1.133,33.03,.30,.15,.22)}else if(q===2)carton(a+.06,.932,32.96,.50,.34,.42);else{carton(a+.14,.932,32.95,.36,.18,.30);carton(a+.40,.932,33.18,.20,.13,.26)}
   solid(a,32.194,1.655,2.372)
  }
 }
-;[-16,-9,-2,5,12,19].forEach(packLine)
+;F.packs.forEach(packLine)
 // Palletising cells. Solve the two shoulder joints in the robot's radial plane.
 function cell(x,i){
  const z=39.4
@@ -1389,27 +1986,27 @@ function cell(x,i){
   for(let k of sides)box(x+s*3.94,1.217,z+k*3.25,.139,2.432,.126,Y)
  }
  solid(x,z,7.93,6.53)
- box(x,.375,z,1.21,.75,1.163,D)
- tube(x,.853,z,.912,.206,.912,Y)
- tube(x,.962,z,.771,.094,.771,K)
- const root=group(x,1.283,z)
- tube(0,-.161,0,.615,.369,.615,Y,root)
- const upper=group(0,0,0,root),lower=group(0,0,0,root),wrist=group(0,0,0,root)
- const len=1.547
- for(let a of [upper,lower]){
-  tube(0,0,0,.558,.512,.558,Y,a,0,PI/2)
-  tube(0,0,0,.383,.562,.383,D,a,0,PI/2)
-  tube(0,0,0,.268,.578,.268,Y,a,0,PI/2)
-  box(len/2,0,0,len,.343,.337,Y,a,0,round)
-  box(.64,.179,.071,1.336,.06,.091,K,a)
-  box(.402,-.21,0,.775,.177,.259,D,a,0,round)
+ const robot=palletizer(T,daylight,group,tube,box,K,x,z)
+ shadow(x,z,2.1,2.1)
+ // Muted light curtains at the conveyor openings, interlocked access door.
+ for(const s of sides)if(x>0)for(const k of sides){
+  const a=x+2.15*(s<0?1:-1)+k*.84,b=z+s*3.36
+  box(a,.78,b,.09,1.56,.10,Y);box(a-k*.047,.86,b,.008,1.22,.05,K)
+  box(a,.02,b,.22,.04,.22,D);box(a,1.62,b,.10,.12,.11,K,scene,0,round)
+  glow(a,1.71,b,.05,.05,.05,0xffb52a)
+  for(const h of [.98,1.10])tube(a-k*.10,h,b+s*.42,.045,.09,.045,K,scene,PI/2)
+  box(a-k*.10,1.04,b+s*.24,.03,.05,.46,S);box(a-k*.10,1.04,b+s*.46,.03,.2,.03,S)
  }
- tube(0,0,0,.311,.379,.311,Y,wrist,0,PI/2)
- tube(0,-.164,0,.19,.315,.19,K,wrist)
- const suction=group(0,0,0,wrist)
- box(0,-.347,0,.512,.083,.352,S,suction)
- for(let a of sides)for(let b of sides)tube(.19*a,-.426,.121*b,.081,.083,.081,K,suction)
- const active=x>0, lane=active?5+6*(i-3):5
+ {
+  const a=x-3.94,b=z+1.45
+  for(const k of sides)box(a,1.12,b+k*.5,.07,2.2,.07,Y)
+  for(const h of [.1,1.15,2.18])box(a,h,b,.06,.06,1.0,Y)
+  box(a-.06,1.12,b-.42,.09,.26,.12,K,scene,0,round);box(a-.12,1.12,b-.42,.03,.05,.09,red)
+  box(a-.06,1.36,b-.72,.10,.30,.17,0xd9dcdc,scene,0,round);tube(a-.13,1.43,b-.72,.075,.05,.075,red,scene,PI/2)
+  for(const [h,c] of [[1.35,0x1f9b4c],[1.28,0x2b5fae]])tube(a-.12,h,b-.72,.032,.03,.032,c,scene,PI/2)
+  sign('⚠  ROBOTERBEREICH',a-.045,1.72,b,.82,.24,scene,-PI/2,'#ffd400','#15191f')
+ }
+ const active=x>0, lane=3+4*i
  if(active){
    conveyor(x-2.15,42.82,6.84,.815)
    solid(x-2.15,46.24,1.23,1.21)
@@ -1421,14 +2018,10 @@ function cell(x,i){
   const task=F.cellTask(lane,t+F.phase(lane)-F.gripTime(lane))
   const f=active?(task.age<6?task.age:Math.max(6,12-task.until)):7
   const [,y,,,,,angle,dist]=F.armPose(x,f,task.slot)
-  const h=y+.274+.467-1.283
-  const theta=Math.atan2(h,dist),delta=Math.acos(Math.hypot(h,dist)/(2*len))
-  root.rotation.y=angle;suction.rotation.y=-angle;upper.rotation.z=theta+delta
-  lower.position.set(len*Math.cos(theta+delta),len*Math.sin(theta+delta),0)
-  lower.rotation.z=theta-delta;wrist.position.set(dist,h,0)
+  robot.pose(angle,dist,y+.274+toolDepth,-angle)
  })
  if(!active)sign('STANDBY',x,1.688,z+3.293,1.533,.284,scene,0,'#1e2730','#ffe901')
- box(x+2.264,1.23,z+3.99,1.463,2.46,.91,W)
+ box(x+2.264,1.23,z+3.99,1.463,2.46,.91,W);cabinetTrim(x+2.264,z+3.99,1.463,2.46,.91,1)
  box(x+2.264,1.514,z+4.452,.854,.582,.041,K)
  const display=lineMonitor('ROB '+num(i+1))
  if(active)cellMonitors.push(display)
@@ -1439,30 +2032,99 @@ function cell(x,i){
  lamp(x+2.603,2.691,z+4.144)
  sign('ROB   '+num(i+1),x-2.97,2.121,z+3.291,1.411,.383)
 }
-;[-48,-39,-30,30,39,48].forEach(cell)
+;F.cells.forEach(cell)
 // Pallet reserve, maintenance aisles and the glazed control room
 for(let a of [-50,-40,-30,30,40,50]){
  for(let z of [51,55,59]){
-  for(let d=-3;d<=3;d++){
-   let x=a+d*1.291
-   if(rand()>.16)pallet(x,z,1+Math.floor(rand()*4))
+  // Three bays of 2.7 m clear width with two pallets each.
+  for(let d=0;d<6;d++){
+   let x=a+(Math.floor(d/2)-1)*2.8+(d%2?.675:-.675)
+   if(goods.hash(x,z,7)>.16)pallet(x,z,1+Math.floor(goods.hash(z,x,3)*4))
    for(let k=1;k<=3;k++){
-    if(rand()<.09)continue
+    // Places of the reach truck stay free here, it brings its own pallets.
+    if(goods.hash(x,k,z)<.09||z===59&&places.some(q=>q.k===k&&Math.abs(q.x-x)<.1))continue
     let y=k*1.873
-    box(x,y+.686,z,1.176,1.356,.94,rand()<.5?0xd4b082:0xbda37f,scene,0,cube,paperMat)
-    box(x,y+.046,z,1.196,.094,.965,0xaa8560)
-    box(x,y+.982,z-.477,.21,.112,.014,W,scene,0,cube,labelMat)
+    const plain=goods.hash(z,y,x)<.5,load=goods.hash(x,y,z)>.25?goods.pick(Math.floor(x/2.7),z,k):null
+    if(load){goods.put(load,x,y+.155,z,scene,(goods.hash(z,x,y)-.5)*.03);if(load.own)continue}
+    else box(x,y+.839,z,1.176,1.356,.94,plain?0xe2bd8c:0xcbb08a,scene,0,cube,stackMat)
+    box(x,y+.142,z,1.2,.024,.96,0xaa8560,scene,0,cube,palletWood);{const far=range;range=70;for(const e of [-.55,0,.55]){box(x+e,y+.085,z,.10,.09,.94,0xa27c57,scene,0,cube,palletWood);box(x+e,y+.026,z,.12,.022,.96,0xaa8560,scene,0,cube,palletWood)}range=far}
+    if(!load)box(x,y+1.135,z-.477,.21,.112,.014,W,scene,0,cube,labelMat)
    }
   }
+  {const far=range;range=60;for(let d=0;d<6;d++)for(const e of sides)for(let k=1;k<=3;k++)box(a+(Math.floor(d/2)-1)*2.8+(d%2?.675:-.675)+e*.42,k*1.873-.022,z,.05,.044,.90,S);range=far}
   for(let s of sides){
-   for(let k=1;k<=3;k++)box(a,k*1.873-.062,z+s*.483,9.173,.146,.082,0xd46223)
-   for(let j=-2;j<=2;j++)box(a+j*2.274,3.41,z+s*.52,.086,6.82,.102,B)
+   for(let k=1;k<=3;k++)box(a,k*1.873-.062,z+s*.483,8.49,.146,.082,0xd46223)
+   for(let j=-1.5;j<=1.5;j++){
+    box(a+j*2.8,3.41,z+s*.52,.086,6.82,.102,B)
+    const far=range;range=75;box(a+j*2.8,.008,z+s*.52,.15,.016,.17,S);for(let k=0;k<9;k++)box(a+j*2.8,.42+k*.72,z+s*.5735,.018,.05,.004,K);range=far
+   }
   }
-  solid(a,z,9.179,1.104)
+  {
+   const far=range;range=110
+   for(let j=-1.5;j<=1.5;j++)for(let k=0;k<6;k++)box(a+j*2.8,.72+k*1.02,z,.035,1.38,.03,0x3c566e,scene,0,cube,paint,(k%2?1:-1)*.785)
+   for(const e of sides){box(a+e*4.42,.22,z,.12,.44,1.24,Y,scene,0,round);for(const h of [.13,.31])box(a+e*4.42,h,z,.124,.07,1.244,K,scene,0,round)}
+   range=far
+  }
+  for(const e of sides){const x=a+e*4.28;box(x,1.75,z,.012,.44,.62,0xffd400);sign('FACHLAST   3000 kg',x+e*.008,1.86,z,.56,.09,scene,e*PI/2,'#ffd400','#14181b');sign('FELDLAST   9000 kg',x+e*.008,1.74,z,.56,.09,scene,e*PI/2,'#ffd400','#14181b');sign('Fachhöhe   1,87 m',x+e*.008,1.62,z,.50,.07,scene,e*PI/2,'#ffd400','#14181b')}
+  if(z===59)for(let k=1;k<=3;k++)fence(a,59.605,8.46,1.50,scene,k*1.873+.03)
+  solid(a,z,9.0,1.104)
  }
 }
+{
+ // Label strips: rack, bay and level in figures for the driver, a bar code and one colour for each level.
+ const rows=[];for(const a of [30,40,50])for(const [z,s,n] of [[51,1,11],[55,-1,12],[55,1,13],[59,-1,14]])for(let k=1;k<=3;k++)rows.push({a,z,s,n,k})
+ const H=28,map=texture(2048,1024,u=>{u.clearRect(0,0,2048,1024);rows.forEach((q,i)=>{for(let d=0;d<6;d++){
+  const x=((Math.floor(d/2)-1)*2.8+(d%2?.675:-.675)+4.2)/8.4*2048,y=i*H,c=['#ffd400','#7fc6f0','#8ed08a'][q.k-1];u.fillStyle='#f6f6f2';u.fillRect(x-70,y+1,140,H-3);u.fillStyle=c;u.fillRect(x-70,y+1,20,H-3)
+  u.fillStyle='#14181b';u.font='bold 21px Arial';u.textBaseline='middle';const place=Math.floor((q.a-25)/10)*6+(q.s>0?d:5-d)+1;u.fillText(q.n+'-'+String(place).padStart(3,'0')+'-'+q.k+'0',x-45,y+H/2);for(let j=0;j<13;j++)u.fillRect(x+61+j*0.6+(j*7%5)*.2,y+5,j%3?0:0,H-11)
+ }})})
+ const pos=[],uv=[],idx=[];rows.forEach((q,i)=>{const y=q.k*1.873-.062,z=q.z+q.s*.5265,h=.0575,v0=1-(i+1)*H/1024,v1=1-i*H/1024;for(const [e,f] of [[-1,-1],[1,-1],[1,1],[-1,1]]){pos.push(q.a+e*q.s*4.2,y+f*h,z);uv.push(e>0?1:0,f>0?v1:v0)}const o=i*4;idx.push(o,o+1,o+2,o,o+2,o+3)})
+ const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));g.setIndex(idx);g.computeVertexNormals()
+ const m=new T.MeshStandardMaterial({map,alphaTest:.5,roughness:.6});finishOf.set(m,false);daylight(m);scene.add(new T.Mesh(g,m))
+}
+// The random sequence of the rest of the building does not depend on the racking.
+seed=330789027
 const glass=new T.MeshPhysicalMaterial({color:0x9cc8dc,metalness:.26,roughness:.13,opacity:.197,transparent:true,depthWrite:false})
+daylight(glass)
+enter(loft)
 box(0,2.19,62.93,42,4.38,.14,W)
+{
+ // Rear: sandwich panels, plinth, cable tray, logo and work lights for the lines below.
+ const z=63.0
+ for(let a=-21;a<=21;a+=1.2)box(a,2.25,z+.004,.012,4.2,.006,0x9da3a4)
+ box(0,.11,z+.018,42,.22,.036,0x4a5157)
+ box(0,4.33,z+.03,42.1,.12,.09,0x59636a)
+ box(0,3.62,z+.17,41.6,.02,.24,S)
+ for(const e of [.05,.29])box(0,3.66,z+e,41.6,.08,.012,S)
+ for(let a=-20.4;a<=20.4;a+=1.7)box(a,3.55,z+.13,.035,.12,.24,D)
+ for(let i=0;i<5;i++)tube(0,3.655,z+.09+i*.037,.026,41.5,.026,[0x1d2126,0x30383f,0x23486b,0x1d2126,0x8b5a26][i],scene,PI/2)
+ logoPlate(0,2.1,z+.016,7.4)
+}
+// Floor slab on steel beams. The front rests on the columns of the gallery, the rear on
+// columns between the pick stations.
+box(0,-.13,56.97,42,.24,12.0,0xb9bdbd)
+for(const z of [51.13,53.9,56.8,59.7,62.85])if(Math.abs(z-58.3)>1){
+ box(0,-.41,z,42,.03,.2,D);box(0,-.27,z,42,.03,.2,D);box(0,-.34,z,42,.14,.03,D)
+}
+for(let k=-2;k<=2;k++){
+ const x=k*11.2
+ blocks.push([x,63.24+LOFT[1],.42,.42])
+ box(x,-2.98,63.24,.2,5.12,.2,D);box(x,-5.57,63.24,.42,.05,.42,S);box(x,-5.05,63.24,.24,.9,.24,Y)
+ for(const h of [-5.3,-4.96])box(x,h,63.24,.245,.13,.245,K)
+ box(x,-.42,63.0,.2,.1,.7,D)
+}
+// Gables: panel joints, base and top trim, cooling unit with its pipes.
+for(const s of sides){
+ const f=s*21.105
+ for(let z=51.6;z<63;z+=1.15)box(f,2.25,z,.012,4.2,.014,0x9da3a4)
+ box(f,.11,56.99,.03,.22,12.02,0x4a5157);box(f,4.33,56.99,.06,.12,12.1,0x59636a)
+ for(const z of [55.2,58.4]){box(f+s*.32,2.5,z,.42,.95,1.15,0xdfe2df,scene,0,round);tube(f+s*.535,2.5,z-.12,.72,.02,.72,D,scene,PI/2);for(let k=0;k<6;k++)box(f+s*.55,2.22+k*.112,z-.12,.008,.014,.70,S);box(f+s*.2,1.98,z,.5,.05,.9,S);tube(f+s*.06,3.6,z+.42,.04,1.3,.04,0xb06a3a)}
+ box(f+s*.06,4.12,57,.11,.12,11.6,S)
+ sign('SSI SCHÄFER   ·   LEITSTAND',f+s*.012,3.45,61.0,3.0,.34,scene,s*PI/2,'#d9dcda','#2a3238')
+}
+// Linear lights, sprinklers and cable tray under the slab.
+for(let x=-19.6;x<20;x+=2.8)for(const z of [55.3,60.6]){box(x,-.33,z,2.3,.07,.12,W);glow(x,-.37,z,2.2,.02,.09,0xfffef6)}
+for(let x=-19;x<20;x+=3.2)for(const z of [52.6,57.6]){tube(x,-.36,z,.05,.1,.05,red);tube(x,-.42,z,.09,.01,.09,S)}
+for(const z of [52.6,57.6])tube(0,-.29,z,.05,41,.05,red,scene,PI/2)
 solid(0,62.93,42,.14)
 box(0,4.52,56.99,42,.31,12.04,W)
 box(0,5.056,51.12,42.05,1.13,.329,D)
@@ -1477,6 +2139,7 @@ for(let s of sides){
  for(let j=0;j<11;j++)box(s*(1.435+j*1.95),2.18,51,.073,4.36,.133,D)
  for(let y of [.676,3.37])box(s*11.21,y,51,19.53,.069,.147,D)
 }
+enter(scene)
 const dashboards=Array.from({length:4},()=>texture(768,432,()=>{}))
 const control=operations(texture)
 let boardTime=-Infinity
@@ -1519,7 +2182,7 @@ function updateBoards(t){
    u.font='19px Arial';u.fillStyle='#b0cbd8';u.fillText(labels[n][i],42+i*245,110)
    u.fillStyle='white';u.font='bold 35px Arial';u.fillText(String(values[n][i]),42+i*245,155)
   }
-  u.font='21px Arial';u.fillText(['Picks','Ankünfte an der APS','Einlagerungen','Verladene Aufträge'][n]+'   /   letzte 60 s in 5-s-Intervallen',24,223)
+  u.font='21px Arial';u.fillText(['Picks','Ankünfte an der APS','Einlagerungen','Versandfertige Aufträge'][n]+'   /   letzte 60 s in 5-s-Intervallen',24,223)
   const scale=120/Math.max(...series[n],1)
   series[n].forEach((v,j)=>{
    u.fillStyle=j===11?'#ffdf00':'#45d6bb';u.fillRect(25+60*j,399-v*scale,51,v*scale)
@@ -1528,48 +2191,27 @@ function updateBoards(t){
   tex.needsUpdate=true
  })
 }
-for(let x=-18;x<=18;x+=4.5){
- glow(x,4.286,56.31,3.3,.043,.363,0xfffbe4)
- if(!x)continue
- box(x,2.31,62.684,4.211,2.339,.121,D)
- plane(x>0?control.boards[x/4.5-1]:dashboards[Math.abs(x/4.5)%4],x,2.31,62.605,4.12,2.233,scene,PI)
- box(x,.794,56.042,3.464,.099,1.351,W,scene,0,cube,timber)
- solid(x,56.042,3.464,1.351)
- for(let s of sides){
-  box(x+s*1.57,.404,56.042,.107,.809,1.267,S)
-  box(x+s*.631,1.283,56.32,1.156,.697,.071,D)
-  box(x+s*.631,.934,56.32,.097,.21,.083,S)
-  plane((x>0?control.boards:dashboards)[Math.abs(x/4.5+s)%4],x+s*.631,1.283,56.278,1.104,.628,scene,PI)
- }
- box(x,.862,55.755,.554,.041,.181,K)
- tube(x,.26,54.649,.112,.51,.112,S)
- for(let j=0;j<5;j++){
-  const a=PI*2*j/5
-  box(x+.151*Math.sin(a),.118,54.649+.151*Math.cos(a),.044,.041,.346,D,scene,0,cube,paint,0,a)
-  box(x+.305*Math.sin(a),.061,54.649+.305*Math.cos(a),.064,.118,.101,K,scene,0,round)
- }
- box(x,.525,54.649,.56,.113,.564,D,scene,0,round)
- box(x,.913,54.407,.547,.779,.104,D,scene,0,round)
- solid(x,54.649,.561,.57)
-}
 for(let x of [-52,-24,0,24,52]){
  for(let s of sides){
-  box(x,1.331,48+s*110.721,2.364,2.66,.176,B)
-  box(x,1.277,48+s*110.611,.026,2.554,.054,K)
+  box(x,1.331,hall.mid+s*(hall.length/2-0.279),2.364,2.66,.176,B)
+  box(x,1.277,hall.mid+s*(hall.length/2-0.389),.026,2.554,.054,K)
   for(let k of sides){
-   box(x+k*.599,1.668,48+s*110.609,.672,.693,.047,0x9ab4c4)
-   box(x+k*.599,1.094,48+s*110.603,.857,.09,.104,S)
+   box(x+k*.599,1.668,hall.mid+s*(hall.length/2-0.391),.672,.693,.047,0x9ab4c4)
+   box(x+k*.599,1.094,hall.mid+s*(hall.length/2-0.397),.857,.09,.104,S)
   }
-  sign('EXIT    ↗',x,2.948,48+s*110.608,1.136,.381,scene,s>0?PI:0,'#038758','#fff')
+  exitPanel(x,2.948,hall.mid+s*(hall.length/2-.36),scene,s>0?PI:0)
  }
 }
 for(let x of [-54,54]){
  for(let z of [-56,-38,-19]){
   rail(x,z,2.772);solid(x,z,2.78,.064)
   box(x,.96,z+.23,.56,1.827,.322,red)
-  sign('F',x,1.283,z+.396,.379,.322,scene,0,'#ce311d','#fff')
+  for(const s of sides)sign('F',x,1.283,z+.23+s*.166,.379,.322,scene,s>0?0:PI,'#ce311d','#fff')
+  box(x,.92,z+.394,.50,1.60,.012,0xb52a18);box(x+.19,.95,z+.41,.03,.16,.03,S);box(x,2.42,z+.23,.03,1.1,.03,D)
+  for(const s of sides)sign('F',x+s*.02,2.72,z+.23,.42,.42,scene,s*PI/2,'#ce311d','#fff');line(x,z+1.05,1.2,1.1,0xb53a28)
  }
 }
+//@step 40 Personal
 // Shift operators. Elliptic profiles for garments, joint targets for the picking cycle.
 function profile(rows){
  const g=new T.BufferGeometry(),p=[],ix=[],n=20
@@ -1588,9 +2230,48 @@ const upAxis=new T.Vector3(0,1,0)
 const workforce=[]
 const cap=profile([[0,.104,.131,-.023],[.005,.113,.154,-.041],[.012,.115,.154,-.041],[.02,.106,.137,-.028],[.032,.105,.132,-.019],[.072,.093,.117,-.01],[.099,.075,.093,-.008],[.114,.044,.069],[.12,.002,.003]])
 const oval=new T.SphereGeometry(.5,24,14)
-function helmet(bone,top,index){
+// Knitted: 48 ribs run up to the crown. The fabric cap is a low dome.
+function dome(rows,ribs){
+ const g=new T.BufferGeometry(),p=[],ix=[],n=ribs*2
+ rows.forEach(([y,w,d,offset=0],j)=>{for(let k=0;k<n;k++){const a=2*PI*k/n,f=1-(k%2)*.022;p.push(w*f*Math.sin(a),y,d*f*Math.cos(a)+offset);const v=j*n+k,b=j*n+(k+1)%n;if(j)ix.push(v-n,b-n,v,v,b-n,b)}})
+ g.setAttribute('position',new T.Float32BufferAttribute(p,3));g.setIndex(ix);g.computeVertexNormals();return g
+}
+const beanie=dome([[0,.095,.121,-.02],[.004,.101,.127,-.02],[.034,.102,.127,-.018],[.037,.097,.121,-.017],[.066,.090,.110,-.010],[.090,.069,.083,-.004],[.104,.038,.046],[.109,.002,.003]],40)
+const soft=profile([[0,.097,.122,-.020],[.004,.099,.124,-.020],[.030,.099,.123,-.019],[.060,.092,.112,-.014],[.080,.075,.090,-.009],[.092,.044,.054,-.004],[.096,.002,.003]])
+const fabric=new T.MeshStandardMaterial({roughness:.97})
+const arch=new T.TorusGeometry(.5,.035,6,20,PI)
+function headgear(bone,top,index,wear,face,kind){
+ const save=range
+ if(wear.glasses){
+  const g=group(0,face.y+.002,face.z-.008,bone),c=index%2?0x20262b:0x5b2f22;range=11
+  for(const s of sides){
+   box(s*.031,.0125,0,.040,.0026,.003,c,g);box(s*.031,-.0135,0,.031,.0016,.003,c,g);for(const [e,t] of [[.0112,-1],[.0508,1]]){box(s*e,.0015,0,.0018,.021,.003,c,g);box(s*(e-t*.0024),-.0112,0,.0018,.0068,.003,c,g,s*t*-.8)}
+   box(s*(face.ear-.013),.010,.050,.003,.005,.112,c,g,0,cube,paint,0,s*-.13);box(s*.058,.010,.001,.012,.005,.004,c,g)
+  }
+  box(0,.006,-.001,.018,.003,.004,c,g)
+ }
+ if(wear.ears&&kind!=='helmet'){
+  const g=group(0,face.y-.008,-.012,bone),c=index%2?0xc42f22:0x24303a;range=30
+  for(const s of sides){box(s*(face.ear+.012),0,0,.034,.074,.058,c,g,0,glove);box(s*(face.ear-.004),0,0,.016,.070,.054,K,g,0,glove)}
+  box(0,.012,0,2*face.ear+.03,2*(top-face.y+.012),.30,0x15191c,g,0,arch)
+ }
+ range=save
+ if(kind==='bare')return
+ if(kind==='helmet')return helmet(bone,top,index,wear)
+ const hat=group(0,top-.073,0,bone),tone=kind==='beanie'?[0x2b3138,0x7a2a28,0x3f5a48,0x8b8f91,0x34506e][index*3%5]:kind==='bump'?[0x1f4f7d,0xd8dbd9][index%2]:[0x1d2730,Y,0x7a2c26,0x33506b][index%4];range=70
+ if(kind==='beanie'){box(0,-.012,0,1,1,1,tone,hat,0,beanie,fabric);hat.position.y-=.012;hat.rotation.x=-.13;range=save;return}
+ box(0,-.006,0,1,1,1,tone,hat,0,soft,kind==='bump'?paint:fabric)
+ // Peak, button on top, eyelets and stitched panels.
+ box(0,-.002,-.158,.158,.009,.128,tone,hat,0,oval,kind==='bump'?paint:fabric,-.14)
+ range=26;box(0,.090,0,.014,.007,.014,tone,hat,0,oval)
+ if(kind==='cap'){for(const s of sides)for(const e of [-.05,.03])box(s*.082,.058,e,.006,.006,.006,K,hat,0,oval)}
+ else for(const s of sides)for(let j=0;j<4;j++)box(s*.093,.046,-.05+j*.026,.012,.009,.014,K,hat,0,oval)
+ const brow=group(0,.030,-.1415,hat);brow.rotation.x=.18;logoPlate(0,0,-.002,.042,brow,PI)
+ range=save
+}
+function helmet(bone,top,index,wear){
  const hat=group(0,top-.073,0,bone)
- const color=[Y,W,0xffac13,W][index%4]
+ const color=wear?.white?W:[Y,W,0xffac13,W,0x2f6fae,Y,0xb5362b][(wear?workforce.length:index)%7]
  const save=range;range=70
  box(0,0,0,1,1,1,color,hat,0,cap)
  box(0,.087,-.02,.047,.081,.22,color,hat,0,oval)
@@ -1599,92 +2280,126 @@ function helmet(bone,top,index){
  box(0,-.011,.104,.061,.033,.022,D,hat,0,glove)
  tube(0,-.016,.113,.027,.019,.027,K,hat,Math.PI/2,Math.PI/2)
  for(const s of sides){
-    box(.099*s,.031,-.024,.007,.014,.062,0x35404c,hat,0,glove)
+    box(.1055*s,.031,-.024,.007,.014,.062,0x35404c,hat,0,glove)
     box(.059*s,.092,0,.017,.036,.143,color,hat,0,oval)
     for(let j=0;j<3;j++)box(.092*s,.065,-.056+j*.031,.012,.009,.02,0x714c20,hat,0,oval)
  }
- logoPlate(0,.052,-.151,.084,hat,PI)
+ // The badge lies on the sloping front of the shell.
+ const brow=group(0,.052,-.1392,hat);brow.rotation.x=.54;logoPlate(0,0,-.001,.052,brow,PI)
  range=save
 }
-function employee(p,i){
- const model=makeCrew(p,i,daylight,helmet)
+// 'site': helmet area (high racks, docks). Elsewhere everybody wears what they like.
+function employee(p,i,outfit,bare=false){
+ const look=workforce.length,site=zone!==0
+ const model=makeCrew(p,i,daylight,(bone,top,index,wear,face)=>headgear(bone,top,look,outfit?{...wear,ears:false,white:true}:wear,face,outfit==='besuch'||outfit==='heben'?'helmet':outfit==='kalt'?'beanie':outfit?'bare':site?wear.head==='bump'?'bump':'helmet':bare&&wear.head==='helmet'?'bare':wear.head),outfit,look)
  workforce.push({model,p})
  return model
 }
 function picker(x,i){
+ const V=T.Vector3
+ // Hand clearances of the two-handed grip, scaled with the figure.
+ const GRIP={wrist:.034,tip:.012,curl:.06}
  const g=group(x,.155,21.39),body=group(0,.882,0,g)
  operators.push(g)
- solid(x+.155,21.421,.69,.429)
+ solid(x+.25,21.421,.88,.429)
  const stance=group(x+.155,.155,21.413)
  const face=group(0,.683,-.043,body)
- const worker=employee(g,i)
- const arms=[]
+ const worker=employee(g,i,undefined,true),arms=[],joints=[],sway=new V(),hip=new V()
+ const feet=[0,0],LEG=.421
  function solve(){
-   const hip=new T.Vector3(0,.928,.008)
-   const legs=sides.map(s=>{
-     const foot=new T.Vector3(s*.147+stance.position.x-g.position.x,.095,.023*s+stance.position.z-g.position.z)
-     return {foot,knee:foot.clone().lerp(hip,.49).add(new T.Vector3(s*.06,0,-.056)),ankle:new T.Quaternion().setFromAxisAngle(upAxis,-s*.09)}
+   const ground=sides.map((s,j)=>new V(s*.147+stance.position.x-g.position.x+.19*feet[j],
+     .095+.055*Math.sin(Math.PI*feet[j]),.023*s+stance.position.z-g.position.z))
+   // The hip sinks as far as the longer leg requires.
+   hip.set(sway.x,.928,.008+sway.z)
+   let sum=Math.exp(-160*(hip.y-.9))
+   ground.forEach((foot,j)=>{
+     const dx=foot.x-hip.x-.098*sides[j],dz=foot.z-hip.z
+     sum+=Math.exp(-160*(foot.y+Math.sqrt((2*LEG-.012)**2-dx*dx-dz*dz)-.9))
+   })
+   hip.y=.9-Math.log(sum)/160
+   const legs=ground.map((foot,j)=>{
+     const s=sides[j],thigh=hip.clone().add(new V(.098*s,0,0)),axis=foot.clone().sub(thigh)
+     const bend=new V(.32*s,0,-1);bend.addScaledVector(axis,-axis.dot(bend)/axis.lengthSq()).normalize()
+     const knee=thigh.addScaledVector(axis,.5).addScaledVector(bend,Math.sqrt(Math.max(.0004,LEG**2-axis.lengthSq()/4)))
+     return {foot,knee,ankle:new T.Quaternion().setFromAxisAngle(upAxis,-s*.09)}
    })
    worker.pose({hip,spine:body.quaternion,face:face.quaternion,arms,legs})
  }
- for(let s of sides){
-  const arm=group(0,0,0,g),fore=group(0,0,0,g),hand=group(0,0,0,g)
-  const fingers=[group(0,0,0,hand),group(0,0,0,hand)]
-  const shoulder=new T.Vector3(),goal=new T.Vector3(),reach=new T.Vector3(),bend=new T.Vector3()
-  const tip=new T.Vector3(),twist=new T.Quaternion()
-  const grip={shoulder,elbow:arm.position,wrist:goal,tip,twist,curl:0}
-  arms.push(grip)
-  if(s===1)g.userData={hand,arm,fore,shoulder,goal,fingers,body,stance,worker}
+ for(const s of sides){
+  const arm={position:new V()},shoulder=new V(),goal=new V(),tip=new V(),twist=new T.Quaternion()
+  const reach=new V(),bend=new V(),hinge=new V(),v=new V(),tilt=new V(1,0,0)
+  const press={origin:new V(),normal:new V(),weight:0}
+  arms.push({shoulder,elbow:arm.position,wrist:goal,tip,twist,curl:0,press})
+  joints.push({arm,shoulder,goal,tip})
+  if(s===1)g.userData={joints,body,stance,worker}
   fleetUpdates.push(t=>{
    const q=24+F.lineTime(t,i)
    const offset=F.lineItem(i,F.totesAt(t,i,24)).offset
-   const pose=F.grasp(q,offset)
+   const pose=F.grasp(q,offset),lean=pose.lean
    g.position.set(x+pose.x,.155,pose.z)
-   const lean=pose.lean
-   body.rotation.x=-lean
-   face.rotation.x=-.204-.31*(ease(q,26.14,26.84)-ease(q,27.47,28.1))
-   face.rotation.y=-.197-.17*(ease(q,24.46,25.13)-ease(q,27.6,28.22))
-   shoulder.set(.189*s,.882+.537*Math.cos(lean)-.025*Math.sin(lean),-.537*Math.sin(lean)-.025*Math.cos(lean))
-   const [hx,hy,hz]=pose.palm
-   hand.rotation.x=s===1?pose.rx:1.21
-   if(s===1)hand.position.set(hx-pose.x,hy-.155,hz-pose.z)
-   else hand.position.set(-.26,.885,-.124)
-   fingers.forEach((finger,j)=>finger.position.x=(j?-1:1)*(.0765+.005*(1-pose.closed)))
-   goal.set(0,.067,.07).applyQuaternion(hand.quaternion).add(hand.position)
+   // Breathing and a slow shift of weight, never while the hands are guided.
+   const idle=(1-ease(q,24.4,24.9)+ease(q,28.5,29.4)),beat=t+i*2.7
+   // After the drop the operator turns to the screen on the right.
+   const check=ease(q,27.7,28.15)-ease(q,29.3,29.9)
+   const turn=-.45*pose.shift-.10*check+.05*idle*Math.sin(beat*.31)
+   body.rotation.set(-lean-.012*idle*Math.sin(beat*1.55),turn,.022*idle*Math.sin(beat*.47))
+   face.rotation.x=-.204-.31*(ease(q,26.14,26.84)-ease(q,27.47,28.1))+.20*check
+   const work=ease(q,24.46,25.13)-ease(q,27.6,28.22)
+   face.rotation.y=-.197*(1-work)-.32*check+.10*idle*Math.sin(beat*.23)-.6*pose.shift
+   // The pelvis moves over the loaded leg and from leg to leg while waiting.
+   sway.set(.026*idle*Math.sin(beat*.47),0,-.016*(1-idle))
+   shoulder.set(.189*s+sway.x*.75,.882+.537*Math.cos(lean)-.025*Math.sin(lean)-(.928-Math.min(.928,hip.y||.928)),-.537*Math.sin(lean)-.025*Math.cos(lean)-.189*s*Math.sin(turn))
+   // Gripping hand in the frame of the article: fingers down along its side.
+   const [bx,by,bz,rx]=pose.box
+   const place=(out,side,y,z)=>out.set(s*(side+pose.open),y+pose.hover,z).applyAxisAngle(tilt,rx).add(v.set(bx-pose.x,by-.155,bz-pose.z))
+   place(goal,.071+GRIP.wrist*worker.size+worker.palm,.152,.045)
+   place(tip,.071+GRIP.tip*worker.size+worker.palm,-.013,-.025)
+   hinge.set(0,.39,-.92).applyAxisAngle(tilt,rx)
+   // Waiting: the right arm hangs beside the hip, the left palm lies on the bench.
+   const home=new V(),point=new V(),axis=new V()
+   if(s===1){home.set(.302+sway.x,.915+.006*Math.sin(beat*1.55),.012);point.set(-.004,-.098,-.024);axis.set(0,.3,-.95)}
+   else{home.set(-.285+sway.x*.3,.890+.35*worker.palm,-.165);point.set(.030,-.010,-.095);axis.set(1,.15,0)}
+   const late=s===1?0:.55
+   const rise=ease(q,24.5,25.35)-ease(q,27.75+late,28.6+late),away=ease(q,24.55,25.45)-ease(q,27.6+late*.7,28.35+late*.7)
+   point.lerp(tip.sub(goal),rise)
+   goal.set(T.MathUtils.lerp(home.x,goal.x,away),T.MathUtils.lerp(home.y,goal.y,rise),T.MathUtils.lerp(home.z,goal.z,away))
+   tip.copy(goal).add(point)
+   twist.setFromUnitVectors(upAxis,axis.lerp(hinge,rise).normalize())
+   arms[s===1?1:0].curl=(s===1?.62:.30)*(1-rise)+GRIP.curl*rise
+   // Surface below the fingers: side of the article or the bench top.
+   press.weight=ease(Math.abs(2*rise-1),.04,.72)
+   if(rise>.5){place(press.origin,.071,0,0);press.normal.set(s,0,0)}
+   else{press.origin.set(0,.845,0);press.normal.set(0,1,0);if(s===1)press.weight=0}
    reach.subVectors(goal,shoulder)
-   // The sloped tray brings the article to the wrist. Resolve the
-   // elbow towards the floor and slightly outside the torso.
-   bend.set(s*.49,-1,.23)
+   // Elbows hang below the shoulders and slightly outside the torso.
+   bend.set(s*(.38+.42*rise),-1,.58-.33*rise)
    bend.addScaledVector(reach,-bend.dot(reach)/reach.lengthSq()).normalize()
    bend.multiplyScalar(Math.sqrt(Math.max(0,.294**2-reach.lengthSq()*.25)))
    arm.position.copy(shoulder).addScaledVector(reach,.5).add(bend)
-   arm.quaternion.setFromUnitVectors(upAxis,shoulder.clone().sub(arm.position).normalize())
-   fore.position.copy(goal)
-   fore.quaternion.setFromUnitVectors(upAxis,arm.position.clone().sub(goal).normalize())
-   if(s===1){
-     tip.set(.034,.014,-.021).applyQuaternion(hand.quaternion).add(hand.position)
-     twist.copy(hand.quaternion);grip.curl=pose.closed;grip.top={at:hand.position}
-     solve()
-   }else{
-     tip.copy(goal).add(new T.Vector3(-.017,-.095,-.045))
-     twist.setFromAxisAngle(new T.Vector3(1,0,0),-1.07);grip.curl=.38
-   }
+   if(s===1){feet[0]=pose.feet[0];feet[1]=pose.feet[1];solve()}
   })
-  if(s===1)g.userData.update=fleetUpdates.at(-1)
+  if(s===1)g.userData.update=t=>{for(const fn of own)fn(t)}
  }
+ const own=fleetUpdates.slice(-2)
 }
 stations.forEach((x,i)=>{picker(x,i)})
-function gates(s){return s<0?[-35,-25,-15,63.15,...Stock.rows.map(z=>z-2.25)]:[25,35,45,Stock.mergeZ]}
+// Contact shadow of moving loads, drawn in one call.
+const softMat=new T.MeshBasicMaterial({map:shade,transparent:true,opacity:.77,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-.65,polygonOffsetUnits:-2})
+const flat=new T.PlaneGeometry().rotateX(-PI/2)
+function gates(s){
+ const inner=s<0?[RMA,...Stock.rows.map(z=>z-2.25)]:[Stock.mergeZ]
+ return [...inner.map(z=>z+NORTH),...(s<0?[-35,-25,-15,45]:[5,15,25,35,45])]
+}
 function isGate(s,z){return gates(s).includes(z)}
 function openDock(z,s,sea=false){
  const g=group(0,0,z);if(s>0)g.rotation.y=PI
- const col=sea?0x225082:0xe1e3e1,depth=sea?12.19:13.62
+ const col=sea?0x225082:[0xe1e3e1,0x2c5a8c,0xc9ccc9,0x8f2f2a,0xe1e3e1,0x3c6b55,0xd3b04a][Math.abs(Math.round(z/10+(s>0?0:3)))%7],depth=sea?12.19:13.62
  const end=-80-depth,mid=-80-depth/2
  // Trailer floor is level with the loading bridge. The yard is 1.2 m lower.
  box(mid,3.532,0,depth,.112,2.704,col,g)
  box(end,1.79,0,.131,3.59,2.654,0x536573,g)
  box(mid,.014,0,depth,.152,2.698,0x56585a,g)
- box(mid,-.24,0,depth,.36,2.18,D,g)
+ box(mid,-.24,0,depth,.36,2.18,D,g);below(s>0?-88.0:mid,-1.172,0,s>0?16.8:depth+1,3.5,g)
  box(-79.67,4.07,0,.692,1.134,4.482,D,g)
  box(-79.645,.034,0,.89,.112,3.39,S,g)
  for(const k of sides){
@@ -1692,7 +2407,7 @@ function openDock(z,s,sea=false){
    box(-79.807,1.798,k*1.659,.56,3.596,.718,K,g)
    for(let j=0;j<(sea?47:16);j++)box(-80.14-j*(sea?.252:.83),1.766,k*1.269,sea?.118:.056,3.38,.054,sea?0x416699:S,g)
    for(const y of [.29,.84,1.73,2.66])box(mid,y,k*1.224,depth,.087,.04,sea?0x244669:S,g)
-   for(const x of [-81.62,-82.94,-84.26,end-.5,end-3.37]){
+   for(const x of [-81.62,-82.94,-84.26]){
      tube(x,-.655,k*1.027,1.071,.476,1.071,K,g,0,PI/2)
      tube(x,-.655,k*1.262,.608,.056,.608,S,g,0,PI/2)
      tube(x,-.655,k*1.303,.292,.074,.292,D,g,0,PI/2)
@@ -1707,12 +2422,20 @@ function openDock(z,s,sea=false){
    glow(-78.9,2.49,k*2.214,.094,.13,.14,0x18e761,g)
    for(let i=0;i<9;i++)glow(-80.333-i*1.46,-.091,1.334*k,.124,.083,.041,0xff9c2a,g)
  }
- box(end-1.88,.54,0,2.612,3.064,2.548,W,g,0,round)
- box(end-1.961,1.11,0,2.584,.951,2.566,0x304455,g,0,round)
- box(end-2.872,-.285,0,.798,.744,2.584,D,g,0,round)
- box(-78.499,.045,0,3.012,.093,2.81,D,g)
+ if(s>0){
+  // Side underrun guards between landing legs and axles, legs wound up.
+  for(const k of sides){for(const h of [-.62,-.34])box(-87.0,h,k*1.27,4.1,.12,.03,0xb9c0c2,g);for(const x of [-85.1,-87,-88.9])box(x,-.40,k*1.23,.06,.62,.06,0x5b6468,g)
+   box(-89.35,-.36,k*.82,.12,.60,.12,0x4d565b,g);box(-89.35,-.68,k*.82,.24,.04,.24,0x4d565b,g)}box(-89.35,-.42,0,.08,.08,1.8,0x4d565b,g)
+  // Tractor unit coupled at the kingpin, one livery per haulier.
+  const cab=group(-91.75,0,0,g),n=Math.abs(Math.round(z/10));cab.add(machine('Tractor',daylight,[0x274a78,0xf1f2ef,0xb3261f,0x4d5a63,0xc9a227,0x1f5a4a][n%6]).clone())
+  for(const k of sides)for(const x of [-3.21,-.15]){const p=machine('Wheel'+k,daylight).clone();p.scale.set(1.64,1.79,1.79);p.rotation.order='YXZ';p.rotation.y=-PI/2;p.position.set(x,-.657,k*1.01);cab.add(p)}
+  sign(['ZH','TG','SG','LU','AG','BE'][n%6]+'  ·  '+(214308+n*7919),-4.765,-.166,0,.52,.112,cab,-PI/2,'#ececea','#18232c')
+ }
+ // Leveller: flush with the floor at the hinge, rising to the trailer bed.
+ box(-78.499,-.005,0,3.012,.1,2.81,D,g,-.03)
+ for(const k of sides){box(-78.499,-.003,k*1.375,3.012,.102,.06,Y,g,-.03);box(-78.98,2.49,k*2.12,.1,.24,.4,K,g)}
  for(let k=0;k<5;k++)glow(-81-k*2.57,3.444,0,1.26,.029,.15,0xffebc3,g)
- sign(sea?'CHSU  6271'+Math.floor(z)+'   45G1':'CH   •   '+(s<0?'INBOUND':'OUTBOUND'),-79.304,3.891,0,2.43,.379,g,PI/2,sea?'#21568c':'#32434f','#fff')
+ sign(sea?'CHSU  6271'+Math.floor(z)+'   45G1':'CH   •   '+(s<0?'WARENEINGANG':'VERSAND'),-79.304,3.891,0,2.43,.379,g,PI/2,sea?'#21568c':'#32434f','#fff')
  if(sea){
    for(let k of sides)for(let x=-88;x>-91.5;x-=.646)for(let j=0;j<6;j++){
      box(x,.256+.333*j,.724*k,.601,.321,.847,0x546878,g)
@@ -1722,7 +2445,7 @@ function openDock(z,s,sea=false){
    for(let x=-90;x>end+1;x-=1.4)for(const k of sides)pallet(x,.582*k,4,.09,g)
  }
 }
-for(let k=0;k<3;k++){
+for(let k=0;k<2;k++){
  const a=-39.2+k*33.6
  // Cable tray and numbered suspension brackets
  for(let side of sides)box(a,5.582,-6.122+side*.224,33.52,.123,.05,S)
@@ -1731,7 +2454,7 @@ for(let k=0;k<3;k++){
  for(let j=-2;j<=2;j++)box(a+j*5.6,5.398,-6.671,.096,.157,1.31,S)
  const x=a+5.6
  box(x,6.806,-5.798,3.212,1.652,.12,D)
- sign('FLEXI   /   '+num(k+1),x,6.831,-5.728,3.123,.876,scene,0,'#232730','#fafbfb')
+ sign('FLEXI   ·   GASSEN A'+num(k*6+1)+' – A'+num(k*6+6),x,6.831,-5.728,3.123,.876,scene,0,'#232730','#fafbfb')
  box(x,6.108,-5.721,3.212,.14,.021,Y)
  for(let s of sides)box(x+1.337*s,11.967,-5.826,.067,8.827,.071,S)
  for(let j of [-2,0,2]){
@@ -1743,14 +2466,72 @@ for(let k=0;k<3;k++){
   for(let l=0;l<9;l++)box(p-.261,.451+l*.031,-6.868,.272,.01,.024,B)
   sign('⚠',p+.217,1.669,-6.862,.17,.145)
   sign('MCC    '+num(k+1)+' / '+num(j+3),p-.261,1.87,-6.862,.416,.081,scene,0,'#282d37','#fff')
-  for(let t of [.567,.636,.705]){
-   tube(p+t,3.818,-7.12,.052,3.424,.052,D)
-   tube(p+t,5.531,-6.599,.052,1.082,.052,D,scene,0,PI/2)
-   tube(p+(t+.27)*.5,2.103,-7.12,.052,t-.27,.052,D,scene,PI/2)
+  for(let t of [.81,.88,.95]){
+   // Behind the aisle signs, so that their numbers stay readable from everywhere.
+   tube(p+t,3.76,-8.02,.052,3.54,.052,D)
+   tube(p+t,5.531,-7.06,.052,1.94,.052,D,scene,0,PI/2)
+   tube(p+(t+.27)*.5,2.103,-7.12-.06*(t-.81)/.07,.052,t-.27,.052,D,scene,PI/2)
+   tube(p+t,2.103,-7.57,.052,.94,.052,D,scene,0,PI/2)
    tube(p+.27,2.063,-7.12,.052,.095,.052,D)
   }
   solid(p,-7.214,1.039,.687);shadow(p,-7.201,2.07,1.491)
  }
+}
+// Guarding between the fleet and the lifts. The totes pass through short mesh
+// tunnels, every bay has its own interlocked service gate, and the switch
+// cabinets stay outside, so nobody has to enter the zone to reach them.
+const guardZ=-6.42
+function serviceGate(x,z,name){
+ for(const s of sides)box(x+s*.53,1.1,z,.07,2.2,.075,Y)
+ for(const y of [.1,1.02,2.16])box(x,y,z,.99,.07,.055,Y)
+ const old=range;range=140
+ box(x,1.11,z,.99,2.05,.004,B,scene,0,cube,wireMat)
+ range=60
+ // Solenoid interlock with escape release, reset button outside the zone.
+ box(x+.43,1.10,z+.062,.10,.24,.07,Y,scene,0,round);box(x+.53,1.10,z+.062,.09,.16,.06,K,scene,0,round)
+ box(x+.68,1.23,z+.052,.11,.20,.07,W,scene,0,round);tube(x+.68,1.275,z+.094,.042,.022,.042,0x2b62c0,scene,PI/2);tube(x+.68,1.19,z+.094,.042,.022,.042,red,scene,PI/2)
+ for(const y of [.42,1.86])box(x-.53,y,z+.045,.05,.13,.03,D)
+ sign('⚠   HEBER '+name+'  ·  Zutritt nur für Instandhaltung',x,1.52,z+.034,.88,.13,scene,0,'#ffd400','#15191f')
+ range=old
+}
+for(let i=0;i<F.lanes;i++){
+ const x=aisles[i],z=guardZ,cabinet=i%2===1
+ // Panel over and under the tote opening.
+ fence(x,z,1.56,1.0,scene,1.22)
+ fence(x,z,1.56,.50)
+ const old=range;range=60
+ for(const s of sides){
+  box(x+s*.80,1.11,z,.06,2.22,.06,S);box(x+s*.80,.012,z,.15,.024,.15,S)
+  box(x+s*.63,.86,z,.27,.70,.03,Y)
+  box(x+s*.485,.95,z+.36,.025,.50,.72,W,scene,0,cube,guardPane)
+  for(const y of [.72,1.20])box(x+s*.485,y,z+.36,.03,.03,.74,Y)
+  box(x+s*.485,.96,z+.72,.03,.50,.03,Y)
+ }
+ box(x,1.205,z+.36,.95,.012,.72,W,scene,0,cube,guardPane)
+ for(const d of [0,.72])box(x,1.215,z+d,1.0,.035,.035,Y)
+ range=old
+ const from=x+(cabinet?1.90:.83),to=i===F.lanes-1?11.35:x+4.77
+ if(cabinet){box(x+1.885,1.11,z-.2,.06,2.22,.06,S);const g=group(x+1.885,0,z-.24);g.rotation.y=PI/2;fence(0,0,.42,2.2,g)}
+ const gateAt=to-1.35
+ if(to-from>1.9){
+  if(gateAt-.565-from>.2)fence((from+gateAt-.565)/2,z,gateAt-.565-from,2.2)
+  serviceGate(gateAt,z,num(i+1))
+  fence((gateAt+.565+to)/2,z,to-gateAt-.565,2.2)
+ }else fence((from+to)/2,z,to-from,2.2)
+ solid((from+to)/2,z,to-from,.12);solid(x,z,1.6,.12)
+}
+fence(-55.09,guardZ,2.12,2.2);solid(-55.09,guardZ,2.12,.12)
+for(const x of [-56.15,11.35]){const g=group(x,0,(guardZ-8.2)/2);g.rotation.y=PI/2;fence(0,0,1.78,2.4,g);solid(x,(guardZ-8.2)/2,.1,1.78)}
+// In-rack sprinklers: a pipe in every second flue level, heads at the rack front.
+for(let i=0;i<=F.lanes;i++){
+ const x=aisles[0]-2.8+i*5.6
+ for(const y of [3.28,6.53,9.78,13.03]){
+  tube(x,y,-32,.06,48.6,.06,red,scene,0,PI/2)
+  const old=range;range=30
+  for(let z=-9;z>-56;z-=3)tube(x,y-.06,z,.028,.07,.028,S)
+  range=old
+ }
+ tube(x,8.2,-56.35,.09,16.3,.09,red)
 }
 // Forklift turning arc and worn loading-bay paint
 const markings=texture(1536,1536,(u,w,h)=>{
@@ -1764,14 +2545,52 @@ const markings=texture(1536,1536,(u,w,h)=>{
   }
  }
  u.fillStyle='#f5dc45';u.fillRect(6.03,5.8,.112,4.4)
- u.save();u.translate(8.44,8);u.rotate(-PI/2);u.fillStyle='rgba(255,255,251,.79)';u.font='bold 1.21px Arial';u.textAlign='center';u.fillText('WE 05',0,0);u.restore()
- for(let k=0;k<24483;k++)u.clearRect(5+rand()*4,6+rand()*4,rand()*.024,rand()*.014)
+ u.save();u.translate(8.44,12.9);u.rotate(-PI/2);u.fillStyle='rgba(255,255,251,.79)';u.font='bold 1.21px Arial';u.textAlign='center';u.fillText('WE 09',0,0);u.restore()
+ for(let k=0;k<46000;k++)u.clearRect(5+rand()*4,6+rand()*8,rand()*.024,rand()*.014)
 })
 const groundPaint=plane(markings,-70.68,.015,-15,16,16,scene,0,-PI/2,{transparent:true,depthWrite:false})
 groundPaint.renderOrder=2
 
+// Wear chart of the whole hall, 16 cm per pixel. Red: polished driving lanes, green:
+// dust that nobody drives away, blue: single tyre tracks. It follows the real routes.
+const traffic=texture(1024,1459,(u,w,h)=>{
+ u.fillStyle='#000';u.fillRect(0,0,w,h);u.scale(w/160,h/hall.length);u.translate(80,-hall.from)
+ u.globalCompositeOperation='lighter';u.lineCap=u.lineJoin='round'
+ const stroke=(points,wide,colour)=>{u.strokeStyle=colour;u.lineWidth=wide;u.beginPath();points.forEach(([x,z],i)=>i?u.lineTo(x,z):u.moveTo(x,z));u.stroke()}
+ const lane=(points,wide,level=1)=>{
+  for(let k=0;k<6;k++)stroke(points,wide*(1.25-k*.19),'rgba(255,0,0,'+.15*level+')')
+  // Each passage leaves a pair of tracks, 0.95 m apart, never twice the same.
+  for(let k=0;k<11;k++){
+   const o=(rand()-.5)*wide*.62,bend=(rand()-.5)*.5
+   for(const s of sides)stroke(points.map(([x,z],i)=>{const a=points[Math.max(0,i-1)],b=points[Math.min(points.length-1,i+1)],l=Math.hypot(b[0]-a[0],b[1]-a[1])||1,q=o+s*.47+(i?bend:0);return [x-(b[1]-a[1])/l*q,z+(b[0]-a[0])/l*q]}),.17,'rgba(0,0,255,'+(.10+.24*rand()*rand())*level+')')
+  }
+ }
+ const arc=(x,z,x1,z1,x2,z2)=>Array.from({length:11},(_,i)=>{const t=i/10,k=1-t;return [k*k*x+2*k*t*x1+t*t*x2,k*k*z+2*k*t*z1+t*t*z2]})
+ lane([[73.5,-60],[73.5,-15.6],[73.4,20],[73.5,58]],3.0);lane([[-67.5,-60],[-67.5,20],[-67,57]],2.8,.8)
+ lane([[-60,-62.3],[0,-62.6],[60,-62.3]],3.2,.9);lane([[-33,48.7],[19.6,48.7],[40,49]],2.6);lane([[-62,48.7],[-33,48.7]],2.6,.7)
+ lane([[31,-21.2],[70,-21.2]],2.0,.7);lane([[14,-26.4],[58,-26.4]],1.8,.5);lane([[-19,48.7],[-19,59]],2.2,.8)
+ for(const z of [5,15,25,55])for(const s of sides)lane([...arc(73.5,z+s*7,73.6,z,79,z)],1.7,.75)
+ for(const z of [5,15])lane([[68,z],[79.5,z]],2.0,.9)
+ lane(arc(-67,38,-68,45,-79,45),2,.8);lane([[-79.5,45],[-50,44]],2.2,.8)
+ for(const d of [70.75,85.75,100.75,116.75,131.75,146.75]){const z=d+NORTH;lane([[-79.5,z],[-66,z]],1.9,.9);lane(arc(-72,z,-66,z,-66.5,z+8),1.7,.5)}
+ for(const d of [73,88,103,119,134,149])for(const k of sides)lane([[-52,d+NORTH+k*5.785],[28,d+NORTH+k*5.785]],2.0,.45)
+ lane([[60,-160],[63,-111],[62,-66]],3,.6);lane([[72,-160],[72.5,-66]],2.6,.7)
+ // The robots repeat their own curves to the centimetre.
+ for(const x of aisles){
+  const path=[];for(let f=0;f<36;f+=.3){const p=F.drive(f+.01,x);path.push([p[0],p[1]])}
+  stroke(path,.75,'rgba(70,0,0,1)');for(const s of sides)stroke(path.map(([a,b])=>[a+s*.27,b]),.13,'rgba(0,0,46,1)')
+ }
+ // Dust lies along walls, columns, racking and machine feet.
+ for(let k=0;k<5;k++){const o=.12+k*.13;u.strokeStyle='rgba(0,'+(70-k*8)+',0,1)';u.lineWidth=.22+k*.12;u.strokeRect(-79.9+o,hall.from+.1+o,159.8-2*o,hall.length-.2-2*o)}
+ for(const [x,z,a,b] of blocks)if(a>.3&&b>.3||a>6||b>6)for(let k=0;k<3;k++){u.strokeStyle='rgba(0,'+(46-k*12)+',0,1)';u.lineWidth=.18+k*.16;u.strokeRect(x-a/2-.06,z-b/2-.06,a+.12,b+.12)}
+})
+traffic.colorSpace=T.NoColorSpace;traffic.flipY=false;traffic.anisotropy=4
+
 // Physical links between dock, rear lifts, picking, packing and dispatch.
+// The collecting line above the packing area is built with the picking stations.
+const beds=[{x:-47,z:27,x2:6,z2:27,y:overhead,end:overhead,width:.87,legs:false,frame:scene}]
 function routeBed(x,z,x2,z2,y,end=y,width=.87,legs=false){
+ beds.push({x,z,x2,z2,y,end,width,legs,frame:origin})
  const alongX=x!==x2,length=Math.hypot(x2-x,z2-z)
  const a=(x+x2)/2,b=(z+z2)/2,h=(y+end)/2
  const span=Math.hypot(length,end-y)
@@ -1782,6 +2601,9 @@ function routeBed(x,z,x2,z2,y,end=y,width=.87,legs=false){
   else box(a+offset,h+dy,b,w,height,span-(offset?.013:0),c,scene,0,cube,c===S?steel:paint,-pitch)
  }
  const palletLine=legs&&Math.min(z,z2)>60
+ // Pallets keep their heading, so wherever they travel crosswise the bottom boards
+ // lie parallel to rollers and would drop between them. Those runs are chain conveyors.
+ const chains=!alongX&&width>1.2
  const old=range
  beam(0,width,palletLine?.041:.109,palletLine?-.119:-.064,0x37414a)
  for(let s of sides){
@@ -1791,12 +2613,23 @@ function routeBed(x,z,x2,z2,y,end=y,width=.87,legs=false){
      beam((width/2+.025)*s,.079,.023,-.166,D)
    }
  }
+ if(chains){
+   const dir=Math.sign(z2-z),strands=x===60?[-.474,-.173,0,.173,.474]:[-.474,0,.474]
+   for(const s of strands){beam(s,.064,.092,-.058,S);beam(s,.036,.012,-.006,K)}
+   range=palletLine?40:60
+   for(let j=.32;j<length;j+=1.09)box(x,mix(y,end,j/length)-.125,z+dir*j,width,.05,.06,D)
+   for(const v of [.09,length-.09])for(const s of strands){tube(x+s,mix(y,end,v/length)-.052,z+dir*v,.10,.05,.10,D,scene,PI/2);tube(x+s,mix(y,end,v/length)-.052,z+dir*v,.035,.12,.035,S,scene,PI/2)}
+   for(const v of [.09,length-.09])tube(x,mix(y,end,v/length)-.052,z+dir*v,.032,width,.032,S,scene,PI/2)
+   range=13
+   for(let j=.05;j<length;j+=.0762)for(const s of strands)box(x+s,mix(y,end,j/length)-.0005,z+dir*j,.030,.003,.048,0x6d7378)
+ }
  range=palletLine?32:19
- const rolls=palletLine?Math.max(1,Math.round(length/.124)):Math.ceil((length-.061)/.124)
+ const rolls=chains?0:palletLine?Math.max(1,Math.round(length/.124)):Math.ceil((length-.061)/.124)
  for(let j=0;j<rolls;j++){
   const v=palletLine?(j+.5)/rolls:(j*.124+.061)/length
   const l=mix(x,x2,v),d=mix(y,end,v),m=mix(z,z2,v)
-  tube(l,d-(palletLine?.0455:.044),m,.091,width,.091,S,scene,alongX?0:PI/2,alongX?PI/2:0)
+  // Slightly different tones keep the rollers apart at a distance.
+  box(l,d-(palletLine?.0455:.044),m,.091,width,.091,[S,0x969ca1,0xa9b0b5][j*7%3],scene,alongX?0:PI/2,roller,steel,alongX?PI/2:0)
   if(palletLine&&j%2===0){
     range=14
     for(const s of sides){
@@ -1855,13 +2688,109 @@ function routeBed(x,z,x2,z2,y,end=y,width=.87,legs=false){
         box(mix(x,x2,v),leg-.044,mix(z,z2,v),alongX?.061:width,.071,alongX?width:.061,D)
       }
     }else{
-      box(l,d/2,m,.07,d,.07,S);box(l,.064,m,.141,.128,.141,D)
+      box(l,d/2,m,.07,d,.07,S);box(l,.006,m,.17,.012,.13,S);for(const k of sides)tube(l+k*.066,.018,m,.024,.02,.024,D)
+      if(d>1.35&&alongX){
+        // Tall supports are braced across and along the line and carry an impact sleeve.
+        box(l,.56,m,.13,.86,.13,Y);for(const h of [.36,.72])box(l,h,m,.133,.1,.133,K)
+        const low=1.06,high=d-.24,rise=high-low
+        if(s===1&&rise>.3){
+          box(l,low,b,.045,.045,width,S);box(l,high,b,.045,.045,width,S)
+          for(const k of sides)box(l+k*.018,(low+high)/2,b,.012,.036,Math.hypot(width,rise),S,scene,0,cube,steel,k*Math.atan2(rise,width))
+        }
+        const u=(j+2.18)/length,d2=mix(y,end,u)
+        if(u<1&&d2>1.35&&Math.round((j-.62)/2.18)%2===0){
+          const l2=mix(x,x2,u),a0=1.06,a1=d2-.26,run=Math.abs(l2-l)
+          if(a1-a0>.3)box((l+l2)/2,(a0+a1)/2,m+s*.03,Math.hypot(run,a1-a0),.036,.012,S,scene,Math.sign(l2-l)*Math.atan2(a1-a0,run))
+        }
+      }
     }
    }else{
-    box(l,(d+16.75)/2,m,.027,16.75-d,.027,S)
+    const top=ceilingAt(l,m)
+    if(top>d+.02)box(l,(d+top)/2,m,.027,top-d,.027,S)
    }
   }
  }
+}
+// Guide rails on the suspended lines and pull cords on the floor lines. Both leave
+// every place free where another line joins or leaves, so they are built last.
+function guides(){
+ const keep=range,frame=origin
+ for(const b of beds){
+  enter(b.frame)
+  const along=b.x!==b.x2,L=Math.hypot(b.x2-b.x,b.z2-b.z);if(L<.7)continue
+  const way=Math.sign(along?b.x2-b.x:b.z2-b.z),pitch=way*Math.atan2(b.end-b.y,L),stretch=Math.hypot(L,b.end-b.y)/L
+  const level=u=>mix(b.y,b.end,u/L)
+  const part=(u,v,off,dy,h,t,c)=>{
+   const m=(u+v)/2,l=(v-u)*stretch
+   if(along)box(b.x+way*m,level(m)+dy,b.z+off,l,h,t,c,scene,pitch)
+   else box(b.x+off,level(m)+dy,b.z+way*m,t,h,l,c,scene,0,cube,c===S?steel:paint,-pitch)
+  }
+  const others=beds.filter(o=>o!==b&&o.frame===b.frame&&(o.x!==o.x2)!==along)
+  // Position of a point relative to this line: along it, beside it, height above it.
+  const local=(x,z,y)=>{const u=way*(along?x-b.x:z-b.z);return [u,along?z-b.z:x-b.x,y-level(clamp01(u/L)*L)]}
+  let first=0,last=L
+  for(const o of others){
+   const at=(x,z,y)=>{const alongO=o.x!==o.x2,l=Math.hypot(o.x2-o.x,o.z2-o.z),v=(alongO?(x-o.x)*Math.sign(o.x2-o.x):(z-o.z)*Math.sign(o.z2-o.z));return v>-.3&&v<l+.3&&Math.abs(alongO?z-o.z:x-o.x)<o.width/2+.1&&Math.abs(mix(o.y,o.end,clamp01(v/l))-y)<.4}
+   if(at(b.x,b.z,b.y))first=Math.max(first,o.width/2+(b.legs?.45:.12))
+   if(at(b.x2,b.z2,b.end))last=Math.min(last,L-o.width/2-(b.legs?.45:.12))
+  }
+  if(b.legs){first=Math.max(first,.3);last=Math.min(last,L-.3)}
+  for(const s of sides){
+   const gaps=[]
+   for(const o of others)for(const [x,z,y,fx,fz] of [[o.x,o.z,o.y,o.x2,o.z2],[o.x2,o.z2,o.end,o.x,o.z]]){
+    const [u,t,d]=local(x,z,y),far=local(fx,fz,y)[1]
+    if(Math.abs(d)<.4&&Math.abs(t)<b.width/2+.45&&Math.sign(far-t)===s&&u>-o.width&&u<L+o.width)gaps.push([u-o.width/2-.08,u+o.width/2+.08])
+   }
+   gaps.sort((p,q)=>p[0]-q[0]);gaps.push([last,L])
+   let from=first
+   for(const [g,h] of gaps){
+    const to=Math.min(g,last)
+    if(to-from>.25){
+     if(b.legs&&L>6){
+      const off=(b.width/2+.135)*s;range=45
+      part(from,to,off,-.012,.009,.009,red)
+      for(let u=from+.02,k=0,n=Math.max(1,Math.ceil((to-from-.04)/2.6));k<=n;k++)part(u+k*(to-from-.05)/n,u+k*(to-from-.05)/n+.02,(b.width/2+.09)*s,-.04,.07,.10,S)
+      for(const u of to-from>6?[from+.12,to-.12]:[from+.12]){
+       const l=along?b.x+way*u:b.x+off,m=along?b.z+off:b.z+way*u,d=level(u)
+       box(l,d-.02,m,.11,.10,.11,Y,scene,0,round);tube(l,d+.045,m,.055,.04,.055,red)
+      }
+     }else if(!b.legs){
+      const off=(b.width/2+.05)*s;range=70
+      part(from,to,off,.10,.045,.022,S)
+      range=30;for(let k=0,n=Math.max(1,Math.round((to-from)/1.6));k<=n;k++){const u=from+.03+k*(to-from-.06)/n;part(u-.015,u+.015,off-.012*s,.02,.16,.012,D)}
+     }
+    }
+    from=Math.max(from,h)
+   }
+  }
+  // Sheet tray below the lines that cross work places and walkways.
+  if(!b.legs&&b.frame===scene&&Math.min(b.y,b.end)>3&&b.width<1&&L>3){
+   range=120
+   part(.12,L-.12,0,-.235,.012,b.width+.10,0xaab1b6)
+   for(const s of sides)part(.12,L-.12,(b.width/2+.05)*s,-.20,.07,.012,0xaab1b6)
+  }
+ }
+ range=keep;enter(frame)
+}
+const clamp01=v=>Math.max(0,Math.min(1,v))
+// Mesh panel between two heights, across x or along z.
+function panel(x,z,len,from,to,turned=false){
+ const old=range,h=to-from;range=110
+ const bar=(u,y,l,t)=>turned?box(x,y,z+u,.03,t,l,Y):box(x+u,y,z,l,t,.03,Y)
+ for(const e of sides){bar(0,e<0?from+.015:to-.015,len,.03);bar(e*(len/2-.015),(from+to)/2,.03,h)}
+ box(x,(from+to)/2,z,len-.04,h-.04,.004,B,scene,0,cube,wireMat,0,turned?PI/2:0)
+ range=old
+}
+// Guard around a carton lift. 'front' is the side with the opening at belt height.
+function guard(x,z,w,d,front,open=true){
+ for(const s of sides)panel(x+s*(w/2+.19),z,d+.26,.10,2.3,true)
+ panel(x,z-front*(d/2+.13),w+.38,.10,2.3)
+ if(open){
+  const f=z+front*(d/2+.13);panel(x,f,w+.38,1.52,2.3)
+  // Light curtain at the opening tells a carton from an arm.
+  for(const s of sides){box(x+s*(w/2+.13),1.19,f,.05,.62,.05,Y);box(x+s*(w/2+.103),1.19,f,.008,.56,.022,K)}
+ }
+ range=60;sign('⚠',x-w/2-.206,1.75,z,.17,.15,scene,-PI/2,'#ffd400','#15191f');sign('⚠',x+w/2+.206,1.75,z,.17,.15,scene,PI/2,'#ffd400','#15191f');range=300
 }
 function vertical(x,z,y,width=.95,zDepth=.85,sideEntry=0){
  const carriage=group(x,0,z)
@@ -1876,7 +2805,7 @@ function vertical(x,z,y,width=.95,zDepth=.85,sideEntry=0){
  solid(x,z,width+.19,zDepth)
  return carriage
 }
-// WE 03-05. The pallet and the empty tote travel on different levels.
+// WE 07-09. The pallet and the empty tote travel on different levels.
 function dockLift(x,z,bottom,top){
  const bed=group(x,0,z)
  box(0,-.127,0,1.368,.155,1.171,D,bed)
@@ -1889,12 +2818,96 @@ function dockLift(x,z,bottom,top){
  }
  box(x,top+1.322,z,.33,.116,1.643,D)
  box(x,bottom-.25,z,1.451,.15,1.66,K)
- solid(x,z,1.558,1.697)
+ for(const s of sides)panel(x,z+s*.92,1.62,.10,2.35)
+ solid(x,z,1.62,1.9)
  return bed
+}
+// Telescopic conveyor: a fixed base ends in front of the dock leveller, three nested
+// booms reach into the vehicle. Nothing stands on the leveller, so it can move and the
+// door can close once the booms are in. Parcels ride on three nested belt booms. Pallets
+// are too heavy for those: one driven roller frame on castors rolls into the vehicle.
+function telescope(s,z,from,y,w,{belt=true,out=s>0,seam=false}={}){
+ const floor=.09,stop=76.72,ends=belt?[79.9,83.05,86.2]:[86.2],high=y>.6,old=range
+ const depth=high?.36:.17,len=stop-from,mid=(from+stop)/2
+ const at=(u,h,v,l,hh,ww,c,geo=cube,m)=>box(s*u,h,z+v,l,hh,ww,c,scene,0,geo,m)
+ // Base with side panels, vents, feet and the drive.
+ for(const e of sides){
+  const v=e*(w/2+.13)
+  at(mid,y-.02-depth/2,v,len,depth,.05,Y);at(mid,y+.012,v,len,.03,.075,0x3b4349)
+  if(high){
+   at(mid,(y-depth)/2+.03,v-e*.03,len-.34,y-depth-.10,.035,0x59646b)
+   for(let k=0;k<3;k++)at(from+.7+k*(len-1.4)/2,.32,v-e*.008,.42,.20,.012,K)
+  }
+  for(let u=from+.2;u<stop;u+=(len-.4)/2-.001){at(u,(y-depth)/2,v,.10,y-depth,.10,D);at(u,.012,v+e*.03,.20,.024,.20,S)}
+ }
+ at(mid,y-depth+.02,0,len,.05,w+.2,D)
+ if(high)at(from+.62,.36,0,.62,.34,.46,0x42617d,round)
+ // Rails and running surface of the base and of every boom.
+ const run=(a,b,k)=>{
+  const width=w-.045*k
+  range=300
+  if(belt){
+   at((a+b)/2,y-.012,0,b-a,.028,width-.02,0x23282b)
+   for(const u of [a+.05,b-.05])tube(s*u,y-.047,z,.094,width-.02,.094,k?0x2d3337:S,scene,0,PI/2)
+  }else{
+   range=32
+   const n=Math.round((b-a)/.124)
+   for(let j=0;j<n;j++)tube(s*(a+(j+.5)*(b-a)/n),y-.0455,z,.091,width,.091,S,scene,0,PI/2)
+  }
+  range=300
+ }
+ run(from,stop,0)
+ let start=stop
+ ends.forEach((end,k)=>{
+  const side=w/2+.088-.024*k,h=depth-(high?.055:.02)*(k+1),back=start-.45
+  run(start+.012,end,k+1)
+  for(const e of sides){
+   // Cover strip between the running surface and the side plate.
+   const inner=(w-.045*(k+1))/2-.012,outer=side-.015
+   at((start+end)/2,y-.034,e*(inner+outer)/2,end-start-.02,.016,outer-inner,0x8b9498)
+   at((back+end)/2,y-.028-h/2,e*side,end-back,h,.034,k%2?0xe4e7e6:0xc9cfd0)
+   at((back+end)/2,y-.028-h*.5,e*(side+.0185),end-back-.2,.03,.006,0x7f898e)
+   at(start+.035,y-.03-h/2,e*(side+.022),.07,h+.04,.03,K)
+  }
+  at((back+end)/2,y-.05-h*.72,0,end-back,.055,w*.5,D)
+  for(let u=start+.5;u<end;u+=.9)at(u,y-.05-h*.72,0,.05,.05,w+.07,D)
+  // Rollers for pallets carry the load on castors that run on the vehicle floor.
+  if(!belt)for(const e of sides)for(let u=80.9;u<end;u+=1.75){
+   const top=y-.028-h,v=e*(w/2-.05)
+   if(top-floor>.14)at(u,(top+floor+.10)/2,v,.07,top-floor-.10,.07,D)
+   tube(s*u,floor+.055,z+v,.11,.05,.11,K,scene,0,PI/2)
+  }
+  start=end
+ })
+ // Front: rubber bumper, lamps for the dark vehicle, control strips and stop buttons.
+ const tip=ends[2],under=y-.05-(high?.09:.03)
+ at(tip+.035,under,0,.07,high?.15:.09,w*.94,K,round);at(tip+.073,under,0,.008,.05,w*.9,Y)
+ for(const e of sides){
+  const v=e*(w/2+.075)
+  if(high){
+   at(tip-.24,y-.13,v,.42,.13,.05,K,round);tube(s*(tip-.12),y-.12,z+v+e*.035,.055,.03,.055,red,scene,0,PI/2)
+   for(const [u,c] of [[.24,0x23a35a],[.32,0xe8ecea]])tube(s*(tip-u),y-.12,z+v+e*.03,.035,.02,.035,c,scene,0,PI/2)
+   glow(s*(tip+.04),y-.15,z+e*(w/2-.09),.03,.05,.11,0xfff6dc)
+  }
+  for(let k=0;k<4;k++)at(stop-.10-k*.16,y-.02-depth/2,e*(w/2+.157),.075,depth-.01,.006,K)
+ }
+ // Operator box at the wall side of the base.
+ const cx=from+.35,cz=w/2+.36
+ at(cx,.62,cz,.07,1.24,.07,S);at(cx,.012,cz,.24,.024,.24,D);at(cx,1.34,cz,.26,.36,.16,0xd7dbda,round)
+ tube(s*cx,1.43,z+cz+.09,.075,.05,.075,red,scene,0,PI/2);for(const [d,c] of [[-.06,0x23a35a],[.06,0x2b5fae]])tube(s*(cx+d),1.29,z+cz+.085,.04,.03,.04,c,scene,0,PI/2)
+ solid(s*cx,z+cz,.26,.2)
+ if(high)for(const e of sides)sign((belt?'TELESKOP':out?'BELADESYSTEM':'ENTLADESYSTEM')+'  ·  Quetschgefahr',s*(mid-.2),y-.02-depth/2,z+e*(w/2+.158),1.5,.15,scene,e>0?0:PI,'#ffe000','#15191f')
+ // The belt joint shows that the belt runs at the speed of the goods.
+ if(belt&&seam){
+  const joint=group(0,y+.0028,z);box(0,0,0,.035,.0016,w-.17,0x59636a,joint)
+  fleetUpdates.push(t=>{const p=F.mod(t*F.speed,tip-from-.3);joint.position.x=s*(out?from+.15+p:tip-.15-p)})
+ }
+ range=old
+ solid(s*(from+tip)/2,z,tip-from,w+.31)
 }
 function receivingCell(k){
  const z=F.dockZ(k),a=F.inlet(k),x=F.fillX
- routeBed(-86,z,F.liftIn-.687,z,.94,.94,1.258,true)
+ telescope(-1,z,.687-F.liftIn,.94,1.258,{belt:false})
  routeBed(F.liftIn+.687,z,F.liftOut-.687,z,F.H,F.H,1.235,true)
  const up=dockLift(F.liftIn,z,.94,F.H),out=dockLift(F.liftOut,z,F.H,F.bridgeY)
  const head=group(),slider=group(),beam=group()
@@ -1902,7 +2915,7 @@ function receivingCell(k){
    const v=x+s*1.269
    for(const e of [z-.96,a+.97]){
      box(v,2.787,e,.128,5.574,.132,S)
-     box(v,.499,e,.161,.997,.157,Y)
+     box(v,.499,e,.161,.997,.157,Y);box(v,.008,e,.27,.016,.27,D)
      box(v,5.478,e,.196,.23,.184,D)
    }
    box(v,5.331,z+.828,.133,.124,3.758,S)
@@ -1917,17 +2930,17 @@ function receivingCell(k){
  tube(0,.424,0,.05,.687,.05,S,head)
  box(0,.131,0,.127,.051,.162,B,head)
  for(const s of sides)tube(0,.094,s*.047,.056,.025,.056,K,head)
- const display=lineMonitor('WARENEINGANG   /   WE 0'+(k+3))
+ const display=lineMonitor('WARENEINGANG   /   WE 0'+(k+7))
  const sx=x+1.342
- box(sx,4.352,a+.994,1.17,.721,.087,D)
+ box(sx,4.352,a+.994,1.17,.721,.087,D);displayBack(sx,4.352,a+.95,1.17,.721,-1)
  plane(display.tex,sx,4.352,a+1.04,1.106,.622)
- sign('UMPACKEN   /   WE 0'+(k+3),x-.41,5.681,a+.995,2.63,.397)
+ sign('UMPACKEN   /   WE 0'+(k+7),x-.41,5.681,a+.995,2.63,.397)
  box(x-.41,5.681,a+.966,2.637,.397,.048,D)
  for(const s of sides)box(x-.41+s*1.016,5.692,a+.619,.054,.051,.737,D)
  portal(-63.93,a,F.H)
  routeBed(F.splitX,a,-61.6,a,F.H)
  for(let j=0;j<5;j++)box(F.splitX+j*.192,F.H-.011,a,.073,.036,.701,Y)
- sign('WE 0'+(k+3),F.splitX,4.46,a-.689,.884,.253)
+ sign('WE 0'+(k+7),F.splitX,4.46,a-.689,.884,.253)
  const base=F.supplyBase(k)
  fleetUpdates.push(t=>{
    const q=F.mod(t-base+22,96)-22
@@ -1935,43 +2948,48 @@ function receivingCell(k){
    out.position.y=F.H+(F.bridgeY-F.H)*(ease(q,1,5)-ease(q,8,12))
    const [hx,hy,hz]=F.decanter(k,t)
    head.position.set(hx,hy,hz);slider.position.set(hx,5.009,hz);beam.position.set(x,5.188,hz)
-   const n=Math.floor((t-base)/2),m=F.mod(n,48)
-   display.draw('Behälter befüllen',['Eingangspalette   '+(10000+Math.floor(n/48)),'Umgepackt     '+(m+1)+' / 48','Leerpalette   →   PAL 0'+(k+1)])
+   const n=Math.floor((t-base)/3),m=F.mod(n,F.palletSize)
+   display.draw('Behälter befüllen',['Mischpalette   '+(10000+3*Math.floor(n/F.palletSize)+k),'Umgepackt     '+(m+1)+' / '+F.palletSize,'Leerpalette   →   PAL 0'+(k+1)])
  })
 }
 for(let k=0;k<3;k++)receivingCell(k)
 routeBed(F.splitX,-5,F.splitX,F.inlet(0),F.H)
 routeBed(-61.6,F.inlet(2),-61.6,-58.5,F.H)
-routeBed(-61.6,-58.5,42.5,-58.5,F.H)
+routeBed(-61.6,-58.5,aisles.at(-1)+.5,-58.5,F.H)
 routeBed(-61.6,-5,-61.6,18.3,4.85)
 routeBed(-61.6,-5,-62.21,-5,4.85)
 routeBed(-62.21,-5,-73.59,-5,4.85,F.H)
 routeBed(-73.59,-5,F.splitX,-5,F.H)
 portal(-72.738,-5,F.H+.096)
-sign('LEERBEHÄLTER   →   WE 03 – 05',-71.045,5.093,-4.464,3.273,.468)
+sign('LEERBEHÄLTER   →   WE 07 – 09',-71.045,5.093,-4.464,3.273,.468)
 for(const s of sides)box(-71.045+1.27*s,10.986,-4.549,.034,11.63,.034,D)
 for(let j=0;j<3;j++)routeBed(F.liftOut+.689,F.dockZ(j),F.bridgeX,F.dockZ(j),F.bridgeY,F.bridgeY,1.37)
 routeBed(F.bridgeX,F.dockZ(0),F.bridgeX,F.bridgeZ,F.bridgeY,F.bridgeY,1.37)
 routeBed(F.bridgeX,F.bridgeZ,50.15,F.bridgeZ,F.bridgeY,F.bridgeY,1.37)
 for(const x of F.cells)routeBed(x+2.15,F.bridgeZ,x+2.15,42.05,F.bridgeY,F.bridgeY,1.37)
-routeBed(-61.6,18.3,54.72,18.3,4.85)
+routeBed(-61.6,18.3,stations.at(-1)+1.7,18.3,4.85)
 for(let x of aisles)routeBed(x,-58.5,x,-57.52,F.H)
-routeBed(-46,24.2,51.65,24.2,F.H)
+routeBed(-46,24.2,F.liftX(F.lanes-1)+.5,24.2,F.H)
 routeBed(-46,24.2,-46,27,F.H)
 routeBed(-16.33,47.8,62,47.8,F.H)
-routeBed(62,47.8,62,25,F.H)
+routeBed(62,47.8,62,17.7,F.H)
 for(let z of [25,45]){
  routeBed(62,z,62.86,z,F.H,F.H,.992)
- routeBed(62.86,z,78.65,z,F.H,.94,.992,true)
- routeBed(78.65,z,86,z,.94,.94,.992,true)
- portal(80.4,z,.94)
+ const foot=62.86+F.rampLength
+ routeBed(62.86,z,foot,z,F.H,.94,.992,true)
+ // Belt on the incline, rollers alone would not hold a parcel at this angle.
+ box((62.86+foot)/2,(F.H+.94)/2-.002,z,Math.hypot(F.rampLength,F.H-.94),.008,.984,0x23282b,scene,Math.atan2(.94-F.H,F.rampLength))
+ telescope(1,z,foot,.94,.992,{seam:true})
+ portal(75,z,.94)
 }
-routeBed(31.36,35,86,35,.36,.36,1.34,true)
-for(let x of [35,52,75]){for(let s of sides)box(x,1.063,35+s*.811,.083,2.126,.083,S);box(x,2.126,35,.141,.116,1.74,Y)}
+routeBed(31.36,35,73,35,.36,.36,1.34,true)
+telescope(1,35,73,.36,1.34,{belt:false})
+for(let x of [35,52,71]){for(let s of sides)box(x,1.063,35+s*.811,.083,2.126,.083,S);box(x,2.126,35,.141,.116,1.74,Y)}
 for(let [i,x] of stations.entries()){
  const a=F.liftX(i)
  const out=vertical(a,20.86,4.289,.735,.649,1)
  const empty=vertical(x+1.19,19.68,5.51,.82,.743,-1)
+ panel(a,21.225,.94,1.50,2.35);panel(a-.52,20.86,.72,.10,2.35,true);panel(x+1.19,20.17,1.06,1.85,2.35)
  box(a,.757,21.225,.767,1.412,.041,D)
  box(a,.49,21.256,.767,.078,.032,Y)
  routeBed(a,21.18,a,24.2,F.H)
@@ -1989,6 +3007,7 @@ for(let [i,x] of stations.entries()){
 }
 for(let [k,x] of F.packs.entries()){
  const lower=vertical(x,28.53,4.213,.95,.65),upper=vertical(x,46.45,4.24,.95,.65)
+ guard(x,28.53,.95,.65,1);guard(x,46.45,.95,.65,-1)
  routeBed(x,27,x,28.205,F.H)
  routeBed(x,46.775,x,47.8,F.H)
  fleetUpdates.push(t=>{
@@ -1997,8 +3016,46 @@ for(let [k,x] of F.packs.entries()){
   upper.position.y=b
  })
 }
+// Strapping machine at the end of the palletising line: an arch around the load,
+// a head on top that welds the band and a lance that passes it through the pallet.
+const strapping=(()=>{
+ const x=F.strapX,z=35,arch=0x3d6f9e
+ for(const s of sides){
+  box(x,1.02,z+s*.93,.46,2.04,.26,W);box(x,.12,z+s*.93,.50,.24,.30,D)
+  box(x,1.02,z+s*.785,.09,1.72,.035,K);box(x+.235,1.35,z+s*.93,.012,.9,.16,Y)
+  solid(x,z+s*.93,.5,.3)
+ }
+ box(x,2.10,z,.46,.26,2.12,W);box(x,1.955,z,.09,.035,1.6,K);box(x,.235,z,.09,.03,1.6,K)
+ sign('UMREIFUNG',x-.236,2.10,z,.9,.15,scene,-PI/2,'#232730','#fafbfb');sign('UMREIFUNG',x+.236,2.10,z,.9,.15,scene,PI/2,'#232730','#fafbfb')
+ // Band reel, control box, start curtain.
+ tube(x+.02,.62,z-1.42,.62,.16,.62,0x1f6b46,scene,0,PI/2);tube(x+.02,.62,z-1.42,.68,.02,.68,S,scene,0,PI/2);tube(x+.02,.62,z-1.51,.68,.02,.68,S,scene,0,PI/2)
+ box(x+.02,.31,z-1.60,.08,.62,.08,S);box(x+.02,.03,z-1.52,.6,.06,.5,D);solid(x+.02,z-1.47,.68,.4)
+ box(x-.1,1.35,z+1.22,.34,.46,.16,0xd7dad9,scene,0,round);tube(x-.18,1.42,z+1.31,.075,.05,.075,red,scene,0,PI/2);box(x-.04,1.42,z+1.305,.12,.09,.01,0x163a4a)
+ box(x-.1,.56,z+1.22,.06,1.12,.06,S)
+ lamp(x+.1,2.30,z+.8)
+ const head=group(x,1.62,z),lance=group(x,.45,z)
+ box(0,.12,0,.26,.24,.42,arch,head,0,round);box(0,-.02,0,.10,.05,.2,K,head);for(const s of sides)tube(0,.30,s*.14,.035,.5,.035,S,head)
+ box(0,0,0,.05,.02,1.1,S,lance)
+ shadow(x,z,1.8,3.2)
+ const state=new Map()
+ // Position of the running weld, taken from the pallet that stands in the arch.
+ fleetUpdates.push(t=>{
+  let press=0,push=0
+  for(const [j,cell] of F.cells.entries()){
+   const q=F.mod(t-F.loadEpoch(j)-10,96)
+   for(let n=0;n<2;n++){
+    const s=q-(F.strapped(cell,n)-1.5)
+    state.set(cell+'/'+n,s>1.5||s<0)
+    if(s>=0&&s<F.strapTime){press=Math.max(press,ease(s,0,.6)-ease(s,1.9,2.5));push=Math.max(push,ease(s,.3,.8)-ease(s,1.2,1.7))}
+   }
+  }
+  head.position.y=1.62-.77*press;lance.position.z=z-1.15*(1-push)
+ })
+ return {sealed:(t,cell,n)=>state.get(cell+'/'+n)}
+})()
 for(let [j,x] of F.cells.entries()){
- const i=5+j*6,drop=vertical(x-2.15,46.24,4.24)
+ const i=3+j*4,drop=vertical(x-2.15,46.24,4.24)
+ guard(x-2.15,46.24,.95,.85,-1,false)
  routeBed(x-2.15,46.66,x-2.15,47.8,F.H)
  routeBed(x+2.15,41.46,x+2.15,35,.36,.36,1.243,true)
  const receiver=group(x+2.15,0,42.05)
@@ -2021,11 +3078,12 @@ for(let [j,x] of F.cells.entries()){
  })
  for(let m=0;m<6;m++){
   const p=group();pallet(0,0,0,0,p)
+  const bands=F.strapAt.map(s=>{const b=group(0,0,0,p);for(const k of sides)box(s,.279,k*.475,.016,.332,.004,0x1f6b46,b);box(s,.444,0,.016,.004,.95,0x1f6b46,b);box(s,.116,0,.016,.004,.95,0x1f6b46,b);return b})
   fleetUpdates.push(t=>{
    const elapsed=t+F.phase(i)-F.gripTime(i)
    const pose=F.palletCarrier(x,elapsed,m)
    p.visible=!!pose
-   if(pose)p.position.set(...pose)
+   if(pose){p.position.set(...pose);bands.forEach((b,n)=>b.visible=pose[0]>F.strapX-F.strapAt[n]+.01||Math.abs(pose[0]-F.strapX+F.strapAt[n])<.011&&strapping.sealed(t,x,n))}
   })
  }
 }
@@ -2069,18 +3127,39 @@ for(let slot=0;slot<F.toteCount;slot++){
    range=save
   }
 }
-for(let i=0;i<18;i++){
+// Articles of the pick stations. All fill the same envelope of 142 x 152 x 186 mm: both
+// hands clamp them at x = +-71 mm and the suction cups land on the flat top.
+function article(p,k){
+ const tone=[0x219581,0x354c70,0xd87532,0x60767f,0xa83a32,0xd9b23a,0x6a5a92,0xe4e2da][(k*3+(k>>3))%8],kind=k%8,label=(y,z,w,h)=>box(0,y,z,w,h,.003,W,p,0,cube,labelMat)
+ if(kind===1){
+  // Tin with a folded rim and a paper band.
+  tube(0,0,0,.140,.148,.140,0xc3c9cb,p);tube(0,-.004,0,.142,.100,.142,tone,p);for(const e of sides)tube(0,e*.071,0,.142,.008,.142,0x9aa2a5,p);label(0,.0705,.05,.045)
+ }else if(kind===2){
+  // Tool case with latches and a handle.
+  box(0,-.004,0,.142,.140,.186,tone,p,0,round);box(0,.010,0,.1425,.006,.187,K,p);for(const e of sides)box(e*.040,.016,.093,.022,.030,.006,0xc7cdd0,p);box(0,.071,0,.040,.010,.100,K,p,0,round);label(-.036,.0935,.07,.035)
+ }else if(kind===3){
+  // Canister with screw cap.
+  box(0,-.010,0,.142,.132,.186,tone,p,0,round);tube(0,.064,.045,.050,.024,.050,K,p);box(0,.066,-.030,.030,.018,.090,tone,p,0,round);label(-.012,.0935,.09,.07)
+ }else if(kind===4){
+  // Two flat cartons banded together.
+  for(const e of sides){box(0,e*.038,0,.142,.074,.186,e>0?0xe9e6dc:tone,p,0,cube,paperMat);box(0,e*.038,.0935,.10,.026,.002,e>0?tone:0xf2efe6,p)}box(0,0,0,.143,.153,.016,0x2c6fae,p)
+ }else if(kind===5){
+  // White carton with a coloured sleeve.
+  box(0,0,0,.140,.150,.186,0xeeeeea,p,0,cube,paperMat);box(0,0,-.02,.142,.152,.085,tone,p,0,cube,paperMat);label(-.02,.0935,.10,.04)
+ }else if(kind===6){
+  // Shrink-wrapped pack of six.
+  for(let a=0;a<2;a++)for(let b=0;b<3;b++){tube(-.0355+a*.071,-.006,-.062+b*.062,.066,.140,.060,b%2?0xdfe8ea:tone,p);tube(-.0355+a*.071,.070,-.062+b*.062,.030,.012,.030,0x2f5f8c,p)}box(0,-.03,0,.142,.060,.186,0xb9cdd4,p,0,round)
+ }else{
+  box(0,0,0,.142,.152,.186,tone,p,0,cube,kind?paperMat:paint);box(0,.077,0,.103,.005,.089,W,p,0,cube,labelMat);label(-.022,.093,.112,.028)
+ }
+}
+for(let i=0;i<F.lanes;i++){
  for(let slot=0;slot<F.poolSize;slot++){
   const sku=group(),cart=group(),lid=group(),tag=group()
-  box(0,0,0,.142,.152,.186,[0x219581,0x354c70,0xd87532,0x60767f][(slot+i*7)%4],sku)
-  box(0,.077,0,.103,.005,.089,W,sku,0,cube,labelMat)
-  box(0,-.022,.093,.112,.028,.003,W,sku,0,cube,labelMat)
-  box(0,.0095,0,.534,.019,.357,0xb0895d,cart)
+  article(sku,slot+i*7)
+  carcass(0,0,0,cart)
   for(const s of sides){
-    box(s*.264,.1415,0,.006,.245,.357,0xcc9f6a,cart)
-    box(0,.1415,s*.1755,.522,.245,.006,0xc79966,cart)
-    box(s*.272,-.020,0,.0055,.041,.379,0xbc8b57,lid)
-    box(0,-.020,s*.187,.538,.041,.0055,0xc59260,lid)
+    box(s*.272,-.020,0,.0055,.041,.379,0xbc8b57,lid);box(0,-.020,s*.187,.538,.041,.0055,0xc59260,lid)
   }
   box(0,.004,0,.55,F.capTop,.379,0xdcb886,lid)
   box(0,.0007,0,.16,.0014,.133,W,tag,0,cube,labelMat)
@@ -2104,16 +3183,16 @@ function updateOrders(t){
   const seal=r.seal=q-o.packAt-o.ticket.delay
   lid.visible=tag.visible=false
   if(o.terminal&&q<o.end){
-    if(seal<F.capPickup)magazines[i%6].push(r)
-    if(seal>=7.32&&seal<11.31)active[i%6]=r
+    if(seal<F.capPickup)magazines[i%F.lines].push(r)
+    if(seal>=7.32&&seal<11.31)active[i%F.lines]=r
   }
   if(bin.visible)place(bin,F.totePose(o,q))
   if(sku.visible)place(sku,F.articlePose(o,q))
   if(cart.visible){
    const pose=F.cartonPose(o,q)
    place(cart,pose)
-   if(q>=o.packAt&&seal<22.8)queues[i%6].push(r)
-   if(o.pallet&&q>=o.sortAt&&q<o.loadedAt+10)loads[Math.floor(i/6)].push(r)
+   if(q>=o.packAt&&seal<22.8)queues[i%F.lines].push(r)
+   if(o.pallet&&q>=o.sortAt&&q<o.loadedAt+10)loads[Math.floor(i/F.lines)].push(r)
    if(seal>=F.capPickup){
     lid.visible=true
     place(lid,F.capPose(o,q,pose))
@@ -2164,16 +3243,55 @@ function updateOrders(t){
 // Observation mode only changes the camera. Selecting a job never resets the plant.
 let tracked=null,follow=false,rate=1,paused=false,previousView=null,returnView=false,rideBot=false
 const statusBox=document.querySelector('#shipment'),phaseLabel=document.querySelector('#phase'),meter=document.querySelector('#progress'),pin=document.querySelector('#pin')
+const holdButton=document.querySelector('#hold'),speedButton=document.querySelector('#speed')
 const routeLabel=document.querySelector('#route'),simLabel=document.querySelector('#simTime')
 const subject=new T.Vector3(),ndc=new T.Vector3()
+const again=document.querySelector('#again')
+const swap=document.querySelector('#swap'),toastBox=document.querySelector('#toast'),haltBox=document.querySelector('#halt')
+let swapNow,toastTimer
+function swapText(text){
+ text=label(text);if(text===swapNow)return
+ swapNow=swap.textContent=text;swap.hidden=!text
+}
+swap.onclick=()=>onkeydown({code:freight?'KeyJ':'KeyB'})
+document.querySelector('#leave').onclick=()=>stopWatch()
+function toast(text){
+ clearTimeout(toastTimer);toastBox.textContent=text;toastBox.hidden=false
+ toastTimer=setTimeout(()=>toastBox.hidden=true,4000)
+}
+const none=()=>toast('Zurzeit kein passender Auftrag. Bitte gleich nochmals versuchen.')
+// One button serves three moments: waiting (time lapse), a released camera, and
+// the end of an order, where following on means the next one.
+let ended=false,before=0
+const waits=()=>!!freight?.waiting&&follow
+function goOn(){
+ if(waits()){if(before){rate=before;before=0}else{before=rate;rate=8}return}
+ if(!ended)return guideCamera(!follow)
+ if(freight)observeFreight(freight.source);else watch(1)
+}
+again.onclick=goOn
+function showAgain(){
+ if(before&&!waits()){rate=before;before=0}
+ const text=waits()?before?'Normales Tempo':'Zeitraffer 8×':ended?'Nächsten Auftrag verfolgen':'Kamera folgen'
+ if(again.now!==text)again.textContent=again.now=text
+ again.hidden=follow&&!waits()
+}
+// How long until the next order is due in one of the aisles that matter.
+function dueIn(manual){
+ const lanes=inventory.lanes.filter(l=>l.manual===manual)
+ if(lanes.some(l=>l.queue.length))return 'Auftrag ist erteilt und läuft an'
+ const s=Math.max(0,Math.min(...lanes.map(l=>l.next))-inventory.time)
+ return 'Nächster Auftrag in '+(s<55?Math.max(5,Math.ceil(s/5)*5)+' s':'ca. '+Math.max(1,Math.round(s/60))+' min')
+}
 function guideCamera(enable){
+ if(ride?.on)ride.stop()
  if(enable===follow)return
  if(enable){
-   previousView={eye:cam.position.clone(),yaw,pitch,deck}
+   previousView={eye:cam.position.clone(),yaw,pitch,deck,bridge}
    if(document.pointerLockElement)document.exitPointerLock()
  }else{
    cam.position.copy(previousView.eye)
-   yaw=previousView.yaw;pitch=previousView.pitch;deck=previousView.deck
+   yaw=previousView.yaw;pitch=previousView.pitch;deck=previousView.deck;bridge=previousView.bridge
  }
  keys={};drag=false;follow=enable;hud.classList.toggle("following",enable)
 }
@@ -2182,12 +3300,13 @@ const chips=[0,1,2].map(j=>document.querySelector('#item'+j))
 // survives empty return and case dispatch independently of the camera.
 let freight=null
 function observeFreight(mode){
+ const source=mode
  const t=inventory.time
  if(mode==='shipping'){
    if(tracked)stopWatch()
-   freight={mode,u:Array.from(inventory.units).find(o=>o.trip===inventory.shipping.active)||inventory.units.values().next().value}
+   freight={mode,source,u:Array.from(inventory.units).find(o=>o.trip===inventory.shipping.active)||inventory.units.values().next().value}
    statusBox.hidden=false;hud.hidden=false;setPlan(false);guideCamera(true)
-   document.querySelector('#start').textContent='T   Verfolgung beenden'
+   document.querySelector('#start').textContent=label('T   Verfolgung beenden')
    return
  }
  let dock=mode==='truck'||mode==='container'||mode==='wrap'||mode==='yard'?mode:null
@@ -2195,22 +3314,23 @@ function observeFreight(mode){
  if(dock)mode='pallet'
  const pool=Array.from(inventory.units).filter(u=>dock?u.l.manual===manual&&!u.returned&&(dock!=='truck'||!u.rma):mode==='pallet'?!u.l.manual&&!u.delivered:mode==='case'?u.l.manual&&!u.delivered:!!u.order&&!u.delivered)
  const cost=u=>{
-   if(dock==='wrap')return u.out===undefined?u.state==='get'?120:300:t-u.out<31?Math.abs(t-u.out-18):250
-   if(dock)return u.state==='input'?Math.abs(t-u.start-(manual?11:6)):300+(u.out===undefined?140:Math.abs(t-u.out-101))
-   if(mode==='order')return isFinite(u.sent)?Math.abs(u.sent-t-8):180+Math.abs(t-(u.buffer??t+34))
+   if(dock==='wrap')return u.out===undefined?u.state==='get'?120:300:t-u.out<Stock.wrapCut?Math.abs(t-u.out-Stock.wrapStart-6):250
+   if(dock)return u.state==='input'?Math.abs(t-u.start-(manual?11:6)):300+(u.out===undefined?140:Math.abs(t-u.out-150))
+   if(mode==='order')return isFinite(u.sent)?Math.abs(u.sent-t-8):180+Math.abs(t-(u.buffer??t+60))
    if(mode==='pallet')return u.l.crane?.u===u?Math.abs(u.l.crane.lift-t):u.state==='input'?25:u.state==='stock'?60:40
-   return u.out===undefined?u.state==='get'?80:240:Math.abs(t-u.out-16)
+   return u.out===undefined?u.state==='get'?80:240:Math.abs(t-u.out-Stock.pickAt-6)
  }
  pool.sort((a,b)=>cost(a)-cost(b))
  const u=(dock==='yard'&&inventory.yard.load)||pool.find(u=>u!==freight?.u)||pool[0]
- if(!u)return
+ if(!u)return none()
  if(tracked)stopWatch()
- const waiting=dock==='yard'?(!inventory.yard.load?'yard':null):dock==='wrap'?(u.out===undefined||t-u.out>=31?'wrap':null):dock&&u.state!=='input'?dock:null
- freight={u,mode,part:0,waiting}
+ const waiting=dock==='yard'?(!inventory.yard.load?'yard':null):dock==='wrap'?(u.out===undefined||t-u.out>=Stock.wrapCut?'wrap':null):dock?u.state!=='input'?dock:null:mode!=='order'&&u.state==='stock'?mode:null
+ freight={u,mode,source,part:0,waiting}
  statusBox.hidden=false;hud.hidden=false;setPlan(false);guideCamera(true)
- document.querySelector('#start').textContent='T   Verfolgung beenden'
+ document.querySelector('#start').textContent=label('T   Verfolgung beenden')
 }
 function shippingView(t){
+ ended=false
  const station=inventory.shipping,f=station.active,g=gate(f,t)
  let nearest=f.cursor,selected
  for(const u of inventory.units)if(u.trip===f&&!u.delivered&&u.go<=t){
@@ -2233,39 +3353,58 @@ function shippingView(t){
      cam.position.set(x,2.269,z+.966)
      cam.lookAt(nearest,1.48,z)
    }
-   document.querySelector('#zone').textContent='Halle A    /    WA 19'
+   document.querySelector('#zone').textContent='Halle A    /    WA 03'
    document.querySelector('#place').textContent='LKW-Verladung'
  }
- document.querySelector('#bill').textContent='WA 19   /   TOUR '+String(f.number).padStart(4,'0')
+ document.querySelector('#bill').textContent='WA 03   /   TOUR '+String(f.number).padStart(4,'0')
  phaseLabel.textContent=g.bridge===1&&selected?'Verladung · '+selected.order.id:g.state
  routeLabel.textContent=f.loaded+' von '+f.booked+' Ladeeinheiten verladen    ·    '+f.orders+' Aufträge'
- document.querySelector('#unit').textContent=station.departures+' Touren abgefahren    ·    '+station.orders+' Aufträge ausgefahren'
+ document.querySelector('#unit').textContent=station.departures+(station.departures===1?' Tour':' Touren')+' abgefahren    ·    '+station.orders+' Aufträge ausgefahren'
  meter.style.width=100*f.loaded/Math.max(1,f.booked)+'%'
- document.querySelector('#swap').textContent=''
+ swapText('')
  pin.hidden=true;chips.forEach(el=>el.hidden=true)
 }
+// The observed goods live in the frame of the pallet building, so the camera is
+// taken there for the calculation and brought back afterwards.
 function focusFreight(){
+ cam.position.z-=NORTH;leaving=false
+ chaseFreight()
+ cam.position.z+=NORTH;subject.z+=NORTH
+ ndc.copy(subject).project(cam)
+ pin.hidden=pinned||plan||ndc.z< -1||ndc.z>1||Math.abs(ndc.x)>1||Math.abs(ndc.y)>1
+ pin.style.left=((ndc.x+1)*50)+'%';pin.style.top=((1-ndc.y)*50)+'%'
+ if(leaving)guideCamera(false)
+}
+let pinned=false,leaving=false
+const pickEnd=Stock.pickAt+25
+function chaseFreight(){
+ pinned=true
  const t=inventory.time
  if(freight.mode==='shipping')return shippingView(t)
- if(freight.waiting){
+ const idle=freight.waiting==='pallet'||freight.waiting==='case'
+ if(idle){
+   // The camera looks at a stored load until the next order picks one.
+   const manual=freight.waiting==='case',next=Array.from(inventory.units).find(u=>u.l.manual===manual&&!u.delivered&&u.state!=='stock'&&(!manual||u.state!=='input'&&u.state!=='put'&&(u.out===undefined||t-u.out<Stock.packAt)))
+   if(next||freight.u.state!=='stock'){freight.u=freight.u.state!=='stock'?freight.u:next;freight.waiting=null}
+ }else if(freight.waiting){
    const manual=freight.waiting==='container'
    const wrap=freight.waiting==='wrap'
    const yard=freight.waiting==='yard'
-   const next=yard?inventory.yard.load:inventory.lanes.find(l=>l.manual===manual&&(wrap?l.output&&t-l.output.out<31:l.incoming&&!l.incoming.rma))
+   const next=yard?inventory.yard.load:inventory.lanes.find(l=>l.manual===manual&&(wrap?l.output&&t-l.output.out<Stock.wrapCut:l.incoming&&!l.incoming.rma))
    if(!next){
      const l=freight.u.l
      subject.set(-72,1,l.z-2.25)
      if(follow){cam.position.set(-68,2.419,l.z+1.394);cam.lookAt(-76,1.183,l.z-2.25)}
      if(wrap&&follow){subject.set(Stock.wrapperX,1.312,l.z+2.25);cam.position.set(45.671,2.461,l.z+5.118);cam.lookAt(subject)}
-     document.querySelector('#bill').textContent=wrap?'H01 – H03  /  Folienwickler':manual?'WE 16 – 18  /  Seefracht':'WE 13 – 15  /  LKW'
+     document.querySelector('#bill').textContent=wrap?'H01 – H03  /  Folienwickler':manual?'WE 04 – 06  /  Containerentladung':'WE 01 – 03  /  LKW'
      phaseLabel.textContent=wrap?'Warten auf Vollpalette':manual?'Warten auf Leerpalette':'Warten auf Nachschubauftrag'
      if(follow){
        document.querySelector('#zone').textContent=yard?'Westhof   /   R01':wrap?'Halle A   /   H01 – H03':'Halle A   /   Wareneingang'
-       document.querySelector('#place').textContent=yard?'Retouren':wrap?'Folienwickler':manual?'Seefracht':'LKW-Entladung'
+       document.querySelector('#place').textContent=yard?'Retouren':wrap?'Folienwickler':manual?'Containerentladung':'LKW-Entladung'
      }
-     routeLabel.textContent='Nächsten Auftrag automatisch verfolgen'
-     document.querySelector('#unit').textContent='V    Zeitraffer'
-     document.querySelector('#swap').textContent=''
+     routeLabel.textContent=yard?'Die Kamera folgt automatisch':dueIn(manual)
+     document.querySelector('#unit').textContent=yard?'':'Die Kamera folgt automatisch'
+     swapText('')
      if(yard){
        subject.set(-88,1.34,RMA)
        if(follow){cam.position.set(-93,5.21,58);cam.lookAt(-109,1.14,49)}
@@ -2287,9 +3426,9 @@ function focusFreight(){
  const done=mode==='pallet'&&l.manual?u.returned:u.trip?t>=u.trip.gone:u.delivered
  const a=item?Stock.casePose(u,t,j,p):p
  const [x,y,z]=a
- subject.set(x,y+(item?.16:mode==='pallet'&&l.manual&&t>u.out+26?.08:l.manual?.32:.65),z)
+ subject.set(x,y+(item?.16:mode==='pallet'&&l.manual&&t>u.out+Stock.pickAt+16?.08:l.manual?.32:.65),z)
  if(follow&&!done){
-   if(u.rma&&t-u.start<24.6){
+   if(u.rma&&t-u.start<returnTimes.end){
      if(x< -81.94&&u.yard.open<.93){
        const a=lorry(u.yard.progress)
        const v=T.MathUtils.smoothstep(a.x,-142,-96)
@@ -2304,39 +3443,39 @@ function focusFreight(){
      cam.position.set(-68.347,2.451,l.z-.084)
    }else if(!l.manual&&!u.rma&&u.state==='input'&&t-u.start<16.75){
     if(x< -77.61)cam.position.set(-77.41,2.202,z+.984)
-     else cam.position.set(x+.31,2.041,z+3.502)
-   }else if(!l.manual&&t>=u.out+10&&t<u.out+32){
+     else cam.position.set(x+.62,1.16,z+3.46)
+   }else if(!l.manual&&t>=u.out+Stock.wrapStart-6&&t<u.out+Stock.wrapCut+1.5){
      cam.position.set(45.793,2.312,l.z+4.784)
-   }else if(l.manual&&t>=u.out&&t<u.out+47.5&&(item||t<u.out+35)){
+   }else if(l.manual&&t>=u.out&&t<u.out+Stock.packAt&&(item||t<u.out+pickEnd)){
      const a=Stock.worker(u,t)
      cam.position.set(a.x+2.37,2.279,l.z+4.974)
-     if(t-u.out<10&&x<a.x-3.8)cam.position.set(x+2.35,2.497,l.z+5.511)
-     else if(t>=u.out+35)cam.position.x+=1.197
-   }else if(mode==='pallet'&&l.manual&&t>u.out+35){
+     if(t-u.out<Stock.pickAt&&x<a.x-3.8)cam.position.set(x+2.35,2.497,l.z+5.511)
+     else if(t>=u.out+pickEnd)cam.position.x+=1.197
+   }else if(mode==='pallet'&&l.manual&&t>u.out+pickEnd){
      cam.position.set(Math.max(-78.43,x-1.811),1.291,z+1.39)
    }else if(x>=76&&u.trip){
      if(t>=u.trip.close)cam.position.set(90.583+Math.min(12,gate(u.trip,t).d*.62),5.742,Stock.mergeZ-14.35)
      else cam.position.set(Math.max(73.11,x-3.41),2.345,z+.798)
    }else if(Math.abs(x)>76)cam.position.set(Math.sign(x)*78.34,2.394,z+.93)
    else cam.position.set(x+2.313,y+2.063,z+2.281)
-   if(item&&t>=u.out+10&&t<u.out+47.5){
+   if(item&&t>=u.out+Stock.pickAt&&t<u.out+Stock.packAt){
      const a=Stock.worker(u,t)
-     cam.lookAt(a.x+(t>=u.out+35?1.22:0),1.095,l.z+3.401)
+     cam.lookAt(a.x+(t>=u.out+pickEnd?1.22:0),1.095,l.z+3.401)
    }else cam.lookAt(subject)
  }
  const label=mode==='pallet'?'Palette':mode==='case'?'Artikel':'Auftrag'
  if(follow){
    document.querySelector('#zone').textContent='Halle A    /    '+l.name
-   document.querySelector('#place').textContent=u.rma&&t-u.start<24.6?'R01 · Retouren':l.manual?'Manuelles Lager':'SSI Exyz'
+   document.querySelector('#place').textContent=u.rma&&t-u.start<returnTimes.end?'R01 · Retouren':l.manual?'Schmalganglager':'SSI Exyz'
  }
  document.querySelector('#bill').textContent=label+'   /   '+u.carrier+'   /   '+(u.order?.id||u.restock||'Bestand')
- const empty=mode==='pallet'&&l.manual&&t>u.out+32.4
- phaseLabel.textContent=done?'Ziel erreicht':u.trip&&!empty&&t>=u.sent?(t>=u.trip.close?gate(u.trip,t).state:'Verladen · Tour '+u.trip.number):empty?'Leerpalette → Containerentladung':item&&t>=u.go?'Sammelstrecke → WA 19':Stock.status(u,t)
+ const empty=mode==='pallet'&&l.manual&&t>u.out+Stock.pickAt+22.4
+ phaseLabel.textContent=done?'Ziel erreicht':u.trip&&!empty&&t>=u.sent?(t>=u.trip.close?gate(u.trip,t).state:'Verladen · Tour '+u.trip.number):empty?'Leerpalette → Containerentladung':item&&t>=u.go?'Sammelstrecke → WA 03':Stock.status(u,t)
  const count=l.slots.filter(s=>s.u?.state==='stock'&&s.u.sku===u.sku).length
- routeLabel.textContent=(u.rma?'R01':'WE '+(13+l.i))+'   →   '+l.name+'   →   '+(empty?'WE '+(l.i+13):'WA 19')+'     ·     '+l.queue.length+' Aufträge offen'
+ routeLabel.textContent=(u.rma?'R01':'WE 0'+(1+l.i))+'   →   '+l.name+'   →   '+(empty?'WE 0'+(l.i+1):'WA 03')+'     ·     '+l.queue.length+' Aufträge offen'
  document.querySelector('#unit').textContent=u.code+'   ·   '+count+' PL verfügbar   ·   '+(l.incoming?.restock||'Kein offener Nachschub')
- if(u.trip&&!empty&&t>=u.go)document.querySelector('#unit').textContent='WA 19   ·   Tour '+u.trip.number+'   ·   '+u.trip.loaded+' / '+u.trip.booked+' Ladeeinheiten'
- document.querySelector('#swap').textContent=l.manual?'J   Artikel wechseln':''
+ if(u.trip&&!empty&&t>=u.go)document.querySelector('#unit').textContent='WA 03   ·   Tour '+u.trip.number+'   ·   '+u.trip.loaded+' / '+u.trip.booked+' Ladeeinheiten'
+ swapText(l.manual?'J   Artikel wechseln':'')
  for(let n=0;n<3;n++){
    const el=chips[n]
    el.hidden=false;el.disabled=n===1&&!l.manual||n===2&&!u.order
@@ -2345,17 +3484,18 @@ function focusFreight(){
    el.title='Ansicht wechseln'
  }
  meter.style.width=(done?100:u.state==='input'?12:u.state==='put'?26:u.state==='stock'?38:u.state==='get'?51:t<u.go?72:91)+'%'
- ndc.copy(subject).project(cam)
- pin.hidden=done||plan||ndc.z< -1||ndc.z>1||Math.abs(ndc.x)>1||Math.abs(ndc.y)>1
- pin.style.left=((ndc.x+1)*50)+'%';pin.style.top=((1-ndc.y)*50)+'%'
- if(done&&follow)guideCamera(false)
+ if(freight.waiting){
+   phaseLabel.textContent=l.manual?'Warten auf Kommissionierauftrag':'Warten auf Auslagerung';routeLabel.textContent=dueIn(l.manual)
+   document.querySelector('#unit').textContent='Die Kamera folgt automatisch'
+ }
+ ended=done;pinned=done;leaving=done&&follow
 }
 function selectLoad(o){
  rideBot=false
  freight=null
  returnView=false
  tracked=o
- document.querySelector("#start").textContent="T   Verfolgung beenden";statusBox.hidden=false
+ document.querySelector("#start").textContent=label("T   Verfolgung beenden");statusBox.hidden=false
  hud.hidden=false;setPlan(false);guideCamera(true)
  document.querySelector('#bill').textContent=tracked.id+'   /   APS '+num(tracked.i+1)+'   /   '+tracked.count+' Artikel'
  tracked.parts=Array.from({length:o.count},(_,j)=>F.order(o.i,o.first+j))
@@ -2374,21 +3514,21 @@ function watch(route=0){
  if(route===6){
    const r=orders.filter(r=>r.bin.visible&&r.age>=F.releaseTime)
      .sort((a,b)=>Math.abs(a.age-F.splitAt(a.i)+2)-Math.abs(b.age-F.splitAt(b.i)+2))[0]
-   if(r){selectLoad(r.o);returnView=true}
+   if(r){selectLoad(r.o);returnView=true}else none()
    return
  }
  if(route===5){
    const running=orders.filter(r=>r.cart.visible&&r.seal<9.5&&r.age>r.o.packAt)
    const score=r=>Math.abs(6.9-r.seal)+(r.o.id===tracked?.id?5:0)
    running.sort((a,b)=>score(a)-score(b))
-   if(running.length)selectLoad(running[0].o)
+   if(running.length)selectLoad(running[0].o);else none()
    return
  }
  if(route===4){
    const age=r=>transit.vehicles[r.o.bot].clock-r.o.at
    const ready=orders.filter(r=>r.o&&age(r)>-2.2&&age(r)<.29)
    ready.sort((a,b)=>Math.abs(age(a)+.55)-Math.abs(age(b)+.55))
-   if(ready.length){selectLoad(ready[0].o);rideBot=true}
+   if(ready.length){selectLoad(ready[0].o);rideBot=true}else none()
    return
  }
  const atPick=route===3
@@ -2398,7 +3538,7 @@ function watch(route=0){
  const score=({o,age})=>atPick?Math.abs(24-age)+o.part*3-(o.count-2)*2+(o.id===tracked?.id?30:0):
     Math.abs(age-o.start-3)+o.part*2-o.count
  candidates.sort((a,b)=>score(a)-score(b))
- if(candidates.length)selectLoad(candidates[0].o)
+ if(candidates.length)selectLoad(candidates[0].o);else none()
 }
 chips.forEach((button,j)=>button.onclick=()=>{
  if(freight){
@@ -2417,7 +3557,7 @@ function paintParts(o){
   el.hidden=!part
   if(!part)continue
   const t=transferAge(part,fleetTime),done=t>=F.releaseTime
-  const state=t<part.start?'Avisiert':t<F.putTime?'Zulauf':t<F.fetchTime?'Im Fach':t<16.2?'Transport':t<26?'An der APS':t<F.dropTime?'Im Griff':!done?'Abwurf':t<part.end?'Im Karton':'Verladen'
+  const state=t<part.start?'Avisiert':t<F.putTime?'Zulauf':t<F.fetchTime?'Im Fach':t<16.2?'Transport':t<26?'An der APS':t<F.dropTime?'Im Griff':!done?'Abwurf':t<part.end?'Im Karton':part.chute>=0?'Auf Rutsche '+(part.chute+1):'Verladen'
   const text='Art. '+part.article+'\n'+state
   if(el.textContent===text&&el.current===o.n)continue
   el.textContent=text;el.current=o.n
@@ -2429,8 +3569,8 @@ function paintParts(o){
 function stopWatch(){
  rideBot=false
  freight=null
- guideCamera(false);tracked=null;rate=1;paused=false;returnView=false
- document.querySelector("#start").textContent="T   Auftrag verfolgen";statusBox.hidden=true;pin.hidden=true
+ guideCamera(false);tracked=null;returnView=false
+ document.querySelector("#start").textContent=label("T   Auftrag verfolgen");statusBox.hidden=true;pin.hidden=true
 }
 function focusLoad(){
  const o=tracked,t=transferAge(o,fleetTime)
@@ -2473,7 +3613,7 @@ function focusLoad(){
   eye=[F.fillX+1.11,5.194,F.inlet(o.i)+1.286]
   aim=subject.clone().lerp(new T.Vector3(F.fillX,4.02,F.dockZ(o.i)+.81),.64)
  }else if(t< -36-F.dwellCycle){
-  if(x< -78)eye=[-77.55,2.01,z+.83]
+  if(x< -78)eye=[Math.min(x+2.7,-77.55),2.25,z-.55]
   else if(z< -56.5)eye=[x+1.53,y+1.7,-61.31]
   else eye=[x+1.86,y+1.48,z+2.33]
  }else if(t< -28.4-F.dwellCycle)eye=[x+.91,Math.max(y+1.38,5.83),-58.22]
@@ -2489,20 +3629,29 @@ function focusLoad(){
    aim=subject.clone().lerp(new T.Vector3(o.sx+.349,1.324,20.879),.76)
  }
  else if(t<35.23+o.lag)eye=[o.sx-2.736,y+1.277,21.456]
- else if(t<o.packAt)eye=[x+.593,y+2.09,z+1.351]
+ else if(t<o.packAt){
+   // Below the control room the camera stays under its floor.
+   const out=ease(z,21.4,22.8);eye=[x-1.5,y+mix(.85,1.7,out),z+1.1]
+ }
  else if(t<o.packAt+22.8+o.ticket.delay){
    const window=ease(z,32.6,35.9)-ease(z,36.25,37.99)
-   eye=[mix(x+1.953,o.pack+1.337,window),mix(y+1.64,1.606,window),z+mix(.799,-.887,window)]
+   eye=[mix(x-1.6,o.pack+1.337,window),mix(y+1.64,1.606,window),z+mix(.799,-.887,window)]
    aim=subject.clone().lerp(new T.Vector3(o.pack-.285,1.436,36),window)
  }
- else if(t<o.sortAt)eye=[x-.97,y+1.385,z+1.994]
- else if(o.pallet&&t<o.loadedAt+10)eye=t<o.gripAt-.21?[x+1.827,y+1.45,z+.882]:[o.cell-2.404,3.792,42.054]
+ else if(t<o.sortAt)eye=[x-1.9,y+.95,z+1.9]
+ else if(o.pallet&&t<o.loadedAt+4.5)eye=t<o.gripAt-.21?[x+1.827,y+1.45,z+.882]:[o.cell-2.404,3.792,42.054]
  else if(x>=77)eye=[78.79,1.982,z+.68]
+ else if(o.pallet)eye=[x-1.7,y+1.6,z+1.05]
  else eye=[x-1.726,y+1.305,z+1.644]
  cam.position.set(...eye);cam.lookAt(aim)
 }
 function showProgress(){
+ showAgain()
+ if(haltBox.now!==paused){haltBox.now=paused;haltBox.hidden=!paused;haltBox.textContent=touched?'Anlage angehalten':'Anlage angehalten · Leertaste: weiter'}
+ if(!freight)ended=!!tracked&&transferAge(tracked,fleetTime)>=tracked.end
  simLabel.textContent=paused?'Pause':transit.backpressure?'Rückstau':rate+'×'
+ if(holdButton.now!==paused){holdButton.now=paused;holdButton.textContent=paused?'▶':'II';holdButton.setAttribute?.('aria-pressed',String(paused));holdButton.setAttribute?.('aria-label',paused?'Weiter':'Pause')}
+ if(speedButton.now!==rate)speedButton.textContent=(speedButton.now=rate)+'×'
  const stopLabel=document.querySelector('#yielding')
  const id=follow||deck?-1:transit.vehicles.findIndex(a=>a.blocked)
  stopLabel.hidden=id<0
@@ -2513,24 +3662,24 @@ function showProgress(){
  const progress=F.clamp((t-o.start+12*o.part)/(o.end-o.start+12*o.part))
  paintParts(o)
  const empty=returnView&&t>=F.releaseTime
- phaseLabel.textContent=empty?F.returnPhase(o,t):finished?'Verladung abgeschlossen':F.milestone(o,t)
+ phaseLabel.textContent=empty?F.returnPhase(o,t):finished?o.chute>=0?'An Tourenrutsche '+(o.chute+1)+' übergeben · WA 08':'Verladung abgeschlossen':F.milestone(o,t)
  if(rideBot){
    const f=transit.vehicles[o.bot].clock-o.at
    phaseLabel.textContent='FastBot '+(201+o.bot)+' · '+(f<3.35?'Einfahrbogen':f<5.24?'Übernahme':f<15.5?'Transport':f<17?'Abgabe':'Ausfahrbogen')
  }
- document.querySelector('#swap').textContent=returnView?'B  Artikel':t<F.emptyEnd(o.i)?'B  Leergut':''
+ swapText(returnView?'B   Artikel':t<F.emptyEnd(o.i)?'B   Behälterrücklauf':'')
  meter.style.width=progress*100+'%'
- const gate=o.door===25?'09':o.door===35?'10':'11'
- routeLabel.textContent='WE 0'+(3+o.i%3)+'   →   Pack '+num(1+o.i%6)+'   →   WA '+gate+'    ·    '+Math.floor(progress*100)+' %'
+ const gate=o.chute>=0?'08':o.door===25?'09':o.door===35?'10':'11'
+ routeLabel.textContent='WE 0'+(7+o.i%3)+'   →   Pack '+num(1+o.i%F.lines)+'   →   WA '+gate+'    ·    '+Math.floor(progress*100)+' %'
  if(follow){
   document.querySelector('#zone').textContent='Auftragsverfolgung'
   document.querySelector('#place').textContent=empty?'Leerbehälter':finished?'Versand':t<26?'Lagerbehälter':t<F.releaseTime?'Artikelübergabe':o.pallet&&t>o.gripAt+3.5?'Versandpalette':'Versandkarton'
  }
  const returnStatus=t<F.releaseTime?'':t<F.emptyEnd(o.i)?'   ·   Behälter im Rücklauf':'   ·   Behälter wiederbefüllt'
  const unit=t<26?'Behälter B-'+o.unit:t<F.releaseTime?'Artikel '+o.article:'Karton K'+o.id.slice(2)
- document.querySelector('#unit').textContent=empty?'Behälter B-'+o.unit+'   ·   nächster Artikel '+F.nextJob(o).article:t<F.fillAt(o.i)?'Palette WE 0'+(3+o.i%3)+'   ·   Pos. '+(o.unitIndex+1)+' / 48   →   B-'+o.unit:unit+(returnView?'   ·   Leergut ab Pick':returnStatus)
+ document.querySelector('#unit').textContent=empty?'Behälter B-'+o.unit+'   ·   nächster Artikel '+F.nextJob(o).article:t<F.fillAt(o.i)?'Palette WE 0'+(7+o.i%3)+'   ·   Pos. '+(o.unitIndex+1)+' / '+F.palletSize+'   →   B-'+o.unit:unit+(returnView?'   ·   Leergut ab Pick':returnStatus)
  if(empty){
-   routeLabel.textContent='APS '+num(o.i+1)+'   →   Leerkontrolle   →   WE 0'+(3+F.nextLane(o.i)%3)+'   →   Flexi'
+   routeLabel.textContent='APS '+num(o.i+1)+'   →   Leerkontrolle   →   WE 0'+(7+F.nextLane(o.i)%3)+'   →   Flexi'
    meter.style.width=100*F.clamp((t-F.releaseTime)/(F.emptyEnd(o.i)-F.releaseTime))+'%'
  }
  if(follow&&t<F.fillAt(o.i))document.querySelector('#place').textContent='Wareneingang'
@@ -2540,15 +3689,15 @@ function showProgress(){
  if(finished&&t>=o.end+4)guideCamera(false)
 }
 function flowMap(){
- if(freight?.mode==='shipping'){map.fillStyle='#ffdc18';map.fillRect(60,109.871,34,2.258);return}
+ if(freight?.mode==='shipping'){map.fillStyle='#ffdc18';map.fillRect(60,Stock.mergeZ+NORTH-1.129,34,2.258);return}
  if(freight){
    const {l}=freight.u
    map.strokeStyle='#53ebd6';map.lineWidth=1.23;map.beginPath()
    const pickX=l.manual?Stock.pickX(freight.u):38
-   for(const [x,z] of [...(freight.u.rma?[[-80,RMA],[-67.75,RMA],[-67.75,l.z-2.25]]:[[-80,l.z-2.25]]),[-52,l.z-2.25],[-52,l.z],[26,l.z],[26,l.z+2.25],[pickX,l.z+2.25],[pickX,Stock.stageZ(l)],[60,Stock.stageZ(l)],[60,111],[80,111]])map.lineTo(x,z)
+   for(const [x,z] of [...(freight.u.rma?[[-80,RMA],[-67.75,RMA],[-67.75,l.z-2.25]]:[[-80,l.z-2.25]]),[-52,l.z-2.25],[-52,l.z],[26,l.z],[26,l.z+2.25],[pickX,l.z+2.25],[pickX,Stock.stageZ(l)],[60,Stock.stageZ(l)],[60,Stock.mergeZ],[80,Stock.mergeZ]])map.lineTo(x,z+NORTH)
    if(l.manual){
      map.stroke();map.strokeStyle='#ffcf1f';map.beginPath()
-     map.moveTo(pickX,l.z+2.25);map.lineTo(-70,l.z+2.25);map.lineTo(-70,l.z-2.25)
+     map.moveTo(pickX,l.z+2.25+NORTH);map.lineTo(-70,l.z+2.25+NORTH);map.lineTo(-70,l.z-2.25+NORTH)
    }
    map.stroke();map.beginPath();map.arc(subject.x,subject.z,2.3,0,2*PI);map.fillStyle='#ffdd44';map.fill()
    return
@@ -2566,27 +3715,130 @@ function flowMap(){
  map.beginPath();map.arc(subject.x,subject.z,2.05,0,2*PI);map.fillStyle='#23fcd4';map.fill()
 }
 
-for(const m of [slab.material,paint,palletWood,steel,binMat,paperMat,timber,labelMat,casing,tyre,enamel,stripeMat])daylight(m)
-finishes({slab:slab.material,steel,paperMat,timber,palletWood,casing,binMat,paint,tyre})
+daylight(wireMat)
+// Floor paint wears off where wheels run and gets dusty at the walls.
+finishOf.set(marking,{slope:.02,rough:.10,dust:0,bevel:0});daylight(marking);marking.transparent=true;marking.depthWrite=false
+{const first=marking.onBeforeCompile;marking.onBeforeCompile=s=>{first(s);s.uniforms.traffic={value:traffic}
+ s.fragmentShader='uniform sampler2D traffic;\n'+noiseGLSL+s.fragmentShader.replace('#include <opaque_fragment>',`
+  vec2 f=hallPos.xz;vec3 used=texture2D(traffic,vec2((f.x+80.)/160.,(f.y+164.)/228.)).rgb;
+  float chip=.55*vnoise(f*9.)+.45*vnoise(f*31.),load=clamp(.10+.75*used.r+.9*used.b,0.,1.);
+  float inside=1.-step(79.95,abs(f.x));
+  diffuseColor.a=1.-inside*(.10+.85*smoothstep(1.02-.62*load,1.12-.50*load,chip+.35*load));
+  outgoingLight*=1.-inside*(.10+.22*load+.10*vnoise(f*1.7));
+  #include <opaque_fragment>`)}}
+{const first=wireMat.onBeforeCompile;wireMat.onBeforeCompile=s=>{first(s)
+ s.vertexShader='varying vec2 wireAt;\n'+s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nwireAt=position.xy*vec2(length(instanceMatrix[0].xyz),length(instanceMatrix[1].xyz));')
+ s.fragmentShader='varying vec2 wireAt;\n'+s.fragmentShader.replace('#include <opaque_fragment>',`
+  vec2 cell=wireAt/vec2(.065,.105),rate=fwidth(cell),fill=.0046/vec2(.065,.105);
+  vec2 broad=clamp(fill,rate,vec2(.5)),soft=rate*1.2,near=1.-abs(fract(cell)*2.-1.);
+  vec2 wires=smoothstep(broad+soft,broad-soft,near)*clamp(fill/broad,0.,1.);
+  wires=mix(wires,fill,clamp(rate*2.-1.,0.,1.));
+  diffuseColor.a=1.-(1.-wires.x)*(1.-wires.y);
+  #include <opaque_fragment>`)}}
+for(const m of [slab.material,paint,fabric,goods.material,palletWood,steel,binMat,paperMat,stackMat,timber,labelMat,casing,tyre,enamel,stripeMat])daylight(m)
+{const first=labelMat.onBeforeCompile;labelMat.onBeforeCompile=s=>{first(s)
+ s.vertexShader=s.vertexShader.replace('#include <color_vertex>',`#include <color_vertex>
+  float code=vColor.b;code=code<=.0031308?code*12.92:1.055*pow(code,1./2.4)-.055;
+  code=floor(code*255./8.+.5);vColor.rgb=vec3(.81);
+  vMapUv=vec2((mod(code,4.)+uv.x)/4.,1.-(floor(code/4.)+1.-uv.y)/8.);`)}}
+// Slope, roughness spread, tiles per metre, dust: how each material was made.
+for(const [m,f] of [[slab.material,{slope:.03,rough:.10,dust:0,bevel:0}],[paint,{slope:.045,rough:.14,tiles:3.3,dust:.30,coated:1}],[steel,{slope:.055,rough:.12,tiles:4,brushed:1,dust:.25,coated:1}],
+ [palletWood,{slope:.20,rough:.10,tiles:2.6,dust:.35,brushed:1}],[timber,{slope:.06,rough:.12,dust:.08,brushed:1}],[paperMat,{slope:.08,rough:.08,tiles:2,dust:.22}],[fabric,{slope:.12,rough:.02,tiles:14,dust:0,bevel:0}],[goods.material,{slope:.07,rough:.10,tiles:2,dust:.14,bevel:0}],[stackMat,{slope:.08,rough:.08,tiles:2,dust:.22}],[binMat,{slope:.13,rough:.16,tiles:5,dust:.20}],
+ [labelMat,{slope:.03,rough:.10,dust:0,bevel:0}],[casing,{slope:.09,rough:.12,tiles:5,dust:.18}],[enamel,{slope:.025,rough:.10,dust:.15}],[tyre,{slope:.22,rough:.12,tiles:6,dust:.45}],[stripeMat,{slope:.05,rough:.12}]])finishOf.set(m,f)
+finishes({traffic,noise:noiseGLSL,slab:slab.material,steel,paperMat,timber,palletWood,casing,binMat,paint,tyre})
 const inventory=new Stock.Inventory()
-const wing=buildWing(inventory,{T,scene,daylight,employee,box,tube,glow,group,fence,rail,pallet,carton,line,solid,sign,logoPlate,openDock,truck,routeBed,plane,lineMonitor,shadow,post,range:v=>range=v,
+//@step 66 Palettenlager
+enter(north)
+const nightlights=buildNightlights({texture,scene})
+const wing=buildWing(inventory,{nightlights,goods,texture,telescope,stackMat,T,scene:north,sky:scene.background,daylight,employee,box,tube,glow,group,fence,rail,pallet,carton,line,solid,sign,logoPlate,openDock,yardMirror,displayBack,truck,routeBed,plane,lineMonitor,shadow,post,range:v=>range=v,
  D,W,Y,K,S,B,red,round,cube,paint,paperMat,labelMat,rand})
-assemble()
-let ultra=true,deck=false,keys={},yaw,pitch,steps=0,drag=false
+enter(scene)
+//@step 78 Leitstand
+enter(loft)
+const room=buildControlRoom({T,scene:loft,daylight,box,tube,glow,group,plane,sign,solid,shadow,employee,texture,round,cube,cyl,paint,timber,K,D,W,S,Y,red,boards:control.boards,dashboards,sides,rand})
+enter(scene)
+//@step 86 Aussenbereich
+// The west windows are dressed from outside; after dark the hall shines through them.
+const hallView=texture(1024,128,(u,w,h)=>{
+ const g=u.createLinearGradient(0,0,0,h);g.addColorStop(0,'#8f8d86');g.addColorStop(.45,'#c9c3b4');g.addColorStop(1,'#a59f92');u.fillStyle=g;u.fillRect(0,0,w,h)
+ // Roof girders and bracing against the lit ceiling, then lamps in rows, then rack tops.
+ u.strokeStyle='#5d6063';u.lineWidth=3;for(let i=0;i<=8;i++){const x=i*128;u.beginPath();u.moveTo(x,0);u.lineTo(x,h);u.stroke();u.lineWidth=1.5;for(let j=0;j<4;j++){u.beginPath();u.moveTo(x+j*32,j%2?8:34);u.lineTo(x+j*32+32,j%2?34:8);u.stroke()}u.lineWidth=3}
+ u.fillStyle='#5d6063';u.fillRect(0,5,w,4);u.fillRect(0,33,w,4)
+ u.fillStyle='#fffdf4';for(let r=0;r<3;r++)for(let i=0;i<14+r*8;i++){const s=1-r*.27;u.fillRect((i+.3)*w/(14+r*8),44+r*9,34*s,3.4*s)}
+ for(let i=0;i<46;i++){const a=Math.sin(i*91.7)*43758.5,q=a-Math.floor(a);u.fillStyle=['#75736c','#8a7f55','#6c7680','#8d8779'][i%4];u.fillRect(i*w/46,h*(.70+.18*q),w/46-3,h)}
+})
+hallView.wrapS=T.RepeatWrapping;hallView.repeat.set((hall.length-1)/52,1)
+const nightGlow=new T.Mesh(new T.PlaneGeometry(hall.length-1,3.3),new T.MeshBasicMaterial({map:hallView,color:new T.Color(1.75,1.64,1.42)})),officeGlow=new T.MeshBasicMaterial({color:new T.Color(1.05,.98,.84)})
+nightGlow.rotation.y=-PI/2;nightGlow.position.set(-80.343,11.82,hall.mid);nightGlow.visible=false;scene.add(nightGlow)
+{
+ const east=new T.Mesh(nightGlow.geometry,nightGlow.material);east.rotation.y=PI;east.position.set(0,0,-160.68);nightGlow.add(east)
+ const g=new T.PlaneGeometry(1.8,1.86),dim=new T.MeshBasicMaterial({color:new T.Color(.50,.44,.34)})
+ for(const y of [2.2,6.1])for(let i=0;i<11;i++){if((i*7+Math.round(y))%4===1)continue
+  const m=new T.Mesh(g,(i*5+Math.round(y))%3?officeGlow:dim);m.rotation.y=PI;m.position.set(241.7+i*2+NORTH-hall.mid,y-11.82,144.53-80.343);nightGlow.add(m)}
+}
+for(const s of sides)for(let z=-160;z<=60;z+=20){
+ box(s*80.95,8.98,z,.62,.10,.10,D);box(s*81.28,8.86,z,.36,.13,.62,D,scene,s*.35,round);glow(s*81.27,8.785,z,.27,.02,.52,0xfff4de)
+}
+// Light scattered by the night air around every lamp of the yard.
+const halos=(()=>{
+ const p=[];for(const s of sides)for(let z=-160;z<=60;z+=20)p.push(s*81.3,8.76,z)
+ for(const x of [-114.18,-135.68])for(const z of [-236,-202,-143,-102,-57,-12,27])for(const s of sides)p.push(x,9.86,z+s*1.157)
+ const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(p,3))
+ const map=texture(64,64,u=>{const g=u.createRadialGradient(32,32,0,32,32,32);g.addColorStop(0,'rgba(255,236,204,1)');g.addColorStop(.12,'rgba(255,230,190,.42)');g.addColorStop(.4,'rgba(255,226,184,.10)');g.addColorStop(1,'rgba(255,226,184,0)');u.fillStyle=g;u.fillRect(0,0,64,64)})
+ const m=new T.Points(g,new T.PointsMaterial({map,size:5.2,transparent:true,opacity:.55,depthWrite:false,blending:T.AdditiveBlending,fog:false}));m.visible=false;m.layers.set(0);scene.add(m);return m
+})()
+const weather=buildWeather();post3d.veil=weather
+const lightButton=document.querySelector('#light'),lightLabel=name=>{if(lightButton)lightButton.innerHTML='. &nbsp; Licht: '+name}
+if(lightButton)lightButton.onclick=()=>onkeydown({code:'Period'})
+const landscape=buildLandscape({scene,daylight,box,tube,cube,paint,S,D,K,W,pots:room.pots})
+//@step 90 Nebenflächen
+buildSupport({goods,gates,steel,exitPanel,packs:F.packs,T,daylight,scene,box,tube,glow,group,plane,sign,logoPlate,solid,shadow,line,post,fence,pallet,carton,tote,truck,robot,employee,texture,range:v=>range=v,round,cube,cyl,paint,timber,paperMat,labelMat,binMat,palletWood,K,D,W,S,Y,B,red,sides,rand})
+const annex=buildAnnex({F,T,scene,box,tube,glow,group,plane,sign,line,solid,shadow,openBin,pallet,truck,robot,employee,lineMonitor,texture,range:v=>range=v,round,cube,cyl,flat,softMat,paint,steel,paperMat,labelMat,binMat,K,D,W,S,Y,B,red,sides})
+const extras=buildExtras({nightlights,goods,scene,daylight,finishOf,box,tube,glow,group,plane,sign,logoPlate,solid,shadow,line,texture,range:v=>range=v,round,cube,cyl,paint,timber,paperMat,labelMat,binMat,pallet,employee,K,D,W,S,Y,red})
+const reachTruck=buildReachTruck({goods,scene,daylight,machine,box,tube,glow,group,sign,logoPlate,line,shadow,range:v=>range=v,round,cube,cyl,palletWood,pallet,employee,K,D,W,S,Y})
+const mobileRacks=buildMobileRacks({box,tube,glow,group,sign,logoPlate,line,solid,shadow,range:v=>range=v,round,cube,employee,texture,plane,paperMat,labelMat,binMat,panel,K,D,W,S,Y})
+const washer=buildWasher({T,scene,cam,steel,box,tube,glow,group,sign,line,solid,shadow,range:v=>range=v,round,cube,employee,texture,plane,binMat,displayBack,K,D,W,S,Y})
+const baler=buildBaler({box,tube,glow,group,sign,line,solid,shadow,range:v=>range=v,round,cube,employee,texture,plane,paperMat,displayBack,steel,panel,K,D,W,S,Y})
+const longGoods=buildLongGoods({box,tube,glow,group,sign,line,solid,shadow,fence,range:v=>range=v,round,cube,employee,texture,plane,paperMat,glass,steel,K,D,W,S,Y})
+const freezer=buildFreezer({T,daylight,scene,cam,box,tube,glow,group,sign,line,solid,shadow,range:v=>range=v,round,cube,employee,texture,plane,paperMat,steel,K,D,W,S,Y})
+const heavyLift=buildHeavyLift({T,box,tube,glow,group,sign,line,solid,shadow,range:v=>range=v,round,cube,employee,texture,plane,paperMat,timber:palletWood,steel,K,D,W,S,Y})
+const training=buildTraining({truck,box,tube,glow,group,sign,line,solid,shadow,range:v=>range=v,round,cube,employee,texture,plane,paperMat,timber:palletWood,K,D,W,S,Y})
+const pickCell=buildPickCell({box,tube,glow,group,sign,logoPlate,line,solid,shadow,range:v=>range=v,round,texture,plane,employee,displayBack,daylight,K,D,W,S,Y})
+const amadeus=buildAmadeus({goods,scene,daylight,box,tube,glow,group,sign,logoPlate,line,solid,shadow,range:v=>range=v,round,texture,plane,pallet,employee,displayBack,K,D,W,S,Y})
+const routeTrain=buildRouteTrain({scene,daylight,machine,box,tube,glow,group,sign,logoPlate,line,solid,shadow,range:v=>range=v,round,cube,cyl,tote,employee,K,D,W,S,Y})
+const pocketSorter=buildCarrier({scene,box,tube,glow,group,sign,logoPlate,line,solid,shadow,range:v=>range=v,round,texture,plane,employee,daylight,finishOf,K,D,S,Y})
+const service=buildService({scene,box,tube,glow,group,sign,line,solid,shadow,range:v=>range=v,round,cube,cyl,paint,labelMat,finishOf,employee:(p,i)=>{const z=zone;zone=0;const r=employee(p,i,undefined,true);zone=z;return r},machine,daylight,texture,plane,K,D,W,S,Y})
+landscape.outdoors.push(...extras.outdoors)
+buildWear({T,scene,daylight,texture,rand,NORTH})
+//@step 94 Zusammenbau
+guides()
+assemble();goods.gather(scene)
+const governor=new Governor(firstLevel(r.getContext?.()),handheld()?2:4),modeLabel=document.querySelector('#mode')
+const label=text=>document.body.classList.contains('touch')===true?text.replace(/^(F\d|[A-Z↵<.])\s+/,''):text
+let deck=false,bridge=false,keys={},yaw,pitch,steps=0,drag=false
 const spots=[
- [-5.55,-16.756,-1.451,.072], [6.8,8.04,.89,.098], [3.79,22.034,.542,-.544],
- [-63,-9,1.214,-.021],[60.8,30,-1.351,-.05],
- [28.958,45.435,-.226,.071],[-48.6,10.7,2.96,-.223],[-.148,52.66,-2.293,-.045],
+ [-5.6,-13.6,.03,.05], [6.85,5.2,1.15,.06], [3.79,22.034,.40,-.19],
+ [-62.5,-28.6,1.2,.05],[71.5,28.4,-1.10,.0],
+ [31,45.6,.05,.06],[-48.6,10.7,2.96,-.223],[3,15,-2.75,.02],
  [28,9.22,1.166,-.195],[-21,37.45,-.914,.139],
- [29.57,72.441,1.689,.142],[40.071,123.993,1.098,-.21],[56.684,110.11,-1.856,-.117],[-99.22,66.51,-1.195,-.491]
+ [31,70.5+NORTH,1.75,.08],[36.5,121.8+NORTH,1.05,-.05],[56.684,110.11+NORTH,-1.856,-.117],[-99.22,66.51+NORTH,-1.195,-.491],
+ [26,-26.6,1.78,-.1],[59.3,-11.5,-.42,-.09],[-45.8,37.2,-2.3,-.05],[70.1,13.9,3.02,-.02],
+ [48.8,3.4,1.91,.08],[42.4,-1.7,-.874,-.08],[60.6,57.0,1.52,.06],[20.6,-57.8,.80,-.06],[50.05,-31.75,.03,-.16],[47.8,13.7,-2.25,-.03],[57.5,-48.1,.96,-.07],[-74.6,17.6,2.25,-.02],[22.7,28.5,2.33,-.04],[-59.3,18.7,-2.2,-.03],[-30.3,33.6,-2.80,.0],[-1.7,51.0,2.03,-.06]
 ]
 function ground(x,z){
  if(x< -80)return 4.61
- if(deck&&z>=8.46&&z<=10.74&&x>=-54&&x<=64.2)return Math.min(5.6,(64.2-x)*5.6/10.2)
+// The crossover bridge at the pallet line, only once entered from the foot of a stair.
+ if(bridge)return 2.85*T.MathUtils.clamp((4.1-Math.abs(z-35))/2.95,0,1)
+ if(deck&&z>10.74)return 5.612
+ if(deck&&z>=8.46&&z<=10.74&&x>=-54&&x<=stairFoot+.3){
+  const lower=T.MathUtils.clamp((stairFoot-x)/flight,0,1),upper=T.MathUtils.clamp((deckEnd+flight-x)/flight,0,1)
+  return 2.8*(lower+upper)
+ }
  if(z>21.156&&z<22.51&&stations.some(a=>Math.abs(x-a)<2.33))return .157
  return 0
 }
-let plan=false,helpTimer
+let plan=false,helpTimer,touched=false,chilled=false
+const welcome=document.querySelector('#welcome')
 const hud=document.querySelector("#hud"),hint=document.querySelector("#hint")
 let highView=false,closeView=false
 let logistics=false
@@ -2596,17 +3848,44 @@ function visit(i){
  closeView=i===2&&!closeView
  highView=i===8&&!highView
  let target=spots[i]
- if(i===7&&!logistics)target=[15.72,58.44,PI,.113]
+ if(i===7&&!logistics)target=[15.72,18.44,PI,.113]
  if(i===8&&!highView)target=[-52.343,10.215,-2.048,-.234]
  if(i===2&&!closeView)target=[-18.097,24.551,.354,-.078]
  const [x,z,a,b]=target
- setPlan(false);deck=i===8
+ setPlan(false);bridge=false;deck=i===8||i===7
  cam.position.set(x,ground(x,z)+1.67,z);yaw=a;pitch=b;steps=0
 }
 visit(1)
+// The guided flight counts as a followed view: robots and people take no notice of it.
+let hudWas=false
+let ftfShown=0
+// Cues of the flight: each station is shown at work. The local stations run ahead unseen
+// while the picture is dark; for the big machines the busiest one is chosen.
+let shipShown=annex.flow.fork1,shuttleShown=orders[0],laneShown=inventory.lanes[0]
+const ahead=(m,when)=>{for(let i=0;i<4000&&!when();i++)m.step(.05,null)}
+const busiest=manual=>{const rest=l=>l.crane&&l.crane.start<inventory.time&&Stock.cranePose(l,inventory.time)[0]<17?Math.min(12,l.crane.seat-inventory.time):-9;for(let i=0;i<1500&&!inventory.lanes.some(l=>l.manual===manual&&rest(l)>9);i++)inventory.advance(.1);laneShown=inventory.lanes.filter(l=>l.manual===manual).sort((a,b)=>rest(b)-rest(a))[0]}
+const cues={
+ cold:()=>ahead(freezer,()=>freezer.store.job?.hood===0),
+ crane2:()=>ahead(heavyLift,()=>heavyLift.lift.state==='Fährt zur Waage'&&heavyLift.lift.now?.follow),
+ grip:()=>ahead(pickCell,()=>pickCell.cell.held),
+ press:()=>ahead(mobileRacks,()=>mobileRacks.racks.now?.press!==undefined),
+ flexi(){shuttleShown=orders.filter(r=>r.age<-9.4).reduce((a,b)=>b.age>a.age?b:a)},
+ ship(){const m=annex.flow,near=q=>q.x>64&&q.x<77.5&&q.z>-1&&q.z<21;shipShown=[m.fork1,m.handler,m.runner2,m.loader].filter(q=>q&&near(q)).sort((a,b)=>!!b.load-!!a.load)[0]??m.fork1},
+ crane:()=>busiest(false),vna:()=>busiest(true)
+}
+const alongLane=p=>{const l=laneShown,q=Stock.cranePose(l,inventory.time);p[0]+=q[0];p[1]+=.75*Math.max(0,q[1]-.94);p[2]+=l.z+NORTH}
+const tour=buildTour({document,cam,tracks:{ship:p=>{if(p[0]<50){p[0]+=Math.min(shipShown.x,78);p[2]+=shipShown.z}else{p[0]+=.45*(Math.min(shipShown.x,74)-p[0]);p[2]+=.45*(shipShown.z-p[2])}},crane:alongLane,vna:alongLane,flexi:p=>{const q=F.totePose(shuttleShown.o,shuttleShown.age);p[0]+=q[0];p[1]+=q[1];p[2]+=q[2]},train:p=>{const q=routeTrain.at(routeTrain.m.s+p[0]),w=p[2];p[0]=q[0]+w*Math.cos(q[2]);p[2]=q[1]-w*Math.sin(q[2])},ftf:p=>{const q=amadeus.trucks[ftfShown];p[0]+=q.x;p[2]+=q.z},drone:p=>{const q=service.drone().at;for(let i=0;i<3;i++)p[i]+=q[i]}},prepare:{...cues,drone:()=>service.launch(),ftf(){ftfShown=amadeus.trucks[0].steps.length>4||amadeus.trucks[1].steps.length<5?0:1}},start(){hudWas=hud.hidden;hud.hidden=true},finish(){hud.hidden=hudWas;if(follow&&!tracked&&!freight)guideCamera(false)}})
+function flyTour(){
+ if(tour.on)return tour.end()
+ if(tracked||freight)stopWatch()
+ welcome.hidden=true;setPlan(false);document.body.classList.remove('menu');guideCamera(true);tour.begin()
+}
 const el=r.domElement,map=document.querySelector('#map').getContext('2d')
+let large=false
 function setPlan(show){
  plan=show;keys={};drag=false
+ document.querySelector('#planButton').textContent=show?'Schliessen':'Plan'
+ large=show&&map.canvas?.clientWidth<480
  hud.classList.toggle('expanded',plan)
  if(show){
   hud.hidden=false
@@ -2615,6 +3894,7 @@ function setPlan(show){
 }
 for(let j=0;j<spots.length;j++)document.querySelector('#dest'+j).onclick=()=>visit(j)
 function toggleWatch(){if(tracked||freight)stopWatch();else watch(1)}
+document.querySelector('#flight').onclick=()=>flyTour()
 document.querySelector('#pallet').onclick=()=>observeFreight('pallet')
 document.querySelector('#case').onclick=()=>observeFreight('case')
 document.querySelector('#dispatch').onclick=()=>observeFreight('order')
@@ -2629,56 +3909,217 @@ document.querySelector('#start').onclick=toggleWatch
 document.querySelector('#pickNow').onclick=()=>watch(3)
 document.querySelector('#ride').onclick=()=>watch(4)
 document.querySelector('#lids').onclick=()=>watch(5)
-const sound=hallSound(document.querySelector('#sound'))
+// Sounds that do not come from the material flow: weather, reach truck, route train.
+const sound=hallSound(document.querySelector('#sound'),e=>{
+ const out=[],yardside=Math.abs(e.x)>80,m=reachTruck.m,q=routeTrain.m,v=Math.abs(m.speed||0),idle=m.wait>0
+ if(day.wet.value)out.push(['rain','rain',e.x,e.y+3,e.z,yardside?1.15:.12,1])
+ out.push(['reach',m.key==='lift'||m.key==='reach'?'ram':'motor',m.x,1,m.z,idle?.04:m.key==='lift'?.62:.18+.26*v,m.key==='lift'?.86:.62+.3*v])
+ if(q.v>.03)out.push(['train','carrier',q.x,.4,q.z,.30+.34*q.v,.55+.28*q.v],['trailer','clack',...(p=>[p[0],.2,p[1]])(routeTrain.at(q.s-4)),.05*q.v,.7+.2*q.v])
+ else if(q.swap)out.push(['rollers','line',q.x+(q.stop?-4:4),.8,q.z,.42,1.08])
+ for(const q of amadeus.trucks){const v=Math.abs(q.v)+.5*Math.abs(q.spin);if(q.now&&(v>.02||q.key==='lift'))out.push(['ftf'+q.n,q.key==='lift'?'ram':'motor',q.x,.6,q.z,q.key==='lift'?.40:.12+.20*v,q.key==='lift'?.95:.80+.3*v])}
+ {const q=mobileRacks.racks,s=Math.max(...q.v.map(Math.abs));if(s>.004)out.push(['racks','motor',mobileRacks.at[0],.3,mobileRacks.at[1],.30+2*s,.52+2*s])}
+ {const m=training.practice.truck,v=Math.abs(m.v);out.push(['practice','motor',m.x,.6,m.z,.12+.28*v,.60+.38*v]);if(training.practice.leg?.len<0&&v>.1&&fleetTime%.94<.34)out.push(['practiceback','alarm',m.x,1.5,m.z,.15])}
+ {const h=heavyLift.lift,c=h.crane,v=Math.hypot(c.vx,c.vz);if(v>.02)out.push(['bridge','motor',c.x,4.7,c.z,.16+.5*v,.55+.7*v]);if(Math.abs(c.vh)>.01)out.push(['hoist','ram',c.x,4.4,c.z,.42,h.load?.62:.85]);if((h.horn>0||h.halt)&&fleetTime%.5<.25)out.push(['horn','alarm',c.x,4.8,c.z,.20])}
+ if(Math.hypot(e.x-freezer.at[0],e.z-freezer.at[1])<26)out.push(['cooling','air',freezer.at[0],freezer.inside(e.x,e.z)?2.4:4.4,freezer.at[1],freezer.inside(e.x,e.z)?.5:.22,.8]);if(freezer.store.door>.02&&freezer.store.door<.98)out.push(['fastdoor','motor',freezer.door[0],2.4,freezer.door[1],.4,1.5])
+ {const g=longGoods.goods,k=g.truck;if(!g.halt&&k.v>.02)out.push(['loader',g.now?.lift!==undefined||g.now?.reach!==undefined?'ram':'motor',k.x,.8,k.z,.34,.8]);if(!g.halt&&g.saw.phase==='cut')out.push(['saw','motor',longGoods.sawAt[0],1,longGoods.sawAt[1],.62,2.6]);else if(g.saw.phase==='feed')out.push(['feed','line',longGoods.sawAt[0],.9,longGoods.sawAt[1]-2,.2,1.1])}
+ if(['presst','hebt'].includes(baler.baler.phase)&&!baler.baler.halt)out.push(['baler','ram',baler.at[0],1.6,baler.at[1],.5,.7])
+ {const w=washer.washer,m=w.robot;if(w.running)out.push(['washer','motor',washer.at[0],.9,washer.at[1],.42,.85]);if(Math.abs(m.v)>.02)out.push(['carrier','motor',m.x,.2,m.z,.10+.14*Math.abs(m.v),1.2+.5*Math.abs(m.v)])}
+ {const c=pickCell.cell,[a,b]=pickCell.at;out.push(['arm',c.now?.dur>.4&&c.phase!=='sehen'?'ram':'motor',a,1.2,b,c.now?.dur>.4?.16:.04,1.5])}
+ {const f=service.drone();if(f.busy)out.push(['drone','motor',f.at[0],f.at[1],f.at[2],.34,2.35+.2*Math.sin(fleetTime*3)])}
+ if(e.x<-80)out.push(['sweeper','diesel',service.m.x,-.4,service.m.z,.95,1.25],['broom',day.snow.value?'line':'rain',service.m.x,-1,service.m.z,.5,.8])
+ if(Math.abs(e.x-41)<34)out.push(['pouches','clack',Math.max(35,Math.min(46,e.x)),e.z<12?2:3.6,e.z<12?5:Math.max(13,Math.min(28,e.z)),.10,1.9],['chain','line',41,3.6,e.z<12?5:Math.max(13,Math.min(28,e.z)),.20,1.22])
+ return out
+})
+// Live figures above the stations.
+const insight=buildInsight({document,T,cam,visit,anchors:stationFigures({F,inventory,transit,annex,amadeus,racks:Object.assign(mobileRacks.racks,{places:66}),racksAt:mobileRacks.at,cell:pickCell.cell,cellAt:pickCell.at,washer:washer.washer,washerAt:washer.at,baler:baler.baler,balerAt:baler.at,goods:longGoods.goods,goodsAt:longGoods.at,freezer:freezer.store,freezerAt:freezer.at,lift:heavyLift.lift,liftAt:heavyLift.at,practice:training.practice,practiceAt:training.at,north:NORTH})})
+function figures(){const on=insight.toggle();toast(on?'Kennzahlen eingeblendet. Ein Klick auf ein Schild führt zur Station.':'Kennzahlen ausgeblendet.')}
+document.querySelector('#figures').onclick=e=>{figures();e.currentTarget?.blur?.()}
+ride=buildRide({cam,free,toast,vehicles:[
+ {name:'Routenzug',reach:2.6,eye:[.0,2.25,1.35],pose:()=>[routeTrain.m.x,routeTrain.m.z,routeTrain.m.a]},
+ {name:'Schubmaststapler',reach:2.6,eye:[.8,2.85,1.95],step:.6,pose:()=>[reachTruck.m.x,reachTruck.m.z,reachTruck.m.a+PI]},
+ {name:'Seitenstapler',reach:2.7,eye:[-.25,2.15,2.05],step:.7,pose:()=>[longGoods.goods.truck.x,longGoods.goods.truck.z,PI/2]},
+ ...amadeus.trucks.map(m=>({name:'FTF 0'+(m.n+1),reach:2.4,step:1.5,eye:[0,2.75,1.75],pose:()=>[m.x,m.z,m.a]}))]})
+// What visitors may operate themselves. Whatever they stopped is released once they have left.
+const operate=buildOperate({document,cam,toast:s=>toast(s),stations(){
+ if(ride.on)return ride.controls()
+ const out=ride.controls(),R=mobileRacks.racks,c=pickCell.cell,[cx,cz]=pickCell.at
+ for(let k=0;k<R.z.length-1;k++){
+  const at={x:mobileRacks.front,z:R.z[k]+.24,r:2.4},name='Gasse '+(k+1)
+  if(R.fault)out.push({...at,text:R.empty>.4?'Schutzhalt quittieren':null,act:()=>R.acknowledge()?'Quittiert. Die Regale fahren gleich weiter.':'Zuerst muss die Gasse leer sein.'})
+  else if(R.moving||R.wish!==null)out.push({...at,text:null,act:()=>'Die Regale fahren gerade. Bitte warten, bis Grün leuchtet.'})
+  else if(R.open!==k)out.push({...at,text:name+' öffnen',act:()=>R.request(k)?name+' angefordert. Bitte warten, bis Grün leuchtet.':'Die Regale fahren gerade.'})
+ }
+ out.push({x:cx+.3,z:cz+.85,r:2.4,text:c.halt?'Not-Halt entriegeln':'Not-Halt drücken',act(){c.halt=!c.halt;return c.halt?'Der Roboter steht.':'Der Roboter arbeitet weiter.'}})
+ {const g=longGoods.goods;out.push({x:longGoods.panel[0],z:longGoods.panel[1],r:2.2,text:g.halt?'Säge und Stapler einschalten':'Säge und Stapler anhalten',act(){g.halt=!g.halt;return g.halt?'Säge und Seitenstapler stehen.':'Das Langgutlager läuft wieder.'}})}
+ {const b=baler.baler;out.push({x:baler.panel[0],z:baler.panel[1],r:2.2,text:b.halt?'Presse einschalten':'Presse anhalten',act(){b.halt=!b.halt;return b.halt?'Die Presse steht.':'Die Presse läuft wieder.'}})}
+ {const w=washer.washer,m=w.robot;out.push({x:washer.panel[0],z:washer.panel[1]+.3,r:2.2,text:w.halt?'Anlage einschalten':'Anlage anhalten',act(){w.halt=!w.halt;return w.halt?'Die Waschanlage steht.':'Die Waschanlage läuft wieder.'}},{x:m.x,z:m.z,r:1.9,text:Math.abs(m.z-washer.store.z)<2.2?null:m.halt?'Roboter freigeben':'Roboter anhalten',act(){m.halt=!m.halt;return m.halt?'Der Transportroboter steht.':'Der Transportroboter fährt weiter.'}})}
+ for(const m of amadeus.trucks)out.push({x:m.x-.9*Math.sin(m.a),z:m.z-.9*Math.cos(m.a),r:2.3,text:'FTF 0'+(m.n+1)+(m.halt?' freigeben':' anhalten'),act(){m.halt=!m.halt;return 'FTF 0'+(m.n+1)+(m.halt?' steht.':' fährt weiter.')}})
+ return out
+},release(){
+ const far=(x,z)=>Math.hypot(cam.position.x-x,cam.position.z-z)>24
+ if(pickCell.cell.halt&&far(...pickCell.at))pickCell.cell.halt=false
+ if(far(...longGoods.at))longGoods.goods.halt=false
+ if(far(...baler.at))baler.baler.halt=false
+ {const w=washer.washer;if(far(...washer.at))w.halt=w.robot.halt=false}
+ for(const m of amadeus.trucks)if(m.halt&&far(m.x,m.z))m.halt=false
+}})
+// Commands go by the letter on the key (Y and Z differ between layouts), walking by its place.
+const letter=e=>/^[a-z]$/i.test(e.key||'')?'Key'+e.key.toUpperCase():e.code
 onkeydown=e=>{
+ if(e.ctrlKey||e.metaKey||e.altKey)return
+ if((e.code==='Space'||e.code==='Enter')&&e.target?.closest?.('button'))return
  keys[e.code]=true
  if(e.repeat)return
- if(e.code==='KeyT')toggleWatch()
- if(e.code==='KeyP')watch(3)
- if(e.code==='KeyR')watch(4)
- if(e.code==='KeyL')watch(5)
- if(e.code==='KeyX')visit(10)
- if(e.code==='KeyC')visit(11)
- if(e.code==='KeyU')visit(12)
- if(e.code==='KeyI')observeFreight('pallet')
- if(e.code==='KeyJ'){
+ if(!['Tab','Enter','Space','ShiftLeft','ShiftRight'].includes(e.code))welcome.hidden=true
+ const c=letter(e)
+ if(e.code==='Enter'){flyTour();return}
+ if(tour.on){
+  if(e.code==='ArrowRight')tour.skip(1);else if(e.code==='ArrowLeft')tour.skip(-1);else if(!['Space','KeyV','KeyZ','KeyQ','KeyF','Period','IntlBackslash'].includes(e.code)){tour.end();if(e.code==='Escape')return}
+ }
+ if(c==='KeyT')toggleWatch()
+ if(c==='KeyP')watch(3)
+ if(c==='KeyR')watch(4)
+ if(c==='KeyL')watch(5)
+ if(c==='KeyX')visit(10)
+ if(c==='KeyC')visit(11)
+ if(e.code==='Comma')visit(18)
+ if(e.code==='Slash')visit(19)
+ if(e.code==='Backslash')visit(21)
+ if(e.code==='BracketRight')visit(22)
+ if(e.code==='BracketLeft')visit(23)
+ if(e.code==='Quote')visit(24)
+ if(e.code==='Equal')visit(25)
+ if(e.code==='Backquote')visit(26)
+ if(e.code==='Minus')visit(27)
+ if(e.code==='End'){e.preventDefault();visit(29)}
+ if(e.code==='Home'){e.preventDefault();visit(28)}
+ if(e.code==='Semicolon')operate.press()
+ if(e.code==='F10'){e.preventDefault?.();visit(20)}
+ if(c==='KeyU')visit(12)
+ if(c==='KeyI')observeFreight('pallet')
+ if(c==='KeyJ'){
    if(freight?.mode!=='shipping'&&freight?.u.l.manual&&!freight.u.delivered)chips[1].onclick()
    else observeFreight('case')
  }
- if(e.code==='KeyO')observeFreight('order')
- if(e.code==='KeyE')observeFreight('truck')
- if(e.code==='KeyY')observeFreight('wrap')
+ if(c==='KeyO')observeFreight('order')
+ if(c==='KeyE')observeFreight('truck')
+ if(c==='KeyY')observeFreight('wrap')
  if(e.code==='F2'||e.code==='F3'){e.preventDefault();if(e.code==='F2')observeFreight('yard');else visit(13)}
+ if(/^F[6789]$/.test(e.code)){e.preventDefault();visit(8+ +e.code[1])}
  if(e.code==='F4'&&!e.altKey){e.preventDefault();observeFreight('shipping')}
- if(e.code==='KeyZ')sound.toggle()
- if(e.code==='KeyK')observeFreight('container')
- if(e.code==='KeyG'&&(tracked||freight))guideCamera(!follow)
- if(e.code==='KeyB'){
+ if(e.code==='Period')changeMood()
+ if(e.code==='IntlBackslash')figures()
+ if(c==='KeyZ')sound.toggle()
+ if(c==='KeyK')observeFreight('container')
+ if(c==='KeyG'&&(tracked||freight)){if(ended&&!follow)goOn();else guideCamera(!follow)}
+ if(c==='KeyB'){
   if(!tracked||!returnView&&fleetTime>=tracked.at+F.emptyEnd(tracked.i))watch(6)
   else{ returnView=!returnView;guideCamera(true) }
  }
- if(e.code==='KeyN')watch(tracked?.pallet?2:1)
- if(e.code==='KeyV')rate=rate===1?3:rate===3?8:1
+ if(c==='KeyN')watch(tracked?.pallet?2:1)
+ if(c==='KeyV')before=0,rate=rate===1?3:rate===3?8:1
  if(e.code==='Space'){e.preventDefault();paused=!paused}
  if(follow&&['KeyW','KeyA','KeyS','KeyD','Escape'].includes(e.code))guideCamera(false)
  if(/^Digit[0-9]$/.test(e.code))visit((+e.code[5]+9)%10)
- if(e.code==='KeyM')setPlan(!plan)
- if(e.code==='Escape')setPlan(false)
- if(e.code==='KeyH'&&plan)setPlan(false)
- if(e.code==='KeyH')hud.hidden=!hud.hidden
- if(e.code==='KeyQ'){ultra=!ultra;onresize();document.querySelector('#mode').textContent=ultra?'Ultra':'Flüssig'}
- if(e.code==='KeyF')document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()
+ if(c==='KeyM')setPlan(!plan)
+ if(e.code==='Escape'){setPlan(false);if(ride.on)toast(ride.leave()||'')}
+ if(c==='KeyH'&&plan)setPlan(false)
+ if(c==='KeyH'){hud.hidden=!hud.hidden;if(hud.hidden)toast('H: Anzeigen einblenden')}
+ if(c==='KeyQ'){governor.cycle();applyQuality()}
+ if(c==='KeyF')document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()
 }
 onkeyup=e=>keys[e.code]=false
-onblur=()=>{keys={};drag=false}
+onblur=()=>{keys={};drag=false;pull=-1;Object.assign(stick,{id:null,a:0,b:0});gaze.id=null;knob.hidden=true}
 function dragHelp(){hint.textContent='Ziehen oder mit Pfeiltasten umsehen'}
 el.onmousedown=()=>{
+ // With the pointer captured, a click operates what is in reach.
+ if(document.pointerLockElement){operate.press();return}
  if(plan){setPlan(false);return}
- if(follow)guideCamera(false)
+ welcome.hidden=true
+ // A click while the camera follows does nothing. Only a real drag takes over.
+ if(follow){pull=0;return}
+ grab()
+}
+let pull=-1
+function grab(){
  drag=true
  try{if(!el.requestPointerLock)return dragHelp();el.requestPointerLock()?.catch(dragHelp)}catch{dragHelp()}
 }
-onmouseup=()=>drag=false
+onmouseup=()=>{drag=false;pull=-1}
+// Touch: the left thumb walks, the right one looks around.
+const stick={id:null,x:0,y:0,a:0,b:0},gaze={id:null,x:0,y:0},knob=document.querySelector('#stick')
+const touchMode=()=>{
+ if(touched)return
+ touched=true
+ document.body.classList.add('touch')
+ // Key letters mean nothing without a keyboard.
+ for(const b of document.querySelectorAll?.('#start,#pickNow,#ride,#lids,#freight button')||[]){b.full??=b.textContent;b.textContent=label(b.textContent)}
+}
+// A laptop with a touchscreen gets its key hints back as soon as the mouse is used.
+document.addEventListener?.('pointerdown',e=>{
+ if(e.pointerType!=='mouse'||!touched||handheld())return
+ touched=false;document.body.classList.remove('touch','menu')
+ for(const b of document.querySelectorAll('#start,#pickNow,#ride,#lids,#freight button'))if(b.full)b.textContent=b.full
+ document.querySelector('#start').textContent=tracked||freight?'T   Verfolgung beenden':'T   Auftrag verfolgen'
+},true)
+if(handheld())touchMode()
+function touch(e){
+ if(e.type==='touchstart'){touchMode();if(plan){setPlan(false);e.preventDefault();return}}
+ e.preventDefault()
+ for(const t of e.changedTouches){
+  if(e.type==='touchstart'){
+   document.body.classList.remove('menu')
+   if(t.clientX<innerWidth*.45&&stick.id===null){
+    Object.assign(stick,{id:t.identifier,x:t.clientX,y:t.clientY,a:0,b:0})
+    knob.hidden=follow;knob.style.left=t.clientX+'px';knob.style.top=t.clientY+'px';knob.style.setProperty('--x','0px');knob.style.setProperty('--y','0px')
+   }else if(gaze.id===null)Object.assign(gaze,{id:t.identifier,x:t.clientX,y:t.clientY})
+  }else if(e.type==='touchmove'){
+   // While the camera follows an order, a tap does nothing. Only a real drag takes over.
+   if(follow){
+    const from=t.identifier===stick.id?stick:t.identifier===gaze.id?gaze:null
+    if(!from||Math.hypot(t.clientX-from.x,t.clientY-from.y)<14)continue
+    guideCamera(false);from.x=t.clientX;from.y=t.clientY;knob.hidden=from!==stick
+    knob.style.left=t.clientX+'px';knob.style.top=t.clientY+'px'
+   }
+   if(t.identifier===stick.id){
+    const x=t.clientX-stick.x,y=t.clientY-stick.y,far=Math.max(1,Math.hypot(x,y)/46)
+    stick.a=x/far/46;stick.b=-y/far/46
+    knob.style.setProperty('--x',x/far+'px');knob.style.setProperty('--y',y/far+'px')
+   }else if(t.identifier===gaze.id){
+    yaw-=(t.clientX-gaze.x)*.0048;pitch-=(t.clientY-gaze.y)*.0048;gaze.x=t.clientX;gaze.y=t.clientY
+   }
+  }else{
+   if(t.identifier===stick.id){Object.assign(stick,{id:null,a:0,b:0});knob.hidden=true}
+   if(t.identifier===gaze.id)gaze.id=null
+  }
+ }
+}
+for(const k of ['touchstart','touchmove','touchend','touchcancel'])el.addEventListener?.(k,touch,{passive:false})
+const more=document.querySelector('#more')
+more.onclick=()=>{setPlan(false);document.body.classList.toggle('menu');more.setAttribute('aria-expanded',String(document.body.classList.contains('menu')))}
+document.addEventListener?.('click',e=>{if(e.target.closest?.('#freight button:not(.handy),#start,#pickNow,#ride,#lids'))document.body.classList.remove('menu')})
+document.querySelector('#planButton').onclick=()=>{document.body.classList.remove('menu');setPlan(!plan)}
+document.querySelector('#speed').onclick=()=>onkeydown({code:'KeyV'})
+document.querySelector('#hold').onclick=()=>{paused=!paused}
+document.querySelector('#grade').onclick=()=>onkeydown({code:'KeyQ'})
+document.querySelector('#tone').onclick=e=>{sound.toggle();const on=document.querySelector('#sound').getAttribute('aria-pressed')==='true';e.target.textContent=on?'Ton ausschalten':'Ton einschalten';if(!on&&!(globalThis.AudioContext||globalThis.webkitAudioContext))toast('Dieser Browser gibt keinen Ton aus.')}
+// A clicked button gives the keyboard back; a button reached with Tab keeps it.
+document.addEventListener?.('click',e=>{if(e.detail>0)e.target.closest?.('button')?.blur()})
+if(!globalThis.studioImage){
+ welcome.hidden=false
+ document.querySelector('#welcomeFlight').onclick=()=>flyTour()
+ document.querySelector('#welcomeTour').onclick=()=>{welcome.hidden=true;toggleWatch()}
+ document.querySelector('#welcomeWalk').onclick=()=>{welcome.hidden=true}
+ document.querySelector('#welcomeTour').focus?.()
+}
+el.addEventListener?.('webglcontextlost',()=>globalThis.grafikverlust?.())
+// The plan is also a menu: a click near a number goes there.
+document.querySelector('#map').onclick=e=>{
+ if(!plan)return
+ const b=e.target.getBoundingClientRect(),x=((e.clientX-b.left)/b.width*640-320)/2.125,z=((e.clientY-b.top)/b.height*504-252)/2.125+hall.mid
+ const [i,far]=spots.map(([a,c],i)=>[i,Math.hypot(a+3-x,c-1.5-z)]).sort((a,b)=>a[1]-b[1])[0]
+ if(far<640/2.125/b.width*30)visit(i)
+}
 document.onpointerlockerror=dragHelp
 document.onpointerlockchange=()=>{
  clearTimeout(helpTimer)
@@ -2687,20 +4128,47 @@ document.onpointerlockchange=()=>{
  hint.textContent=active?'Esc gibt die Maus frei':'Klicken zum Umsehen'
  if(active)helpTimer=setTimeout(()=>document.body.classList.add('play'),3600)
 }
-onmousemove=e=>{if(!plan&&(document.pointerLockElement||drag)){yaw-=e.movementX*.002;pitch-=e.movementY*.002}}
+onmousemove=e=>{
+ if(pull>=0&&follow&&(pull+=Math.hypot(e.movementX,e.movementY))>14){pull=-1;const flown=tour.on;guideCamera(false);toast(flown?'Rundflug beendet. Enter: nochmals starten':'Kamera gelöst. G: wieder folgen');grab()}
+ if(!plan&&(document.pointerLockElement||drag)){yaw-=e.movementX*.002;pitch-=e.movementY*.002}}
 onresize=()=>{
- cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix()
- r.setPixelRatio(ultra?Math.max(1,Math.min(devicePixelRatio,2880/innerWidth)):Math.min(.85,1600/innerWidth));r.setSize(innerWidth,innerHeight)
+ const page=document.documentElement,wide=page?.clientWidth||innerWidth,tall=page?.clientHeight||innerHeight
+ cam.aspect=wide/tall;cam.updateProjectionMatrix()
+ const level=levels[governor.level]
+ r.setPixelRatio(Math.min(level.dpr*Math.max(1,Math.min(devicePixelRatio,1.5)),level.width/wide));r.setSize(wide,tall)
  const {width:w,height:h}=el
- uniforms.px.value.set(1/w,1/h);uniforms.aspect.value=cam.aspect
- target.setSize(w,h);const quality=ultra?.72:.5;occlusion.setSize(Math.round(w*quality),Math.round(h*quality))
+ post3d.resize(w,h,level)
 }
-onresize()
+function applyQuality(){
+ const level=levels[governor.level]
+ detail=level.detail;probes.fineOn.value=level.fine
+ if(sun.shadow.mapSize.x!==level.shadow){sun.shadow.mapSize.set(level.shadow,level.shadow);sun.shadow.map?.dispose();sun.shadow.map=null}
+ if(post3d.target.samples!==level.samples){post3d.target.samples=level.samples;post3d.target.dispose()}
+ for(const m of [floor,pond])m.getRenderTarget().setSize(level.mirror,Math.round(level.mirror*9/16))
+ r.shadowMap.autoUpdate=level.every===1
+ sun.shadow.radius=(day.night.value?2.6:times[hour].sky.over?4:1)*Math.max(1.5,3.2*level.shadow/3072);shadowBias()
+ modeLabel.textContent=governor.label;document.querySelector('#grade').textContent='Grafik: '+governor.label
+ onresize()
+}
+applyQuality()
 function free(x,z){
- if(cam.position.x< -80)return x>=-117.98&&x<=-80.64&&z>=66.43&&z<=67.77
- if(Math.abs(x)>78.19||z< -62.38||z>158.38)return false
- if(deck)return z>=8.73&&z<=10.47&&x>=-53.76
- if(x>54&&x<64.2&&z>8.24&&z<10.96&&!(x>63.63&&z>=8.73&&z<=10.47))return false
+ if(cam.position.x< -80)return x>=-117.98&&x<=-80.64&&z>=66.43+NORTH&&z<=67.77+NORTH
+ if(Math.abs(x)>78.19||z<hall.from+.62||z>hall.to-.62)return false
+ if(bridge)return Math.abs(x-59.3)<.34
+ if(deck)return z>=8.73&&z<=10.47&&x>=-53.76||Math.abs(x)<(z<11.3?1.05:20.6)&&z>10.4&&z<22.6&&!upper.some(([a,b,w,d])=>Math.abs(x-a)<w/2+.21&&Math.abs(z-b)<d/2+.21)
+ if(x>53&&x<stairFoot+.2&&z>8.24&&z<10.96&&!(x>stairFoot-.6&&z>=8.73&&z<=10.47))return false
+ if(!bridge&&annex.blocked(x,z,cam.position))return false
+ if(!bridge&&extras.blocked(x,z)&&!extras.blocked(cam.position.x,cam.position.z))return false
+ if(!bridge&&routeTrain.blocked(x,z)&&!routeTrain.blocked(cam.position.x,cam.position.z))return false
+ if(!bridge&&training.blocked(x,z)&&!training.blocked(cam.position.x,cam.position.z))return false
+ if(!bridge&&heavyLift.blocked(x,z)&&!heavyLift.blocked(cam.position.x,cam.position.z))return false
+ if(!bridge&&freezer.blocked(x,z)&&!freezer.blocked(cam.position.x,cam.position.z))return false
+ if(!bridge&&longGoods.blocked(x,z)&&!longGoods.blocked(cam.position.x,cam.position.z))return false
+ if(!bridge&&baler.blocked(x,z)&&!baler.blocked(cam.position.x,cam.position.z))return false
+ if(!bridge&&washer.blocked(x,z)&&!washer.blocked(cam.position.x,cam.position.z))return false
+ if(!bridge&&mobileRacks.blocked(x,z)&&!mobileRacks.blocked(cam.position.x,cam.position.z))return false
+ if(!bridge&&amadeus.blocked(x,z)&&!amadeus.blocked(cam.position.x,cam.position.z))return false
+ if(!bridge&&reachTruck.blocked(x,z)&&!reachTruck.blocked(cam.position.x,cam.position.z))return false
  // A bot may have stopped at the stored camera position during a follow
  // shot. In that case, allow steps away from it but never towards it.
  if(z>=-6.78&&z<=14.7&&bots.some(({position:p})=>{
@@ -2711,7 +4179,8 @@ function free(x,z){
 }
 function move(dt){
  if(plan||follow)keys={}
- let a=+!!keys.KeyD-!!keys.KeyA,b=+!!keys.KeyW-!!keys.KeyS
+ if(ride.on&&(keys.KeyW||keys.KeyS||keys.KeyA||keys.KeyD||stick.a||stick.b)){const said=ride.leave();if(said)toast(said);keys={}}
+ let a=+!!keys.KeyD-!!keys.KeyA+stick.a,b=+!!keys.KeyW-!!keys.KeyS+stick.b
  yaw+=dt*1.55*(+!!keys.ArrowLeft-!!keys.ArrowRight)
  pitch=T.MathUtils.clamp(pitch+dt*(+!!keys.ArrowUp-!!keys.ArrowDown),-1.42,1.42)
  let speed=dt*(keys.ShiftLeft||keys.ShiftRight?8:3.37)/Math.max(1,Math.hypot(a,b))
@@ -2724,39 +4193,119 @@ function move(dt){
  }
  steps+=Math.hypot(sx-p.x,sz-p.z)*3.3
 
- if(p.x>=64.2)deck=false
- else if(p.x>63.63&&p.z>=8.73&&p.z<=10.47)deck=true
- p.y=1.67+Math.sin(steps)*.016+ground(p.x,p.z)
+ if(p.x>=stairFoot+.2)deck=false
+ else if(p.x>stairFoot-.6&&p.x<stairFoot+.2&&p.z>=8.73&&p.z<=10.47)deck=true
+ const stair=Math.abs(p.z-35)
+ if(stair>=4.1||p.x< -80)bridge=false
+ else if(stair>3.75&&Math.abs(p.x-59.3)<.34)bridge=true
+ p.y=1.67+Math.sin(steps)*(calm?0:.016)+ground(p.x,p.z)
+ if(ride.on){deck=bridge=false;const d=ride.hold(p);if(d===null){yaw=ride.heading;pitch=-.16}else yaw+=d}
  cam.rotation.set(pitch,yaw,0,'YXZ')
- let id=p.y>2.05?8:p.x< -57?3:p.x>57?4:p.z< -1?0:p.z>=10&&p.z<16&&p.x< -43?6:p.z<11?1:p.z<24.9?2:p.z>49&&Math.abs(p.x)<23?7:p.z<31||Math.abs(p.x)<24?9:5
- if(p.z>=63)id=p.x>53?12:p.z<111?10:11
+ let id=p.y>2.05&&!bridge?p.z>10.9?7:8:p.x< -57?3:p.x>57?4:p.z< -1?0:p.z>=10&&p.z<16&&p.x< -43?6:p.z<11?1:p.z<24.9?2:p.z<31||Math.abs(p.x)<24?9:5
+ if(p.z< -61)id=p.x>53?12:p.z<111+NORTH?10:11
  if(p.x< -80)id=13
- document.querySelector('#zone').textContent='Halle A    /    Zone '+num(id+1)
- document.querySelector('#place').textContent=['SSI Flexi','FastBots','Advanced Pick Station','Wareneingang','Versand','Palettierung','Ladestationen','Leitstand','Besuchergalerie','Sortierung','SSI Exyz','Manuelles Lager','Versand · WA 19','Besuchersteg · Westhof'][id]
- map.clearRect(0,0,640,504);map.save();map.translate(320,252);map.scale(2.125,2.125);map.translate(0,-48)
+ if(p.y<2.05&&p.z>-60&&p.z<-11)id=p.x>60.5||p.x>57&&p.z<-11?15:p.x>12?14:id
+ if(p.y<2.05&&p.z>31&&p.x>-55&&p.x<-23)id=16
+ if(p.y<2.05&&p.z>12.5&&p.z<24.4&&p.x>62&&p.x<79)id=17
+ if(p.y<2.05&&p.x>30&&p.x<48.6&&p.z>3.8&&p.z<31.5)id=18
+ if(p.y<2.05&&p.x>32&&p.x<57&&p.z>-15&&p.z<-3.4)id=19
+ if(p.y<2.05&&p.x>33&&p.x<62&&p.z>53)id=20
+ if(p.y<2.05&&p.x>46.2&&p.x<56&&p.z>-38.5&&p.z<-29)id=22
+ if(p.y<2.05&&p.x>46.6&&p.x<57&&p.z>12&&p.z<22.4)id=23
+ if(p.y<2.05&&p.x>44.9&&p.x<60&&p.z>-57&&p.z<-42)id=24
+ if(p.y<2.05&&p.x<-70.5&&p.z>12&&p.z<31)id=25
+ if(p.y<2.05&&p.x>9.5&&p.x<24&&p.z>26.5&&p.z<45.5)id=26
+ if(p.y<2.05&&p.x>-57.3&&p.x<-46.8&&p.z>17.8&&p.z<30.8)id=27
+ if(p.y<2.05&&p.x>-32.2&&p.x<-23&&p.z>33&&p.z<48)id=28
+ if(p.y<2.05&&p.x>-16.8&&p.x<-1.2&&p.z>49.4&&p.z<57.3)id=29
+ {const cold=freezer.inside(p.x,p.z)&&p.y<2.05;if(cold!==chilled){chilled=cold;document.body.classList.toggle('cold',cold);if(cold)toast('−24 °C. Bitte nicht zu lange bleiben.')}}
+ document.querySelector('#zone').textContent=id===13?'Aussenbereich':'Halle A    /    Zone '+num(id+1)
+ document.querySelector('#place').textContent=['SSI Flexi','FastBots','Pick Station','Wareneingang','Versand','Palettierung','Ladestationen','Leitstand','Besuchergalerie','Sortierung','SSI Exyz','Schmalganglager','Versand · WA 03','Westhof · Steg','Kleinteile und Leergut','Versandpuffer','Packmittel','Tourenrutschen','Taschensorter','Routenzug','Reserveregal','Qualitätsprüfung mit FTF','Piece Picking · Dauertest','Verschieberegal','Behälterwaschanlage','Ballenpresse','Langgutlager','Tiefkühllager','Schwerteile','Staplerschulung'][id]
+ map.clearRect(0,0,640,504);map.save();map.translate(320,252);map.scale(2.125,2.125);map.translate(0,-hall.mid)
  map.fillStyle='#63717e'
  for(let [x,z,w,d] of blocks)map.fillRect(x-w/2,z-d/2,w,d)
- map.strokeStyle='#acc4d4';map.lineWidth=.6;map.strokeRect(-80,-63,160,222)
- map.fillStyle='#bfc9ce';map.fillRect(-54,8.46,118,2.28)
- map.fillStyle='#fff';map.font='bold 5px Arial'
- spots.forEach(([x,z],i)=>map.fillText(i<10?(i+1)%10:i===13?'F3':'XCU'[i-10],x+1,z))
+ map.strokeStyle='#acc4d4';map.lineWidth=.6;map.strokeRect(-80,hall.from,160,hall.length)
+ map.fillStyle='#bfc9ce';map.fillRect(-54,8.46,stairFoot+54,2.28)
+ map.font='3.6px Arial';map.fillStyle='#8fb0c4';map.textAlign='center'
+ if(!large)for(const [t,x,z] of [['PALETTENLAGER',-12,-157.5],['KLEINTEILE',29,-58.5],['LEERGUT',34,-16],['VERSANDPUFFER',69,-59],['PACKMITTEL',-39,33.5],['WERKSTATT',14.6,50],['PAUSE',25,-8],['KONFEKTIONIERUNG',44,-3],['TOURENRUTSCHEN',60,9.4],['VERSAND',70,30.5],['WARENEINGANG',-66,-44]])map.fillText(t,x,z)
+ map.textAlign='left'
+ map.fillStyle='#fff';map.font=large?'bold 10px Arial':'bold 5px Arial'
+ spots.forEach(([x,z],i)=>map.fillText(['1','2','3','4','5','6','7','8','9','0','X','C','U','F3','F6','F7','F8','F9',',','-','F10','#','+','Ü','Ä','´','§',"'",'Pos1','Ende'][i],x+1,z))
+ // Loads, trucks and people of the supporting areas.
+ map.fillStyle='#d9b400';for(const l of annex.flow.loads)map.fillRect(l.x-.6,l.z-.6,1.2,1.2)
+ for(const m of annex.flow.movers){map.fillStyle=m.kind==='fork'?'#ff9a2e':m.kind==='bot'?'#62e6bc':'#ffffff';map.beginPath();map.arc(m.x,m.z,m.kind==='fork'?1.5:1,0,7);map.fill()}
  flowMap()
  map.translate(p.x,p.z);map.rotate(-yaw);map.fillStyle='#ffea00';map.beginPath();map.moveTo(0,-4.52);map.lineTo(3.08,3.12);map.lineTo(0,1.85);map.lineTo(-3.08,3.12);map.fill();map.restore()
 }
-let last=performance.now(),time=10.86
+let last=performance.now(),time=10.86,frames=0
 function frame(now){
+ if(governor.sample(now-last))applyQuality()
+ if(++frames%Math.max(2,levels[governor.level].every)===1)r.shadowMap.needsUpdate=true
  let dt=Math.min(.08,(now-last)/1000);last=now;time+=dt
- const visitor=!follow&&!deck&&cam.position.z>-7&&cam.position.z<15?cam.position:null
- inventory.advance(paused?0:dt*rate);wing.update();control.update(inventory)
+ const visitor=!away()&&cam.position.z>-7&&cam.position.z<15?cam.position:null
+ inventory.advance(paused?0:dt*rate);landscape.sway(time);weather.follow(cam.position,time);room.update(time);wing.update();insight.update(dt,innerWidth,innerHeight,touched,hud.hidden||tour.on||follow);operate.update(!follow&&!tour.on&&!deck&&!bridge&&!plan);control.update(inventory)
  advanceFleet(paused?0:dt*rate,visitor);updateOrders(fleetTime)
+ // Say so before the whole plant waits for somebody standing in the lane.
+ inLane=visitor&&!paused&&transit.vehicles.some(v=>v.blocked&&Math.hypot(v.x-visitor.x,v.z-visitor.z)<1.8)?inLane+dt:Math.max(0,inLane-dt*.25);if(inLane>6){inLane=-40;toast('Du stehst im Fahrweg der FastBots. Bitte einen Schritt zur Seite gehen.')}
  move(dt)
  if(tracked)focusLoad()
  if(freight)focusFreight()
- animate(fleetTime);draw();showProgress()
+ if(tour.on){if(!follow||tracked||freight)tour.end();else tour.step(dt)}
+ animate(fleetTime)
+ if(!probed&&scene.environment&&(texturesReady()||frames>200)){probed=1;captureProbes()}
+ else if(duePhotos.length&&(turning||frames%8===0))captureProbe(duePhotos.shift())
+ draw(dt);showProgress()
  sound.frame(cam,bots,transit,inventory,fleetTime,steps,paused,follow,!!(keys.KeyW||keys.KeyA||keys.KeyS||keys.KeyD))
  requestAnimationFrame(frame)
 }
-fleetUpdates.forEach(fn=>fn(fleetTime));frame(last)
+// Thousands of groups only carry positions for instanced parts. The renderer
+// need not visit them in each of its passes; refresh() still does.
+function prune(o){
+ const keep=[],bare=[]
+ for(const c of o.children)(prune(c)?keep:bare).push(c)
+ if(keep.length||o.isMesh||o.isLight||o.isLine||o.isPoints||o.isBone||o===scene){
+  if(bare.length){o.children=keep;for(const c of bare)c.traverse(x=>loose.list.push(x))}
+  return true
+ }
+ return false
+}
+prune(scene)
+{
+ // Moving parents that also draw something themselves join the list; for them
+ // refresh() has already done the work and the second look costs nothing.
+ const index=new Map(loose.list.map((o,i)=>[o,i]))
+ for(const d of dynamic){
+  const n=d.runs.length,total=d.runs.reduce((a,b)=>a+b.n,0)
+  const flat={slot:new Int32Array(n),size:new Int32Array(n),first:new Int32Array(n),at:new Int32Array(n).fill(-1),seen:new Int32Array(n).fill(-1),local:new Float32Array(total*16),color:new Float32Array(total*3)}
+  let first=0
+  d.runs.forEach((run,i)=>{
+   if(!index.has(run.parent)){index.set(run.parent,loose.list.length);loose.list.push(run.parent)}
+   flat.slot[i]=index.get(run.parent);flat.size[i]=run.n;flat.first[i]=first
+   flat.local.set(run.local,first*16);flat.color.set(run.color,first*3);first+=run.n
+  })
+  d.runs=flat
+ }
+ const n=loose.list.length
+ // A part is hidden together with the group it hangs on.
+ loose.up=Int32Array.from(loose.list,(o,i)=>{for(let p=o.parent;p;p=p.parent){const k=index.get(p);if(k!==undefined&&k<i)return k}return -1})
+ loose.rest=new Uint8Array(n);loose.shown=new Uint8Array(n);loose.version=new Uint32Array(n)
+ loose.now=new Float32Array(n*16);loose.past=new Float32Array(n*16);loose.moved=new Int32Array(n).fill(-1)
+ for(const k of 'xyz')loose[k]=new Float32Array(n)
+}
+// Lets the graphics driver translate all shaders side by side before the first picture.
+async function warm(report){
+ r.debug.checkShaderErrors=!!globalThis.studioImage
+ const wait=ms=>new Promise(done=>setTimeout(done,ms)),limit=performance.now()+60000
+ r.setRenderTarget(post3d.target);r.compile(scene,cam);post3d.compile();r.setRenderTarget(null)
+ for(;;){
+  const list=r.info.programs,ready=list.filter(p=>p.isReady()).length
+  report(ready/list.length)
+  if(ready===list.length&&texturesReady()||performance.now()>limit)break
+  await wait(25)
+ }
+}
+//@warm
+fleetUpdates.forEach(fn=>fn(fleetTime));last=performance.now();frame(last)
 
 
 

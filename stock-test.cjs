@@ -47,7 +47,7 @@ assert(tilt>.04&&angle>.1)
 const sampleOrder={l:{z:0,manual:true},sku:0,out:0,go:Infinity,state:'output'}
 let separation=Infinity
 for(let k=0;k<3800;k++){
- const t=10+k/100
+ const t=S.pickAt+k/100
  const poses=Array.from({length:4},(_,i)=>S.casePose(sampleOrder,t,i))
  for(let i=0;i<4;i++)for(let j=0;j<i;j++){
    const a=poses[i],b=poses[j]
@@ -66,7 +66,7 @@ const inventory=new S.Inventory()
 let peak=0,close=1e6,maxUnits=0,checks=0
 const seen=new Set(),placed=new Set(),incoming=new Set(),slots=new Set(),states=new Set()
 const last=new Map()
-for(let i=0;i<18000;i++){
+for(let i=0;i<34000;i++){
   const t=inventory.time
   maxUnits=Math.max(maxUnits,inventory.units.size)
   const loads=[]
@@ -112,7 +112,7 @@ for(let i=0;i<18000;i++){
         const grip=S.containerHead(u,t)
         assert(Math.hypot(a[0]-grip[0],a[1]+.336-grip[1],a[2]-grip[2])<1e-6)
       }
-      const s=t-u.out-10-j*S.pickPeriod
+      const s=t-u.out-S.pickAt-j*S.pickPeriod
       if(s>=0&&s<3.72)assert.deepEqual(a,S.worker(u,t).item)
     }
   }
@@ -127,7 +127,7 @@ for(let i=0;i<18000;i++){
 }
 console.log('Pallet checks',checks,{peak,close,maxUnits,orders:seen.size,slots:slots.size},inventory.stats)
 assert(peak>2&&maxUnits<78&&close>.01&&states.size===5)
-assert(inventory.stats.shipped>40&&inventory.stats.empties>12&&inventory.stats.delayed>0&&inventory.stats.holds>5)
-assert([...incoming].filter(id=>placed.has(id)).length>35)
+assert(inventory.stats.shipped>32&&inventory.stats.empties>12&&inventory.stats.delayed>0&&inventory.stats.holds>5)
+assert([...incoming].filter(id=>placed.has(id)).length>28)
 assert(36+inventory.stats.arrivals-inventory.stats.shipped===[...inventory.units].filter(u=>!u.delivered).length)
 console.log('Stock, reservations, gripper contact, merge spacing and replenishment OK')

@@ -1,6 +1,6 @@
-// Test the rendered arm, glove and panels against the station in local metres.
+// Test both rendered arms, hands and panels against the station in local metres.
 module.exports=function mechanics({F,T,assert,operators}){
- const g=operators[5],{hand,goal,arm,shoulder,update,fingers}=g.userData
+ const g=operators[5],{joints,update,body,stance}=g.userData
  const gaps={},V=T.Vector3
  function record(k,d,q){
    if(!gaps[k]||gaps[k].d>d)gaps[k]={d,q}
@@ -16,7 +16,7 @@ module.exports=function mechanics({F,T,assert,operators}){
  const v=new V(),rot=new T.Quaternion().setFromAxisAngle(new V(1,0,0),-F.pickAngle)
  for(const n of [40,41,42]){
    const o=F.order(5,n)
-   let last
+   let last,held
    for(let j=0;j<=600;j++){
     const q=24+j/100
     update(o.at+q)
@@ -25,26 +25,25 @@ module.exports=function mechanics({F,T,assert,operators}){
     const panels=[wall(0,1.144,20.65,3.192,.09,.104),wall(0,.796,21.108,3.206,.406,.129),
       wall(.89,2.04,20.334,.714,.44,.068),...sides(pose[0]-o.sx,pose[1]+.019,pose[2],.534,.245,.357,.006).slice(1)]
     for(let m=o.first;m<n;m++)panels.push(wall(pose[0]-o.sx+F.order(o.i,m).offset,pose[1]+.095,pose[2],.142,.152,.186))
-    function check(pt,r,k){
-      v.copy(pt).add(base)
-      for(const b of panels)record(k+'-carton/worktop',b.distanceToPoint(v)-r,q)
-      v.y-=F.pickY;v.z-=F.pickZ;v.applyQuaternion(rot)
-      for(const b of totes)record(k+'-tote',b.distanceToPoint(v)-r,q)
-    }
-    for(let u=0;u<=20;u++){
-      check(goal.clone().lerp(arm.position,u/20),.038+.017*Math.min(1,u/14),'forearm')
-      check(arm.position.clone().lerp(shoulder,u/20),.054+.028*Math.sin(u/20*Math.PI),'sleeve')
-    }
-    for(const side of [-1,1])for(const finger of fingers){
-      for(const h of [-.064,-.028,.006])check(new V(finger.position.x,h,side*.047).applyQuaternion(hand.quaternion).add(hand.position),.0055,'finger')
-      for(const h of [-.016,.016])check(new V(.065*Math.sign(finger.position.x),h,side*.049).applyQuaternion(hand.quaternion).add(hand.position),.003,'palm')
-    }
-    record('reach',.588-shoulder.distanceTo(goal),q)
-    record('elbow below shoulder',shoulder.y-arm.position.y,q)
-    assert(Math.abs(g.userData.body.rotation.x)<.16)
-    assert(Math.abs(g.userData.stance.position.z-21.413)<1e-6)
-    if(last)record('elbow motion',.04-last.distanceTo(arm.position),q)
-    last=arm.position.clone()
+    joints.forEach(({arm,shoulder,goal},side)=>{
+     const name=side?'right ':'left '
+     function check(pt,r,k){
+       v.copy(pt).add(base)
+       for(const b of panels)record(name+k+'-carton/worktop',b.distanceToPoint(v)-r,q)
+       v.y-=F.pickY;v.z-=F.pickZ;v.applyQuaternion(rot)
+       for(const b of totes)record(name+k+'-tote',b.distanceToPoint(v)-r,q)
+     }
+     for(let u=0;u<=20;u++){
+       check(goal.clone().lerp(arm.position,u/20),.038+.017*Math.min(1,u/14),'forearm')
+       check(arm.position.clone().lerp(shoulder,u/20),.054+.028*Math.sin(u/20*Math.PI),'sleeve')
+     }
+     record(name+'reach',.588-shoulder.distanceTo(goal),q)
+     record(name+'elbow below shoulder',shoulder.y-arm.position.y,q)
+     if(last)record(name+'elbow motion',.04-last[side].distanceTo(arm.position),q)
+    })
+    last=joints.map(a=>a.arm.position.clone())
+    assert(Math.abs(body.rotation.x)<.16)
+    assert(Math.abs(stance.position.z-21.413)<1e-6)
     if(q>=26&&q<=F.releaseTime){
       const sku=F.articlePose(o,q)
       const quat=new T.Quaternion().setFromAxisAngle(new V(1,0,0),sku[3]||0)
@@ -54,10 +53,14 @@ module.exports=function mechanics({F,T,assert,operators}){
         v.y-=F.pickY;v.z-=F.pickZ;v.applyQuaternion(rot)
         for(const wall of rims)record('article-tote',wall.distanceToPoint(v)-.001,q)
       }
-      const ref=F.above(sku,.096)
-      const delta=hand.position.clone().add(g.position).distanceTo(new V(...ref))
-      if(q<=F.dropTime)assert(delta<.00001,'article detached at '+q+' / '+delta)
-      else assert(Math.abs(sku[1]-(.909+4.905*((F.releaseTime-F.dropTime)**2-(q-F.dropTime)**2)))<1e-6)
+      // Both wrists keep their place on the article until it is released.
+      const grip=joints.map(a=>a.goal.clone().add(g.position).sub(new V(...sku)).applyQuaternion(quat.clone().invert()))
+      if(q<=F.dropTime-.03){
+        assert(Math.abs(grip[0].x+grip[1].x)<1e-5,'hands not centred on article at '+q)
+        if(held)grip.forEach((p,k)=>assert(p.distanceTo(held[k])<1e-5,'article detached at '+q))
+        held=grip
+      }
+      if(q>F.dropTime)assert(Math.abs(sku[1]-(.909+4.905*((F.releaseTime-F.dropTime)**2-(q-F.dropTime)**2)))<1e-6)
     }
    }
  }
