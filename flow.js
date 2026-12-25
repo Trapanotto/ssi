@@ -1,3 +1,4 @@
+import {BoxDoor,PalletDoor,leg,legTime,boxPeriod,pause,early,inFront} from './loading.js'
 // One continuous, clocked flow. All offsets are seconds relative to the
 // front lift accepting the load. Distances and elevations are in metres.
 // Twelve shuttle aisles, each with its lifts and one pick station. Every third of
@@ -26,7 +27,8 @@ export const rearTime=i=>-36-dwellCycle-(8.4+i*5.6)/speed
 // Reusable totes on a closed circuit. The 12 departures share one return
 // conveyor. At the splitter a tote enters one of three feed lanes, three seconds apart.
 // Map the return slot to the outbound slot without changing the carrier ID.
-export const poolSize=60
+// A multiple of eight: every rendering slot always holds the same place on its pallet.
+export const poolSize=64
 export const dockZ=i=>-35+10*mod(i,3)
 export const inlet=i=>dockZ(i)+1.64
 export const splitX=-74.2, fillX=-69.4, rackFeed=-61.6
@@ -137,17 +139,43 @@ function planLine(k){
 export const plans=packs.map((_,k)=>planLine(k))
 export const packingTicket=(i,n)=>plans[i%lines].input[mod(3*n+Math.floor(i/lines),24)]
 const palletDelay=i=>packingTicket(i,7).delay
+// While the trailer at one parcel door is exchanged, the sorter sends its cartons to the other.
+const sorted=(i,n)=>{const {part,count,lag}=lineItem(i,n);return arrival(i,n)+sortTime(i)+lag+packingTicket(i,n-part+count-1).delay}
+const opened={25:2400+pause,45:240+pause}
+function doorOf(i,n){
+ const door=discharge(i);if(door===35)return door
+ return mod(sorted(i,n)+(47.8-door+24)/speed-opened[door],boxPeriod)>=boxPeriod-pause?70-door:door
+}
+const bays={}
+export function boxDoor(z){
+ if(bays[z])return bays[z]
+ const list=[]
+ for(let i=0;i<lanes;i++)if(i%lines!==3)for(let n=0;n<boxPeriod/12;n++){
+  const item=lineItem(i,n)
+  if(item.terminal&&chuteOf(i,n,item.slot)<0&&doorOf(i,n)===z)list.push({key:i*1000+n,s:mod(sorted(i,n)+(47.8-z)/speed-opened[z]+early,boxPeriod)-early})
+ }
+ return bays[z]=new BoxDoor(z,opened[z],list,speed,62)
+}
+const boxKey=(i,n)=>i*1000+mod(n,boxPeriod/12)
+let bay35
+// Departure of a pallet from the second strap, counted from the moment it is complete.
+const bound=cell=>10+release(cell)+legs(cell).reduce((s,d)=>s+legTime(d),0)+2*strapTime
+export function palletDoor(){
+ return bay35??=new PalletDoor(strapX-strapAt[1],cells.map((c,k)=>loadEpoch(k)+bound(c)),420)
+}
 export function order(i,n){
  const item=lineItem(i,n),{part,count,lag}=item,first=n-part,last=first+count-1
  const cell=cells[Math.floor(i/lines)],pallet=i%lines===3,ticket=packingTicket(i,last)
  const shift=lag+ticket.delay,sortAt=sortTime(i)+shift,gripAt=sortAt+9.5
  const loadedAt=pallet?gripTime(i)+(7-mod(n,8))*12+palletDelay(i):0
  const chute=chuteOf(i,n,item.slot)
- const end=pallet?loadedAt+10+lineEnd(cell):chute>=0?sortAt+(47.8-chuteZ[chute])/speed:sortAt+(47.8-discharge(i)+24)/speed
+ const door=doorOf(i,first+count-1)
+ // A pallet ends at its place in the trailer, a carton in the hands of the loader.
+ const end=pallet?palletDoor().end(Math.floor(i/lines),arrival(i,n)+loadedAt+bound(cell))-arrival(i,n):chute>=0?sortAt+(47.8-chuteZ[chute])/speed:sortAt+(47.8-door)/speed+boxDoor(door).stay(boxKey(i,first+count-1))
  return {...item,i,n,first,last,id:manifestId(i,n),unit:String(1001+toteID(i,n)),receipt:palletStart(i,n),
   unitIndex:Math.round((arrival(i,n)+fillAt(i)-palletStart(i,n))/3),article:4820+mod(i*7+n,28),ticket,
   start:palletStart(i,n)-22-arrival(i,n),at:arrival(i,n),end,cartStart:22-part*12,packAt:packTime(i)+lag,sortAt,gripAt,loadedAt,
-  x:-53.2+i*5.6,sx:-42+i*5.6,bin:bayAt(i,n),level:levels[mod(n,4)],top:level(levels[mod(n,4)]),cell,pack:packs[i%lines],door:discharge(i),chute,pallet,bot:i*3+mod(-n,3)}
+  x:-53.2+i*5.6,sx:-42+i*5.6,bin:bayAt(i,n),level:levels[mod(n,4)],top:level(levels[mod(n,4)]),cell,pack:packs[i%lines],door,chute,pallet,bot:i*3+mod(-n,3)}
 }
 // Find a reservation by its output time. A robot stays parked for empty windows.
 export function cellTask(i,elapsed){
@@ -276,7 +304,7 @@ export function stationPose(sx,t){
 }
 // Keep both bottom edges riding the rollers when crossing a change in slope.
 // The outbound belts reach working height before the telescopic conveyor begins.
-export const rampLength=10.2
+export const rampLength=10.2,returnRamp=8.9
 function dockRamp(x,z,d,length,from,to,half){
  const h=a=>mix(from,to,clamp(a/length))
  const left=h(d-half),right=h(d+half)
@@ -310,7 +338,7 @@ export function totePose(o,t){
  if(d<w)return [sx+1.19-d,4.85,18.3]
  if((d-w)*3.15/speed<23.3)return [-61.6,4.85,18.3-(d-w)*3.15/speed]
  const a=d-w-23.3*speed/3.15
- if(t<splitAt(i))return dockRamp(rackFeed-a,-5,a-.61,11.38,4.85,H,.35)
+ if(t<splitAt(i))return dockRamp(rackFeed-a,-5,a-.61,returnRamp,4.85,H,.35)
  const dest=inlet(nextLane(i)),b=(t-splitAt(i))*3.15
  if(b< -5-dest)return [splitX,H,-5-b]
  return [mix(splitX,fillX,1-feed(1-clamp((b+5+dest)*speed/(3.15*(fillX-splitX))))),H,dest]
@@ -358,23 +386,17 @@ export function armPose(cell,t,slot){
  const y=mix(.815,.529,turn)+1.32*up+.25*(ease(t,5.23,6)-ease(t,11.31,12))
  return [cell+dist*Math.cos(a),y,39.4-dist*Math.sin(a),0,0,0,a,dist]
 }
-export function palletPose(cell,t){
- const z=39.4-4.4*ramp(t,4.65,10)
- return [cell+2.15+lineRun(cell,Math.max(0,t-10)),.36,z]
+export function palletPose(cell,t,loaded){
+ const z=39.4-4.4*ramp(t,4.65,10),out=bound(cell)
+ return [t>out?palletDoor().at(cells.indexOf(cell),loaded+out,loaded+t):cell+2.15+lineRun(cell,Math.max(0,t-10)),.36,z]
 }
 // The full pallet halts twice in the strapping machine, once for each strap.
 export const strapX=56.6,strapAt=[.33,-.33],strapTime=2.6
 // A pallet waits at its cell until the strapping machine has finished the one before.
-const heavy=1,brake=.55,release=cell=>[0,2,8][cells.indexOf(cell)]
+const release=cell=>[0,2,8][cells.indexOf(cell)]
 const legs=cell=>{
- const base=cell+2.15,stops=[...strapAt.map(s=>strapX-s),86]
+ const base=cell+2.15,stops=strapAt.map(s=>strapX-s)
  return stops.map((x,n)=>x-(n?stops[n-1]:base))
-}
-// Heavy load on driven rollers: it accelerates, cruises and brakes on every leg.
-const legTime=d=>d>heavy*heavy/brake?d/heavy+heavy/brake:2*Math.sqrt(d/brake)
-function leg(t,d){
- const T=legTime(d),top=Math.min(heavy,brake*T/2),a=top/brake
- return t<=0?0:t>=T?d:t<a?brake*t*t/2:t>T-a?d-brake*(T-t)**2/2:top*(t-a/2)
 }
 export function lineRun(cell,t){
  let left=t-release(cell),at=0
@@ -385,7 +407,6 @@ export function lineRun(cell,t){
  }
  return at
 }
-export const lineEnd=cell=>legs(cell).reduce((s,d)=>s+legTime(d),release(cell)+2*strapTime)
 // Age of the pallet, counted from its departure, when each strap has been sealed.
 export const strapped=(cell,n)=>legs(cell).slice(0,n+1).reduce((s,d)=>s+legTime(d),release(cell)+n*strapTime)+1.5
 // The receipt of 32 sales units releases one transport pallet. After
@@ -396,11 +417,12 @@ export const deliveryAge=k=>loadEpoch(k)-supplyBase(k)
 export const bridgeX=-63.55
 export const bridgeTurn=k=>103+(bridgeZ-dockZ(k))/speed
 export const lowerAt=k=>bridgeTurn(k)+(cells[k]+2.15-bridgeX)/speed+2.6
-export function supplyPose(k,age){
+export const lowIn=.36
+export function supplyPose(k,age,loaded){
  const z=dockZ(k),target=cells[k]+2.15
  const q=age-deliveryAge(k)
- if(age< -12)return [mix(-86,liftIn,ramp(age,-22,-12)),.94,z]
- if(age< -8)return [liftIn,mix(.94,H,ease(age,-12,-8)),z]
+ if(age< -12)return [mix(inFront,liftIn,ramp(age,-22,-12)),lowIn,z]
+ if(age< -8)return [liftIn,mix(lowIn,H,ease(age,-12,-8)),z]
  if(age< -3.1)return [mix(liftIn,fillX-1.46,ramp(age,-8,-4.8)),H,z]
  if(age<92.9)return [fillX-1.46*(1-ramp(age,-3.1,-1.55)),H,z]
  if(age<94.45)return [fillX+1.46*ramp(age,92.9,94.45),H,z]
@@ -412,11 +434,11 @@ export function supplyPose(k,age){
  if(age<lowerAt(k))return [target,bridgeY,mix(bridgeZ,42.05,ramp(age,lowerAt(k)-2.6,lowerAt(k)))]
  if(q< -90)return [target,mix(bridgeY,.36,ease(q,-96,-90)),42.05]
  if(q< -85)return [target,.36,42.05-2.65*ease(q,-90,-85)]
- return palletPose(cells[k],q)
+ return palletPose(cells[k],q,loaded)
 }
 // 24 articles in the lower layer, 8 on top. The upper ones are taken first.
 export const palletSize=32
-const packed=n=>{const j=n+16;return [(j%6-2.5)*.176,.169+.076+(j<24?.158:0),(Math.floor(j%24/6)-1.5)*.215]}
+export const packed=n=>{const j=n+16;return [(j%6-2.5)*.176,.169+.076+(j<24?.158:0),(Math.floor(j%24/6)-1.5)*.215]}
 // The head travels gently in both directions, because the carton hangs on suction
 // cups. It holds the article from gripped until the release at zero.
 export const gripped=-1.5
@@ -442,7 +464,9 @@ export function incomingArticle(o,t){
 export function palletCarrier(cell,elapsed,m){
  const k=cells.indexOf(cell),t=elapsed-phase(3+k*4)+gripTime(3+k*4)
  const age=mod(t-supplyBase(k)+22-96*(m-2),576)-22
- return age<deliveryAge(k)+10+lineEnd(cell)?supplyPose(k,age):null
+ const now=elapsed-phase(3+k*4)+gripTime(3+k*4),loaded=now-age+deliveryAge(k)
+ if(age<deliveryAge(k))return supplyPose(k,age)
+ return now<palletDoor().end(k,loaded+bound(cell))?supplyPose(k,age,loaded):null
 }
 // Lift control uses both reservations. After a missed slot the platform
 // waits for the next load at its entry height.
@@ -480,14 +504,19 @@ export function cartonPose(o,age){
   if(s<9.5)return [cell-2.15,mix(H,.815,ease(s,1.15,3.22)),47.8-1.56*clamp(s/1.15)-6.84*ramp(s,3.22,9.5)]
   const q=s-9.5
   if(q<3.5)return armPose(cell,q,o.slot)
-  const a=palletPose(cell,age-o.loadedAt)
+  const a=palletPose(cell,age-o.loadedAt,o.at+o.loadedAt)
   return [a[0]+(o.slot%2?.293:-.293),.529,a[2]+(o.slot<2?-.23:.23)]
  }
  if(o.chute>=0)return [chuteX,H,Math.max(chuteZ[o.chute],47.8-s*speed)]
  const a=s*speed-(47.8-door)
  if(a<0)return [62,H,47.8-s*speed]
- return dockRamp(62+a,door,a-.86,rampLength,H,.94,.274)
+ // Along the incline and the booms up to the loader. Cartons wait behind one another.
+ const bay=boxDoor(door),q=bay.rel(o.at+age),c=bay.index.get(boxKey(o.i,o.last)),e=bay.events[c]
+ const x=bay.at(c,e.s+(mod(q-e.s+boxPeriod/2,boxPeriod)-boxPeriod/2))
+ const on=dockRamp(x,door,x-62.86,rampLength,H,.94,.274);on[1]-=sag(x,bay.tip(q));return on
 }
+// Every boom runs a little below the one it slides out of.
+export const sag=(x,tip)=>.028*clamp((x-76.72)/Math.max(1,tip-76.72))
 // Offset in the carrier's local vertical, including pitched and banked sections.
 export function above(p,dy,dx=0){
  const [x,y,z,rx=0,ry=0,rz=0]=p

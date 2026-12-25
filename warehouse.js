@@ -1,3 +1,4 @@
+import {buildDocks} from './docks.js'
 import * as F from './flow.js'
 import {makeCrew} from './crew.js'
 import {counterbalance,machine} from './machines.js'
@@ -15,7 +16,7 @@ import {gate} from './outbound.js'
 import {paintSky,buildLandscape,haze} from './landscape.js'
 import {day,times,applyTime,lampsGLSL,lampSide,buildWeather} from './daytime.js'
 import {operations} from './operations.js'
-import {Governor,levels,firstLevel,handheld} from './quality.js'
+import {picture,stopwatch,Governor,levels,firstLevel,handheld} from './quality.js'
 import {noiseGLSL} from './landscape.js'
 import {buildControlRoom} from './leitstand.js'
 import {buildWing} from './wing.js'
@@ -122,6 +123,8 @@ const loft=new T.Group();loft.position.set(0,...LOFT);scene.add(loft)
 const upper=[]
 let origin=scene,zone=0,raise=0
 function enter(frame){origin=frame;zone=frame.position.z;raise=frame.position.y}
+// Vehicles that are exchanged during operation, by door. Their first group is the trailer.
+const rigs=new Map()
 function group(x=0,y=0,z=0,p=scene){if(p===scene)p=origin;let g=new T.Group();g.position.set(x,y,z);p.add(g);return g}
 function box(x,y,z,w,h,d,c,p=scene,rz=0,geo=cube,m=c===S?steel:paint,rx=0,ry=0){
  if(p===scene||p===origin){p=scene;y+=raise;z+=zone}
@@ -253,7 +256,7 @@ function animate(t){
  for(const {model,p} of workforce)model.cull(pos.setFromMatrixPosition(p.matrixWorld).distanceToSquared(eye))
  goods.follow(eye)
  for(const [mesh,c,dist] of cells)mesh.visible=c.distanceToSquared(eye)<(dist*detail)**2
- for(const [mesh,dist] of smallParts)mesh.visible=pos.setFromMatrixPosition(mesh.matrixWorld).distanceToSquared(eye)<(dist*detail)**2
+ for(const [mesh,dist] of smallParts)mesh.visible=pos.setFromMatrixPosition(mesh.matrixWorld).distanceToSquared(eye)<(dist*Math.max(detail,.85))**2
  for(const [mesh,far] of decals)mesh.layers.set(pos.setFromMatrixPosition(mesh.matrixWorld).distanceToSquared(eye)<far*Math.max(detail,.6)?1:2)
  for(const {mesh,range,runs} of dynamic){
    let count=0,from=-1,to=-1
@@ -343,7 +346,7 @@ function sign(str,x,y,z,w,h,p=scene,ry=0,bg='#fff000',fg='#171b1f',rx=0){
   if(!m.lit){m.lit=true;finishOf.set(m,{slope:.02,rough:.10,dust:0,bevel:0});daylight(m)}
   label.material=m;label.receiveShadow=true
  }
- if(w<2)smallParts.push([label,w*32+8])
+ if(w<2)smallParts.push([label,w*(w>.8?60:32)+8])
  return label
 }
 let shade=texture(128,128,u=>{let g=u.createRadialGradient(64,64,5,64,64,64);g.addColorStop(0,'white');g.addColorStop(1,'transparent');u.fillStyle=g;u.fillRect(0,0,128,128)})
@@ -353,8 +356,15 @@ function below(x,y,z,w,d,p=scene){
  underside??=texture(256,64,(u,a,b)=>{const c=u.createImageData(a,b);for(let i=0;i<a*b;i++){const x=i%a,y=i/a|0,e=q=>{q=Math.min(1,q);return q*q*(3-2*q)};c.data.set([255,255,255,255*e(Math.min(x,a-1-x)/9)*e(Math.min(y,b-1-y)/13)],i*4)}u.putImageData(c,0,0)})
  const a=plane(underside,x,y,z,w,d,p,0,-PI/2,{transparent:true,opacity:.95,color:0x05080c,depthWrite:false});a.renderOrder=3;a.layers.set(1);decals.push([a,150**2]);return a
 }
+const flat=new T.PlaneGeometry().rotateX(-PI/2)
+const softMat=new T.MeshBasicMaterial({map:shade,transparent:true,opacity:.77,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-.65,polygonOffsetUnits:-2})
 function shadow(x,z,w,d,p=scene,color=0x081321,opacity=.77){
  if((p===scene||p===origin)&&color===0x081321&&opacity===.77){blobs.push([x,z+zone,w,d,.014+raise]);return}
+ // Shadows that travel with something share their draw calls as well.
+ if(color===0x081321&&opacity===.77){
+  const before=range,far=26+22*Math.max(w,d);range=far<75?75:far<130?130:220
+  box(x,.014,z,w,1,d,color,p,0,flat,softMat);range=before;return
+ }
  let a=plane(shade,x,.014,z,w,d,p,0,-PI/2,{transparent:true,opacity,color,depthWrite:false,blending:color===0x081321?T.NormalBlending:T.AdditiveBlending});a.renderOrder=3
 }
 
@@ -560,7 +570,7 @@ function captureProbe(k){
  probing=true;for(const o of hidden)o.visible=false
  const auto=r.shadowMap.autoUpdate
  cam.position.set(...probePoints[k]);animate(fleetTime);landscape.sortTrees(cam,k==='yard',detail)
- r.shadowMap.autoUpdate=false;r.shadowMap.needsUpdate=true
+ r.shadowMap.autoUpdate=!!globalThis.studioImage;r.shadowMap.needsUpdate=true;r.shadowMap.needsUpdate=true
  const shot=photograph(r,scene,probePoints[k])
  r.shadowMap.autoUpdate=auto;for(const o of hidden)o.visible=true
  probing=false;cam.position.copy(home);animate(fleetTime);r.shadowMap.needsUpdate=true
@@ -635,7 +645,7 @@ Object.assign(floor.getRenderTarget().texture,{generateMipmaps:true,minFilter:T.
 const reflection=floor.onBeforeRender
 let singles=null
 // The picture in the mirror keeps the projection it was taken with, so it may be a little older.
-const resting=()=>frames>3&&frames%levels[governor.level].every!==0
+const resting=()=>frames>3&&frames%governor.every!==0
 floor.getReflectionCamera(cam).layers.set(0)
 floor.onBeforeRender=function(...args){
  if(probing||Math.abs(cam.position.x)>80)return
@@ -1722,6 +1732,14 @@ for(let s of sides){
 }
 // Elevated parcel spine, measurement portals and packing lines
 const overhead=F.H
+// Check for empty totes: a camera above the line in a slim frame. The totes stay in view.
+function inspection(x,z,y){
+ for(const e of sides)for(const s of sides){box(x+e*.26,y+.42,z+s*.56,.045,1.10,.045,S);box(x+e*.26,y-.10,z+s*.53,.07,.05,.10,D)}
+ for(const e of sides)box(x+e*.26,y+.95,z,.045,.045,1.165,S)
+ for(const s of sides){box(x,y+.95,z+s*.56,.475,.045,.045,S);box(x,y+.16,z+s*.56,.10,.07,.05,K);glow(x,y+.16,z+s*.533,.05,.02,.006,0xff3021)}
+ box(x,y+.99,z,.20,.13,.24,W);tube(x,y+.90,z,.08,.06,.08,K);box(x,y+.90,z,.04,.03,.90,K)
+ for(const e of sides)glow(x+e*.16,y+.922,z,.05,.012,.80,0xf2f7ff)
+}
 function portal(x,z,y){
  for(let s of sides){
   box(x,y+.416,z+s*.581,.64,1.105,.174,W)
@@ -1734,8 +1752,7 @@ function portal(x,z,y){
  lamp(x,y+1.289,z)
 }
 for(let s of sides){
- box(-20.5,overhead-.138,27+s*.478,53,.245,.1,S)
- if(s<0)box(-19.5,overhead+.093,27+s*.478,50,.046,.052,D)
+ box(-20.5,overhead-.29,27+s*.478,53,.22,.1,S)
  for(let x=-44;x<=6;x+=5.5){
   box(x,overhead/2,27+s*.478,.142,overhead,.131,S)
   box(x,.443,27+s*.478,.236,.886,.246,Y)
@@ -1744,9 +1761,6 @@ for(let s of sides){
   shadow(x,27+s*.478,1.251,1.23)
  }
 }
-box(-20.5,overhead-.082,27,53,.131,.886,K)
-range=33
-for(let x=-46.5;x<5.7;x+=.092)tube(x,overhead-.042,27,.082,.859,.082,S,scene,0,PI/2)
 range=300
 for(let x of [-41,-21,1.5])portal(x,27,overhead)
 const packMonitors=[],cellMonitors=[]
@@ -2384,64 +2398,64 @@ function picker(x,i){
 }
 stations.forEach((x,i)=>{picker(x,i)})
 // Contact shadow of moving loads, drawn in one call.
-const softMat=new T.MeshBasicMaterial({map:shade,transparent:true,opacity:.77,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-.65,polygonOffsetUnits:-2})
-const flat=new T.PlaneGeometry().rotateX(-PI/2)
 function gates(s){
  const inner=s<0?[RMA,...Stock.rows.map(z=>z-2.25)]:[Stock.mergeZ]
  return [...inner.map(z=>z+NORTH),...(s<0?[-35,-25,-15,45]:[5,15,25,35,45])]
 }
 function isGate(s,z){return gates(s).includes(z)}
-function openDock(z,s,sea=false){
+function openDock(z,s,sea=false,key=null){
  const g=group(0,0,z);if(s>0)g.rotation.y=PI
+ const live=key||origin===scene&&!sea&&(s>0?[25,35,45].includes(z)?'E'+z:null:[0,1,2].some(k=>F.dockZ(k)===z)?'W'+[0,1,2].find(k=>F.dockZ(k)===z):null)
+ const v=live?group(0,0,0,g):g;if(live){v.userData.turned=true;rigs.set(live,[v])}
  const col=sea?0x225082:[0xe1e3e1,0x2c5a8c,0xc9ccc9,0x8f2f2a,0xe1e3e1,0x3c6b55,0xd3b04a][Math.abs(Math.round(z/10+(s>0?0:3)))%7],depth=sea?12.19:13.62
  const end=-80-depth,mid=-80-depth/2
  // Trailer floor is level with the loading bridge. The yard is 1.2 m lower.
- box(mid,3.532,0,depth,.112,2.704,col,g)
- box(end,1.79,0,.131,3.59,2.654,0x536573,g)
- box(mid,.014,0,depth,.152,2.698,0x56585a,g)
- box(mid,-.24,0,depth,.36,2.18,D,g);below(s>0?-88.0:mid,-1.172,0,s>0?16.8:depth+1,3.5,g)
+ box(mid,3.532,0,depth,.112,2.704,col,v)
+ box(end,1.79,0,.131,3.59,2.654,0x536573,v)
+ box(mid,.014,0,depth,.152,2.698,0x56585a,v)
+ box(mid,-.24,0,depth,.36,2.18,D,v);below(s>0?-88.0:mid,-1.172,0,s>0?16.8:depth+1,3.5,v)
  box(-79.67,4.07,0,.692,1.134,4.482,D,g)
  box(-79.645,.034,0,.89,.112,3.39,S,g)
  for(const k of sides){
-   box(mid,1.788,k*1.324,depth,3.473,.103,col,g)
+   box(mid,1.788,k*1.324,depth,3.473,.103,col,v)
    box(-79.807,1.798,k*1.659,.56,3.596,.718,K,g)
-   for(let j=0;j<(sea?47:16);j++)box(-80.14-j*(sea?.252:.83),1.766,k*1.269,sea?.118:.056,3.38,.054,sea?0x416699:S,g)
-   for(const y of [.29,.84,1.73,2.66])box(mid,y,k*1.224,depth,.087,.04,sea?0x244669:S,g)
+   for(let j=0;j<(sea?47:16);j++)box(-80.14-j*(sea?.252:.83),1.766,k*1.269,sea?.118:.056,3.38,.054,sea?0x416699:S,v)
+   for(const y of [.29,.84,1.73,2.66])box(mid,y,k*1.224,depth,.087,.04,sea?0x244669:S,v)
    for(const x of [-81.62,-82.94,-84.26]){
-     tube(x,-.655,k*1.027,1.071,.476,1.071,K,g,0,PI/2)
-     tube(x,-.655,k*1.262,.608,.056,.608,S,g,0,PI/2)
-     tube(x,-.655,k*1.303,.292,.074,.292,D,g,0,PI/2)
+     tube(x,-.655,k*1.027,1.071,.476,1.071,K,v,0,PI/2)
+     tube(x,-.655,k*1.262,.608,.056,.608,S,v,0,PI/2)
+     tube(x,-.655,k*1.303,.292,.074,.292,D,v,0,PI/2)
    }
-   for(const y of [.047,3.501])box(mid,y,k*1.389,depth,.164,.153,D,g)
+   for(const y of [.047,3.501])box(mid,y,k*1.389,depth,.164,.153,D,v)
    box(-80.752,1.793,k*1.513,1.379,3.35,.102,col,g)
    for(let n=0;n<2;n++)tube(-80.369-n*.65,1.793,k*1.581,.048,3.247,.048,S,g)
    box(-80.016,1.79,1.27*k,.155,3.595,.151,sea?0x1e4775:S,g)
    for(let y of [.186,.754,2.69,3.396])box(-79.918,y,k*1.27,.058,.141,.171,S,g)
    box(-79.01,2.036,k*1.88,.25,4.092,.257,Y,g)
    for(let j=0;j<7;j++)box(-78.875,.185+j*.279,k*1.88,.014,.116,.26,K,g)
-   glow(-78.9,2.49,k*2.214,.094,.13,.14,0x18e761,g)
-   for(let i=0;i<9;i++)glow(-80.333-i*1.46,-.091,1.334*k,.124,.083,.041,0xff9c2a,g)
+   if(!live)glow(-78.9,2.49,k*2.214,.094,.13,.14,0x18e761,g)
+   for(let i=0;i<9;i++)glow(-80.333-i*1.46,-.091,1.334*k,.124,.083,.041,0xff9c2a,v)
  }
  if(s>0){
   // Side underrun guards between landing legs and axles, legs wound up.
-  for(const k of sides){for(const h of [-.62,-.34])box(-87.0,h,k*1.27,4.1,.12,.03,0xb9c0c2,g);for(const x of [-85.1,-87,-88.9])box(x,-.40,k*1.23,.06,.62,.06,0x5b6468,g)
-   box(-89.35,-.36,k*.82,.12,.60,.12,0x4d565b,g);box(-89.35,-.68,k*.82,.24,.04,.24,0x4d565b,g)}box(-89.35,-.42,0,.08,.08,1.8,0x4d565b,g)
+  for(const k of sides){for(const h of [-.62,-.34])box(-87.0,h,k*1.27,4.1,.12,.03,0xb9c0c2,v);for(const x of [-85.1,-87,-88.9])box(x,-.40,k*1.23,.06,.62,.06,0x5b6468,v)
+   box(-89.35,-.36,k*.82,.12,.60,.12,0x4d565b,v);box(-89.35,-.68,k*.82,.24,.04,.24,0x4d565b,v)}box(-89.35,-.42,0,.08,.08,1.8,0x4d565b,v)
   // Tractor unit coupled at the kingpin, one livery per haulier.
-  const cab=group(-91.75,0,0,g),n=Math.abs(Math.round(z/10));cab.add(machine('Tractor',daylight,[0x274a78,0xf1f2ef,0xb3261f,0x4d5a63,0xc9a227,0x1f5a4a][n%6]).clone())
+  const cab=group(-91.75,0,0,v),n=Math.abs(Math.round(z/10));cab.add(machine('Tractor',daylight,[0x274a78,0xf1f2ef,0xb3261f,0x4d5a63,0xc9a227,0x1f5a4a][n%6]).clone())
   for(const k of sides)for(const x of [-3.21,-.15]){const p=machine('Wheel'+k,daylight).clone();p.scale.set(1.64,1.79,1.79);p.rotation.order='YXZ';p.rotation.y=-PI/2;p.position.set(x,-.657,k*1.01);cab.add(p)}
   sign(['ZH','TG','SG','LU','AG','BE'][n%6]+'  ·  '+(214308+n*7919),-4.765,-.166,0,.52,.112,cab,-PI/2,'#ececea','#18232c')
  }
  // Leveller: flush with the floor at the hinge, rising to the trailer bed.
  box(-78.499,-.005,0,3.012,.1,2.81,D,g,-.03)
  for(const k of sides){box(-78.499,-.003,k*1.375,3.012,.102,.06,Y,g,-.03);box(-78.98,2.49,k*2.12,.1,.24,.4,K,g)}
- for(let k=0;k<5;k++)glow(-81-k*2.57,3.444,0,1.26,.029,.15,0xffebc3,g)
+ for(let k=0;k<5;k++)glow(-81-k*2.57,3.444,0,1.26,.029,.15,0xffebc3,v)
  sign(sea?'CHSU  6271'+Math.floor(z)+'   45G1':'CH   •   '+(s<0?'WARENEINGANG':'VERSAND'),-79.304,3.891,0,2.43,.379,g,PI/2,sea?'#21568c':'#32434f','#fff')
- if(sea){
+ if(sea&&!live){
    for(let k of sides)for(let x=-88;x>-91.5;x-=.646)for(let j=0;j<6;j++){
      box(x,.256+.333*j,.724*k,.601,.321,.847,0x546878,g)
      box(x,.399+.333*j,.724*k,.611,.047,.864,0x9bacb8,g)
    }
- }else if(s<0){
+ }else if(s<0&&!live){
    for(let x=-90;x>end+1;x-=1.4)for(const k of sides)pallet(x,.582*k,4,.09,g)
  }
 }
@@ -2588,8 +2602,70 @@ traffic.colorSpace=T.NoColorSpace;traffic.flipY=false;traffic.anisotropy=4
 
 // Physical links between dock, rear lifts, picking, packing and dispatch.
 // The collecting line above the packing area is built with the picking stations.
-const beds=[{x:-47,z:27,x2:6,z2:27,y:overhead,end:overhead,width:.87,legs:false,frame:scene}]
+const beds=[]
+// Wherever the high lines meet at a right angle, a belt transfer sits in the crossing:
+// rollers in the main direction, lifted belts between them for the way across. A load
+// keeps its heading there. The beds end at the frame of the unit.
+const transfers=[]
+function corner(x,z,y,wx=.87,wz=.87){transfers.push({x,z,y,a:wx/2+.05,b:wz/2+.05,open:new Set()})}
 function routeBed(x,z,x2,z2,y,end=y,width=.87,legs=false){
+ const alongX=x!==x2,way=Math.sign(alongX?x2-x:z2-z),L=Math.abs(alongX?x2-x:z2-z)
+ const cuts=origin!==scene||legs||y!==end?[]:transfers.flatMap(t=>{
+  if(Math.abs(t.y-y)>.01||Math.abs(alongX?t.z-z:t.x-x)>.01)return []
+  const u=way*(alongX?t.x-x:t.z-z),h=alongX?t.a:t.b
+  return u>-.01&&u<L+.01?[{t,from:u-h,to:u+h}]:[]
+ }).sort((p,q)=>p.from-q.from)
+ if(!cuts.length)return straightBed(x,z,x2,z2,y,end,width,legs)
+ let at=0,last=null
+ const side=s=>(alongX?'x':'z')+(s*way>0?'+':'-')
+ for(const c of [...cuts,{from:L,to:L}]){
+  if(c.from-at>.05){
+   if(last)last.open.add(side(1))
+   if(c.t)c.t.open.add(side(-1))
+   if(alongX)straightBed(x+way*at,z,x+way*c.from,z,y,y,width);else straightBed(x,z+way*at,x,z+way*c.from,y,y,width)
+  }
+  at=c.to;last=c.t
+ }
+}
+function transferUnits(){
+ const keep=range
+ for(const {x,z,y,a,b,open} of transfers){
+  range=300
+  // Main direction is the one that runs straight through, else the line along x.
+  const mainZ=open.has('z+')&&open.has('z-')&&!(open.has('x+')&&open.has('x-'))
+  box(x,y-.118,z,2*a-.03,.02,2*b-.03,0x37414a)
+  for(const s of sides){
+   const n=s>0?'+':'-'
+   // Frame all round; on closed sides it carries a guide with a stop for the load.
+   box(x+s*(a-.0305),y-.085,z,.061,.161,2*b,S);box(x,y-.085,z+s*(b-.0305),2*a-.122,.161,.061,S)
+   if(!open.has('x'+n)){box(x+s*(a-.02),y+.10,z,.022,.045,2*b,S);for(const e of sides)box(x+s*(a-.02),y+.04,z+e*(b-.05),.018,.10,.03,D)}
+   if(!open.has('z'+n)){box(x,y+.10,z+s*(b-.02),2*a,.045,.022,S);for(const e of sides)box(x+e*(a-.05),y+.04,z+s*(b-.02),.03,.10,.018,D)}
+  }
+  range=45
+  const A=mainZ?b:a,B=mainZ?a:b,put=(u,v,dy,l,h,w,c,geo,m)=>mainZ?box(x+v,y+dy,z+u,w,h,l,c,scene,0,geo,m):box(x+u,y+dy,z+v,l,h,w,c,scene,0,geo,m)
+  const n=Math.round((2*A-.14)/.124),step=(2*A-.14)/n
+  for(let j=0;j<n;j++){
+   const u=-A+.07+(j+.5)*step
+   if(mainZ)box(x,y-.044,z+u,.068,2*B-.13,.068,0x969ca1,scene,PI/2,roller,steel)
+   else box(x+u,y-.044,z,.068,2*B-.13,.068,0x969ca1,scene,0,roller,steel,PI/2)
+  }
+  for(const j of [1,Math.floor(n/2),n-1]){
+   const u=-A+.07+j*step
+   put(u,0,-.05,.020,.075,2*B-.17,D);put(u,0,-.008,.024,.012,2*B-.15,0x1c7a5a)
+  }
+  // Drive below the unit.
+  put(0,0,-.19,.20,.13,.30,D,round);put(.15,.05,-.19,.12,.11,.11,0x42617d,round)
+ }
+ range=keep
+}
+for(const [x,z,y] of [[-61.6,18.3,4.85],[-61.6,-5,4.85],[F.splitX,-5,F.H],[-61.6,-58.5,F.H],[-46,24.2,F.H],[-46,27,F.H]])corner(x,z,y)
+for(let k=0;k<3;k++){corner(F.splitX,F.inlet(k),F.H);corner(-61.6,F.inlet(k),F.H)}
+for(const x of aisles)corner(x,-58.5,F.H)
+for(const [i,x] of stations.entries()){corner(F.liftX(i),24.2,F.H);corner(x+1.19,18.3,4.85)}
+for(const x of F.packs){corner(x,27,F.H);corner(x,47.8,F.H)}
+for(const x of F.cells)corner(x-2.15,47.8,F.H)
+corner(62,47.8,F.H);for(const z of [25,45])corner(62,z,F.H,.87,.992)
+function straightBed(x,z,x2,z2,y,end=y,width=.87,legs=false){
  beds.push({x,z,x2,z2,y,end,width,legs,frame:origin})
  const alongX=x!==x2,length=Math.hypot(x2-x,z2-z)
  const a=(x+x2)/2,b=(z+z2)/2,h=(y+end)/2
@@ -2857,6 +2933,7 @@ function telescope(s,z,from,y,w,{belt=true,out=s>0,seam=false}={}){
   range=300
  }
  run(from,stop,0)
+ if(seam)ends.length=0
  let start=stop
  ends.forEach((end,k)=>{
   const side=w/2+.088-.024*k,h=depth-(high?.055:.02)*(k+1),back=start-.45
@@ -2880,11 +2957,11 @@ function telescope(s,z,from,y,w,{belt=true,out=s>0,seam=false}={}){
   start=end
  })
  // Front: rubber bumper, lamps for the dark vehicle, control strips and stop buttons.
- const tip=ends[2],under=y-.05-(high?.09:.03)
- at(tip+.035,under,0,.07,high?.15:.09,w*.94,K,round);at(tip+.073,under,0,.008,.05,w*.9,Y)
+ const tip=seam?stop:ends[ends.length-1],under=y-.05-(high?.09:.03)
+ if(!seam){at(tip+.035,under,0,.07,high?.15:.09,w*.94,K,round);at(tip+.073,under,0,.008,.05,w*.9,Y)}
  for(const e of sides){
   const v=e*(w/2+.075)
-  if(high){
+  if(high&&!seam){
    at(tip-.24,y-.13,v,.42,.13,.05,K,round);tube(s*(tip-.12),y-.12,z+v+e*.035,.055,.03,.055,red,scene,0,PI/2)
    for(const [u,c] of [[.24,0x23a35a],[.32,0xe8ecea]])tube(s*(tip-u),y-.12,z+v+e*.03,.035,.02,.035,c,scene,0,PI/2)
    glow(s*(tip+.04),y-.15,z+e*(w/2-.09),.03,.05,.11,0xfff6dc)
@@ -2907,9 +2984,9 @@ function telescope(s,z,from,y,w,{belt=true,out=s>0,seam=false}={}){
 }
 function receivingCell(k){
  const z=F.dockZ(k),a=F.inlet(k),x=F.fillX
- telescope(-1,z,.687-F.liftIn,.94,1.258,{belt:false})
+ routeBed(.687*-1+F.liftIn,z,-76.9,z,F.lowIn,F.lowIn,1.34,true)
  routeBed(F.liftIn+.687,z,F.liftOut-.687,z,F.H,F.H,1.235,true)
- const up=dockLift(F.liftIn,z,.94,F.H),out=dockLift(F.liftOut,z,F.H,F.bridgeY)
+ const up=dockLift(F.liftIn,z,F.lowIn,F.H),out=dockLift(F.liftOut,z,F.H,F.bridgeY)
  const head=group(),slider=group(),beam=group()
  for(let s of sides){
    const v=x+s*1.269
@@ -2944,7 +3021,7 @@ function receivingCell(k){
  const base=F.supplyBase(k)
  fleetUpdates.push(t=>{
    const q=F.mod(t-base+22,96)-22
-   up.position.y=.94+(F.H-.94)*(ease(q,-12,-8)-ease(q,-4,.5))
+   up.position.y=F.lowIn+(F.H-F.lowIn)*(ease(q,-12,-8)-ease(q,-4,.5))
    out.position.y=F.H+(F.bridgeY-F.H)*(ease(q,1,5)-ease(q,8,12))
    const [hx,hy,hz]=F.decanter(k,t)
    head.position.set(hx,hy,hz);slider.position.set(hx,5.009,hz);beam.position.set(x,5.188,hz)
@@ -2958,9 +3035,9 @@ routeBed(-61.6,F.inlet(2),-61.6,-58.5,F.H)
 routeBed(-61.6,-58.5,aisles.at(-1)+.5,-58.5,F.H)
 routeBed(-61.6,-5,-61.6,18.3,4.85)
 routeBed(-61.6,-5,-62.21,-5,4.85)
-routeBed(-62.21,-5,-73.59,-5,4.85,F.H)
-routeBed(-73.59,-5,F.splitX,-5,F.H)
-portal(-72.738,-5,F.H+.096)
+routeBed(-62.21,-5,-62.21-F.returnRamp,-5,4.85,F.H)
+routeBed(-62.21-F.returnRamp,-5,F.splitX,-5,F.H)
+inspection(-72.05,-5,F.H)
 sign('LEERBEHÄLTER   →   WE 07 – 09',-71.045,5.093,-4.464,3.273,.468)
 for(const s of sides)box(-71.045+1.27*s,10.986,-4.549,.034,11.63,.034,D)
 for(let j=0;j<3;j++)routeBed(F.liftOut+.689,F.dockZ(j),F.bridgeX,F.dockZ(j),F.bridgeY,F.bridgeY,1.37)
@@ -2971,6 +3048,7 @@ routeBed(-61.6,18.3,stations.at(-1)+1.7,18.3,4.85)
 for(let x of aisles)routeBed(x,-58.5,x,-57.52,F.H)
 routeBed(-46,24.2,F.liftX(F.lanes-1)+.5,24.2,F.H)
 routeBed(-46,24.2,-46,27,F.H)
+routeBed(-46,27,6,27,F.H)
 routeBed(-16.33,47.8,62,47.8,F.H)
 routeBed(62,47.8,62,17.7,F.H)
 for(let z of [25,45]){
@@ -2982,8 +3060,7 @@ for(let z of [25,45]){
  telescope(1,z,foot,.94,.992,{seam:true})
  portal(75,z,.94)
 }
-routeBed(31.36,35,73,35,.36,.36,1.34,true)
-telescope(1,35,73,.36,1.34,{belt:false})
+routeBed(31.36,35,76.9,35,.36,.36,1.34,true)
 for(let x of [35,52,71]){for(let s of sides)box(x,1.063,35+s*.811,.083,2.126,.083,S);box(x,2.126,35,.141,.116,1.74,Y)}
 for(let [i,x] of stations.entries()){
  const a=F.liftX(i)
@@ -3156,7 +3233,7 @@ function article(p,k){
 for(let i=0;i<F.lanes;i++){
  for(let slot=0;slot<F.poolSize;slot++){
   const sku=group(),cart=group(),lid=group(),tag=group()
-  article(sku,slot+i*7)
+  article(sku,slot%8+i*7)
   carcass(0,0,0,cart)
   for(const s of sides){
     box(s*.272,-.020,0,.0055,.041,.379,0xbc8b57,lid);box(0,-.020,s*.187,.538,.041,.0055,0xc59260,lid)
@@ -3441,9 +3518,9 @@ function chaseFreight(){
      cam.position.set(x+2.86,Math.min(14,y+1.921),l.z-(direction||1)*.979)
    }else if(l.manual&&u.state==='input'&&t-u.start<27&&(!item||x>=-74)){
      cam.position.set(-68.347,2.451,l.z-.084)
-   }else if(!l.manual&&!u.rma&&u.state==='input'&&t-u.start<16.75){
-    if(x< -77.61)cam.position.set(-77.41,2.202,z+.984)
-     else cam.position.set(x+.62,1.16,z+3.46)
+   }else if(!l.manual&&!u.rma&&u.state==='input'&&t-u.start<Stock.forkClear){
+     // From the free side: first into the open lorry, then along with the turning truck.
+     const v=T.MathUtils.smoothstep(x,-79,-76.4);cam.position.set(-74.6+v*2.3,2.3+v*.35,l.z-2.25-1.9-v*1.9)
    }else if(!l.manual&&t>=u.out+Stock.wrapStart-6&&t<u.out+Stock.wrapCut+1.5){
      cam.position.set(45.793,2.312,l.z+4.784)
    }else if(l.manual&&t>=u.out&&t<u.out+Stock.packAt&&(item||t<u.out+pickEnd)){
@@ -3750,7 +3827,7 @@ const inventory=new Stock.Inventory()
 //@step 66 Palettenlager
 enter(north)
 const nightlights=buildNightlights({texture,scene})
-const wing=buildWing(inventory,{nightlights,goods,texture,telescope,stackMat,T,scene:north,sky:scene.background,daylight,employee,box,tube,glow,group,fence,rail,pallet,carton,line,solid,sign,logoPlate,openDock,yardMirror,displayBack,truck,routeBed,plane,lineMonitor,shadow,post,range:v=>range=v,
+const wing=buildWing(inventory,{rigs,nightlights,goods,texture,telescope,stackMat,T,scene:north,sky:scene.background,daylight,employee,box,tube,glow,group,fence,rail,pallet,carton,line,solid,sign,logoPlate,openDock,yardMirror,displayBack,truck,routeBed,plane,lineMonitor,shadow,post,range:v=>range=v,
  D,W,Y,K,S,B,red,round,cube,paint,paperMat,labelMat,rand})
 enter(scene)
 //@step 78 Leitstand
@@ -3793,6 +3870,8 @@ if(lightButton)lightButton.onclick=()=>onkeydown({code:'Period'})
 const landscape=buildLandscape({scene,daylight,box,tube,cube,paint,S,D,K,W,pots:room.pots})
 //@step 90 Nebenflächen
 buildSupport({goods,gates,steel,exitPanel,packs:F.packs,T,daylight,scene,box,tube,glow,group,plane,sign,logoPlate,solid,shadow,line,post,fence,pallet,carton,tote,truck,robot,employee,texture,range:v=>range=v,round,cube,cyl,paint,timber,paperMat,labelMat,binMat,palletWood,K,D,W,S,Y,B,red,sides,rand})
+const docks=buildDocks({F,T,scene,box,tube,glow,group,sign,pallet,carcass,article,employee,rigs,range:v=>range=v,cube,round,paperMat,labelMat,K,D,W,S,Y,red,sides})
+fleetUpdates.push(t=>docks.view(t))
 const annex=buildAnnex({F,T,scene,box,tube,glow,group,plane,sign,line,solid,shadow,openBin,pallet,truck,robot,employee,lineMonitor,texture,range:v=>range=v,round,cube,cyl,flat,softMat,paint,steel,paperMat,labelMat,binMat,K,D,W,S,Y,B,red,sides})
 const extras=buildExtras({nightlights,goods,scene,daylight,finishOf,box,tube,glow,group,plane,sign,logoPlate,solid,shadow,line,texture,range:v=>range=v,round,cube,cyl,paint,timber,paperMat,labelMat,binMat,pallet,employee,K,D,W,S,Y,red})
 const reachTruck=buildReachTruck({goods,scene,daylight,machine,box,tube,glow,group,sign,logoPlate,line,shadow,range:v=>range=v,round,cube,cyl,palletWood,pallet,employee,K,D,W,S,Y})
@@ -3811,7 +3890,7 @@ const service=buildService({scene,box,tube,glow,group,sign,line,solid,shadow,ran
 landscape.outdoors.push(...extras.outdoors)
 buildWear({T,scene,daylight,texture,rand,NORTH})
 //@step 94 Zusammenbau
-guides()
+guides();transferUnits()
 assemble();goods.gather(scene)
 const governor=new Governor(firstLevel(r.getContext?.()),handheld()?2:4),modeLabel=document.querySelector('#mode')
 const label=text=>document.body.classList.contains('touch')===true?text.replace(/^(F\d|[A-Z↵<.])\s+/,''):text
@@ -4135,17 +4214,18 @@ onresize=()=>{
  const page=document.documentElement,wide=page?.clientWidth||innerWidth,tall=page?.clientHeight||innerHeight
  cam.aspect=wide/tall;cam.updateProjectionMatrix()
  const level=levels[governor.level]
- r.setPixelRatio(Math.min(level.dpr*Math.max(1,Math.min(devicePixelRatio,1.5)),level.width/wide));r.setSize(wide,tall)
+ const size=picture(level,wide,tall,devicePixelRatio)
+ r.setPixelRatio(size.ratio);r.setSize(wide,tall)
  const {width:w,height:h}=el
- post3d.resize(w,h,level)
+ post3d.resize(...size.inner(w,h),level,w,h)
 }
 function applyQuality(){
  const level=levels[governor.level]
- detail=level.detail;probes.fineOn.value=level.fine
+ detail=governor.detail;probes.fineOn.value=level.fine
  if(sun.shadow.mapSize.x!==level.shadow){sun.shadow.mapSize.set(level.shadow,level.shadow);sun.shadow.map?.dispose();sun.shadow.map=null}
  if(post3d.target.samples!==level.samples){post3d.target.samples=level.samples;post3d.target.dispose()}
  for(const m of [floor,pond])m.getRenderTarget().setSize(level.mirror,Math.round(level.mirror*9/16))
- r.shadowMap.autoUpdate=level.every===1
+ r.shadowMap.autoUpdate=!!globalThis.studioImage;r.shadowMap.needsUpdate=true
  sun.shadow.radius=(day.night.value?2.6:times[hour].sky.over?4:1)*Math.max(1.5,3.2*level.shadow/3072);shadowBias()
  modeLabel.textContent=governor.label;document.querySelector('#grade').textContent='Grafik: '+governor.label
  onresize()
@@ -4237,10 +4317,11 @@ function move(dt){
  flowMap()
  map.translate(p.x,p.z);map.rotate(-yaw);map.fillStyle='#ffea00';map.beginPath();map.moveTo(0,-4.52);map.lineTo(3.08,3.12);map.lineTo(0,1.85);map.lineTo(-3.08,3.12);map.fill();map.restore()
 }
+const cardClock=stopwatch(r.getContext?.())
 let last=performance.now(),time=10.86,frames=0
 function frame(now){
- if(governor.sample(now-last))applyQuality()
- if(++frames%Math.max(2,levels[governor.level].every)===1)r.shadowMap.needsUpdate=true
+ if(governor.sample(now-last,cardClock.read()))applyQuality()
+ if(++frames%Math.max(2,governor.every)===1)r.shadowMap.needsUpdate=true
  let dt=Math.min(.08,(now-last)/1000);last=now;time+=dt
  const visitor=!away()&&cam.position.z>-7&&cam.position.z<15?cam.position:null
  inventory.advance(paused?0:dt*rate);landscape.sway(time);weather.follow(cam.position,time);room.update(time);wing.update();insight.update(dt,innerWidth,innerHeight,touched,hud.hidden||tour.on||follow);operate.update(!follow&&!tour.on&&!deck&&!bridge&&!plan);control.update(inventory)
@@ -4254,7 +4335,7 @@ function frame(now){
  animate(fleetTime)
  if(!probed&&scene.environment&&(texturesReady()||frames>200)){probed=1;captureProbes()}
  else if(duePhotos.length&&(turning||frames%8===0))captureProbe(duePhotos.shift())
- draw(dt);showProgress()
+ cardClock.start();draw(dt);cardClock.stop();showProgress()
  sound.frame(cam,bots,transit,inventory,fleetTime,steps,paused,follow,!!(keys.KeyW||keys.KeyA||keys.KeyS||keys.KeyD))
  requestAnimationFrame(frame)
 }

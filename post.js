@@ -5,6 +5,9 @@ import * as T from 'three'
 import {hall} from './plan.js'
 import {day} from './daytime.js'
 
+// Finer texture level than the inner picture asks for: the temporal filter resolves it.
+T.ShaderChunk.map_fragment=T.ShaderChunk.map_fragment.replace('texture2D( map, vMapUv )','texture2D( map, vMapUv, -.6 )')
+
 const NEAR=.133,FAR=286,SPREAD=1.24974
 const halton=(i,b)=>{let f=1,r=0;while(i>0){f/=b;r+=f*(i%b);i=Math.floor(i/b)}return r}
 const buffer=(options={})=>new T.WebGLRenderTarget(1,1,{type:T.HalfFloatType,depthBuffer:false,...options})
@@ -18,7 +21,7 @@ export function createPost({r,scene,cam,dynamic,groups,apertures,unpack,fog,calm
  const history=[buffer(),buffer()],light=[buffer(),buffer()],down=Array.from({length:6},()=>buffer()),up=Array.from({length:5},()=>buffer())
  const M=()=>new T.Matrix4()
  const uniforms={...day,eye:{value:cam.position},rotCam:{value:new T.Matrix3()},rgb:{value:target.texture},depth:{value:target.depthTexture},ao:{value:occlusion.texture},
-  px:{value:new T.Vector2()},aspect:{value:1},soften:{value:1.6},aoSteps:{value:20},hazeSteps:{value:36},contactSteps:{value:12},tick:{value:0},
+  px:{value:new T.Vector2()},fine:{value:new T.Vector2()},gain:{value:1},aspect:{value:1},soften:{value:1.6},aoSteps:{value:20},hazeSteps:{value:36},contactSteps:{value:12},tick:{value:0},
   moved:{value:movers.texture},flow:{value:flow.texture},past:{value:null},lit:{value:composed.texture},tile:{value:tileB.texture},source:{value:null},wide:{value:null},
   toWorld:{value:M()},now:{value:M()},before:{value:M()},valid:{value:0},shutter:{value:0},taps:{value:9},step2:{value:new T.Vector2()},
   meter:{value:light[0].texture},speed:{value:1},bloom:{value:up[0].texture},jitter:{value:new T.Vector2()},first:{value:0},grid:{value:new T.Vector2()}}
@@ -123,41 +126,50 @@ export function createPost({r,scene,cam,dynamic,groups,apertures,unpack,fog,calm
  }
  gl_FragColor=vec4(v*valid,m.z,1.);
  }`)
- const temporal=plain(`uniform sampler2D lit,past,flow;uniform float valid;
+ const temporal=plain(`uniform sampler2D lit,past,flow;uniform float valid,gain;uniform vec2 fine,jitter;
  vec3 squash(vec3 c){return c/(1.+luma(c));}
  vec3 expand(vec3 c){return c/max(1e-3,1.-luma(c));}
  vec3 ycc(vec3 c){return vec3(dot(c,vec3(.25,.5,.25)),.5*c.r-.5*c.b,-.25*c.r+.5*c.g-.25*c.b);}
  vec3 rgbOf(vec3 c){return vec3(c.x+c.y-c.z,c.x+c.z,c.x-c.y-c.z);}
  // Sharp history lookup with five bilinear taps.
  vec3 recall(vec2 uv){
-  vec2 p=uv/px,c=floor(p-.5)+.5,f=p-c;
+  vec2 p=uv/fine,c=floor(p-.5)+.5,f=p-c;
   vec2 w0=f*(-.5+f*(1.-.5*f)),w1=1.+f*f*(-2.5+1.5*f),w2=f*(.5+f*(2.-1.5*f)),w3=f*f*(-.5+.5*f),w12=w1+w2;
-  vec2 a=(c-1.)*px,b=(c+w2/w12)*px,d=(c+2.)*px;
+  vec2 a=(c-1.)*fine,b=(c+w2/w12)*fine,d=(c+2.)*fine;
   vec4 s=vec4(texture2D(past,vec2(b.x,a.y)).rgb,1.)*w12.x*w0.y+vec4(texture2D(past,vec2(a.x,b.y)).rgb,1.)*w0.x*w12.y
    +vec4(texture2D(past,b).rgb,1.)*w12.x*w12.y+vec4(texture2D(past,vec2(d.x,b.y)).rgb,1.)*w3.x*w12.y+vec4(texture2D(past,vec2(b.x,d.y)).rgb,1.)*w12.x*w3.y;
   return max(s.rgb/s.w,vec3(0.));
  }
  void main(){
- vec3 here=ycc(squash(texture2D(lit,uv0).rgb)),mean=vec3(0.),square=vec3(0.),lo=vec3(9.),hi=vec3(-9.);
- float best=2.;vec2 at=uv0;
+ // The inner picture is smaller than the output by the factor gain. Its samples lie
+ // half a texel plus the jitter off the grid; near ones count, and an output pixel
+ // without a sample close by leans on its history until a later frame hits it.
+ vec3 here=vec3(0.),broad=vec3(0.),mean=vec3(0.),square=vec3(0.),lo=vec3(9.),hi=vec3(-9.);
+ float best=2.,sum=0.,all_=0.,near=9.;vec2 at=uv0,spot=uv0/px-jitter,base=floor(spot)+.5;
  for(int j=-1;j<=1;j++)for(int k=-1;k<=1;k++){
-  vec2 q=uv0+vec2(float(j),float(k))*px;
+  vec2 texel=base+vec2(float(j),float(k)),q=texel*px,off=texel-spot;
   vec3 c=ycc(squash(texture2D(lit,q).rgb));
+  float gap=dot(off,off),weight=exp(-2.3*gain*gap);
+  here+=weight*c;sum+=weight;float round_=exp(-1.9*gap);broad+=round_*c;all_+=round_;near=min(near,gap);
   mean+=c;square+=c*c;lo=min(lo,c);hi=max(hi,c);
   float d=texture2D(depth,q).r;if(d<best){best=d;at=q;}
  }
+ here/=sum;broad/=all_;
  mean/=9.;vec3 spread=sqrt(max(vec3(0.),square/9.-mean*mean));
  // The motion of the nearest neighbour keeps silhouettes intact.
  vec2 v=texture2D(flow,at).xy,from=uv0-v;
  float speed=length(v/px);
  vec3 old=ycc(squash(recall(from)));
- float width=mix(1.35,.85,clamp(speed*.12,0.,1.));
+ float finer=clamp(gain-1.,0.,1.);
+ float width=mix(1.35+.55*finer,.85+.25*finer,clamp(speed*.12,0.,1.));
  lo=max(lo,mean-width*spread);hi=min(hi,mean+width*spread);
  vec3 centre=.5*(lo+hi),half_=.5*(hi-lo)+1e-5,shift=old-centre,unit=abs(shift/half_);
  float over=max(unit.x,max(unit.y,unit.z));
  if(over>1.)old=centre+shift/over;
- float fresh=mix(.065,.16,clamp(speed*.08,0.,1.));
- if(from.x<0.||from.x>1.||from.y<0.||from.y>1.||valid<.5)fresh=1.;
+ // Where the history had to be refused, the few samples of one frame would show as blocks.
+ here=mix(here,broad,finer*clamp((over-1.)*.8,0.,1.));
+ float fresh=mix(.065,.16,clamp(speed*.08,0.,1.))*mix(1.,2.1*exp(-1.6*gain*gain*near)+.12,finer);
+ if(from.x<0.||from.x>1.||from.y<0.||from.y>1.||valid<.5){fresh=1.;here=mix(here,broad,finer);}
  gl_FragColor=vec4(expand(max(rgbOf(mix(old,here,fresh)),vec3(0.))),1.);
  }`)
  // Largest motion per tile, first along x, then along y with its neighbours.
@@ -222,7 +234,7 @@ export function createPost({r,scene,cam,dynamic,groups,apertures,unpack,fog,calm
  float now=exp(sum/weight),old=texture2D(meter,vec2(.5)).r;
  gl_FragColor=vec4(old>0.?mix(old,now,speed):now,0.,0.,1.);
  }`)
- const finish=plain(`uniform sampler2D source,bloom,meter;
+ const finish=plain(`uniform sampler2D source,bloom,meter;uniform vec2 fine;uniform float gain;
  // Film curve after the ACES reference transform (fit by Stephen Hill).
  vec3 film(vec3 c){
   c=mat3(.59719,.07600,.02840,.35458,.90834,.13383,.04823,.01566,.83777)*c;
@@ -232,9 +244,9 @@ export function createPost({r,scene,cam,dynamic,groups,apertures,unpack,fog,calm
  void main(){
  vec3 col=texture2D(source,uv0).rgb;
  // Contrast-adaptive sharpening gives back what temporal filtering softens.
- vec3 n=texture2D(source,uv0+vec2(0.,px.y)).rgb,s=texture2D(source,uv0-vec2(0.,px.y)).rgb,e=texture2D(source,uv0+vec2(px.x,0.)).rgb,w=texture2D(source,uv0-vec2(px.x,0.)).rgb;
+ vec3 n=texture2D(source,uv0+vec2(0.,fine.y)).rgb,s=texture2D(source,uv0-vec2(0.,fine.y)).rgb,e=texture2D(source,uv0+vec2(fine.x,0.)).rgb,w=texture2D(source,uv0-vec2(fine.x,0.)).rgb;
  vec3 lo=min(col,min(min(n,s),min(e,w))),hi=max(col,max(max(n,s),max(e,w)));
- float amount=.17*sqrt(clamp(min(luma(lo),1.)/max(.02,luma(hi)),0.,1.));
+ float amount=(.17+.05*clamp(gain-1.,0.,1.))*sqrt(clamp(min(luma(lo),1.)/max(.02,luma(hi)),0.,1.));
  col=clamp(col+(4.*col-n-s-e-w)*amount,lo*.92,hi*1.06);
  col=mix(col,texture2D(bloom,uv0).rgb,.052);
  float key=texture2D(meter,vec2(.5)).r;
@@ -313,7 +325,7 @@ export function createPost({r,scene,cam,dynamic,groups,apertures,unpack,fog,calm
    out[o]=a0*x+a4*y+a8*z+a12*w;out[o+1]=a1*x+a5*y+a9*z+a13*w;out[o+2]=a2*x+a6*y+a10*z+a14*w;out[o+3]=w
   }
  }
- function collect(){
+ function collect(reach){
   if(!ready)prepare()
   let any=0
   const eye=cam.position
@@ -323,7 +335,7 @@ export function createPost({r,scene,cam,dynamic,groups,apertures,unpack,fog,calm
    for(let i=0;i<slot.length;i++){
     const k=slot[i],a=k*16
     if(moved[k]!==tick||place[i]<0)continue
-    if(Math.abs(now[a+12]-before[a+12])+Math.abs(now[a+13]-before[a+13])+Math.abs(now[a+14]-before[a+14])>2||(now[a+12]-eye.x)**2+(now[a+14]-eye.z)**2>4900)continue
+    if(Math.abs(now[a+12]-before[a+12])+Math.abs(now[a+13]-before[a+13])+Math.abs(now[a+14]-before[a+14])>2||(now[a+12]-eye.x)**2+(now[a+14]-eye.z)**2>reach)continue
     multiply(now,a,local,first[i]*16,twin.instanceMatrix.array,count*16,size[i]);multiply(before,a,local,first[i]*16,past.array,count*16,size[i]);count+=size[i]
    }
    twin.count=count;twin.visible=count>0
@@ -338,7 +350,7 @@ export function createPost({r,scene,cam,dynamic,groups,apertures,unpack,fog,calm
    if(e.version>=0){
     at.setFromMatrixPosition(o.matrixWorld)
     const jump=Math.abs(at.x-e.was.elements[12])+Math.abs(at.y-e.was.elements[13])+Math.abs(at.z-e.was.elements[14])
-    if(jump<2&&at.distanceToSquared(eye)<4900&&shown(o)){
+    if(jump<2&&at.distanceToSquared(eye)<reach&&shown(o)){
      if(!e.twin){
       const twin=e.twin=new T.Mesh(o.geometry,rigid);twin.matrixAutoUpdate=false;twin.frustumCulled=false
       twin.before=M();twin.onBeforeRender=()=>{rigid.uniforms.previous.value.copy(twin.before);rigid.uniformsNeedUpdate=true};stage.add(twin)
@@ -381,7 +393,7 @@ export function createPost({r,scene,cam,dynamic,groups,apertures,unpack,fog,calm
   }
  }
  const toWorld=M(),clean=M(),view=M(),lastEye=new T.Vector3(1e6,0,0),lastTurn=new T.Quaternion(),turn=new T.Quaternion()
- let still=false,level={blur:9,bloom:6,contact:12},index=0
+ let level={blur:9,bloom:6,contact:12},index=0,phases=16
  return {uniforms,target,occlusion,
   // Hands every pass to the driver at once, so it can compile them in parallel.
   compile(){
@@ -391,13 +403,15 @@ export function createPost({r,scene,cam,dynamic,groups,apertures,unpack,fog,calm
    set.clear();set.add(new T.Mesh(quad.geometry,finish));r.setRenderTarget(null);r.compile(set,ortho)
   },
   reset(){uniforms.valid.value=0;lastEye.x=1e6},
-  resize(w,h,next){
+  resize(w,h,next,W=w,H=h){
    level=next
+   uniforms.fine.value.set(1/W,1/H);uniforms.gain.value=W/w;phases=Math.min(64,Math.round(16*Math.max(1,(W/w)**2)))
    uniforms.px.value.set(1/w,1/h);uniforms.aspect.value=cam.aspect
-   for(const t of [target,movers,flow,composed,blurred,...history])t.setSize(w,h)
+   for(const t of [target,movers,flow,composed])t.setSize(w,h)
+   for(const t of [blurred,...history])t.setSize(W,H)
    occlusion.setSize(Math.round(w*level.occlusion),Math.round(h*level.occlusion))
    tileA.setSize(Math.ceil(w/16),h);tileB.setSize(Math.ceil(w/16),Math.ceil(h/16))
-   let a=w,b=h
+   let a=W,b=H
    down.forEach((t,i)=>{a=Math.max(2,Math.ceil(a/2));b=Math.max(2,Math.ceil(b/2));t.setSize(a,b);up[i]?.setSize(a,b)})
    uniforms.aoSteps.value=level.ao;uniforms.hazeSteps.value=level.haze;uniforms.contactSteps.value=level.contact;uniforms.taps.value=Math.max(1,level.blur)
    uniforms.soften.value=1.15/level.occlusion
@@ -405,7 +419,7 @@ export function createPost({r,scene,cam,dynamic,groups,apertures,unpack,fog,calm
   },
   render(dt=1/60){
    const {width:w,height:h}=target,u=uniforms
-   stamp++;index=index%16+1;u.tick.value=stamp%64
+   stamp++;index=index%phases+1;u.tick.value=stamp%64
    u.rotCam.value.setFromMatrix4(cam.matrixWorld)
    // A jump to another place must not drag the old picture along.
    cam.getWorldQuaternion(turn)
@@ -416,20 +430,20 @@ export function createPost({r,scene,cam,dynamic,groups,apertures,unpack,fog,calm
    u.before.value.copy(u.now.value);u.now.value.multiplyMatrices(clean,view)
    u.valid.value=cut?0:1
    const jx=halton(index,2)-.5,jy=halton(index,3)-.5
+   u.jitter.value.set(jx,jy)
    cam.projectionMatrix.elements[8]+=2*jx/w;cam.projectionMatrix.elements[9]+=2*jy/h
    cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert()
    u.toWorld.value.multiplyMatrices(cam.matrixWorld,cam.projectionMatrixInverse)
    r.setRenderTarget(target);r.render(scene,cam)
    let busy=0
-   // The two cheapest levels go without vectors of moving parts.
-   if(level.blur){
-    busy=collect();const auto=r.shadowMap.autoUpdate
-    r.setRenderTarget(movers);r.shadowMap.autoUpdate=false
-    if(cut)for(const c of stage.children)c.visible=false
-    r.render(stage,cam)
-    r.shadowMap.autoUpdate=auto
-    remember();still=false
-   }else if(!still){r.setRenderTarget(movers);r.clear();still=true}
+   // Every level needs the vectors of moving parts: without them the filter would throw
+   // away what it has gathered of a vehicle and show the coarse inner picture instead.
+   busy=collect(level.blur?4900:1200);const auto=r.shadowMap.autoUpdate
+   r.setRenderTarget(movers);r.shadowMap.autoUpdate=false
+   if(cut)for(const c of stage.children)c.visible=false
+   r.render(stage,cam)
+   r.shadowMap.autoUpdate=auto
+   remember()
    cam.projectionMatrix.copy(clean);cam.projectionMatrixInverse.copy(clean).invert()
    run(contact,occlusion);run(compose,composed);run(vectors,flow)
    u.past.value=history[0].texture;run(temporal,history[1]);history.reverse()
@@ -455,7 +469,7 @@ export function createPost({r,scene,cam,dynamic,groups,apertures,unpack,fog,calm
    u.source.value=picture.texture;u.bloom.value=from.texture;u.meter.value=light[0].texture
    run(finish,null)
    // Rain and snow go on top: the temporal filter would wipe out such small, fast things.
-   if(this.veil?.mesh.visible){const auto=r.autoClear,sh=r.shadowMap.needsUpdate;r.autoClear=false;this.veil.depth.value=target.depthTexture;this.veil.px.value.copy(u.px.value);r.render(this.veil.scene,cam);r.autoClear=auto;r.shadowMap.needsUpdate=sh}
+   if(this.veil?.mesh.visible){const auto=r.autoClear,sh=r.shadowMap.needsUpdate;r.autoClear=false;this.veil.depth.value=target.depthTexture;this.veil.px.value.copy(u.fine.value);r.render(this.veil.scene,cam);r.autoClear=auto;r.shadowMap.needsUpdate=sh}
    return busy
   }}
 }

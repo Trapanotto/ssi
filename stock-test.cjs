@@ -17,7 +17,7 @@ for(let i=0;i<vertices.length;i+=3){
     corners.set(v.toArray().join(),v)
  }
 }
-let tilt=0,angle=0
+let tilt=0,angle=0,before=null
 const world=new T.Vector3(),point=new T.Vector3()
 for(let n=0;n<=2800;n++){
  const q=n/100,f=S.truckPose(q)
@@ -39,7 +39,15 @@ for(let n=0;n<=2800;n++){
      if(Math.abs(point.y-.123)<.0003)seated++
    }
  }
- if(q<=S.forkSeat)assert(seated>=4,'Unsupported load at '+q)
+ if(q>4&&q<=S.forkSeat)assert(seated>=4,'Unsupported load at '+q)
+ // The rear axle never slides sideways, and nothing jumps.
+ if(before){
+  const [g,h]=before,ax=[-.753*Math.cos(f.yaw),.753*Math.sin(f.yaw)],bx=[-.753*Math.cos(g.yaw),.753*Math.sin(g.yaw)]
+  const dx=f.bodyX-ax[0]-g.bodyX+bx[0],dz=f.bodyZ-ax[1]-g.bodyZ+bx[1]
+  assert(Math.abs(dx*Math.sin(g.yaw)+dz*Math.cos(g.yaw))<.0004,'Front axle slides at '+q)
+  assert(Math.hypot(dx,dz)<.017&&Math.hypot(...p.slice(0,3).map((v,k)=>v-h[k]))<.035&&Math.abs(f.steer-g.steer)<.04,'Truck jumps at '+q)
+ }
+ before=[f,p]
  if(p[0]+.6>-71.69)assert(p[1]>=.94-1e-6,'Pallet hits conveyor at '+q)
 }
 assert(tilt>.04&&angle>.1)

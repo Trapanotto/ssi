@@ -135,7 +135,7 @@ export function createMix(ctx,around){
        const v=Math.abs(f.bodyX-last.bodyX)*20,h=Math.abs(f.lift-last.lift)*20
        sources.push(['truck'+l.i,'motor',f.bodyX,.64,z+f.bodyZ,.23+.284*v,.581+.391*v])
        if(h>.01)sources.push(['pump'+l.i,'ram',f.bodyX+1,1,z,.791*h,.777+.52*h])
-       if(q>14.58&&v>.13&&q%.937<.336)sources.push(['alarm'+l.i,'alarm',f.bodyX-.915,1.59,z,.19])
+       if((q>4.7&&q<10.2||q>17.6&&q<22.1)&&v>.13&&q%.937<.336)sources.push(['alarm'+l.i,'alarm',f.bodyX-.915,1.59,z,.19])
      }
      if(l.crane){
        const [x,y]=S.cranePose(l,now)

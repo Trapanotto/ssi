@@ -19,7 +19,7 @@ export class LongGoods{
   this.stock=rack.bays.flatMap((z,b)=>rack.levels.map((y,l)=>({b,l,z,y,kind:levelKind[l],n:1+(b*2+l*5)%3})))
   this.truck={x:truckX.table,z:crossZ,reach:0,lift:bed,load:null,v:0,axis:'z',steer:0};this.plan=[];this.now=null
   this.order={kind:1,left:1};this.taken=0
-  this.bars=[1,1,1];this.kind=1;this.shift=0;this.saw={phase:'idle',t:0,feed:0,blade:0,clamp:0,left:barLength};this.piece=null;this.cuts=0;this.barsDone=0
+  this.bars=[1,1,1];this.kind=1;this.shift=0;this.saw={phase:'idle',t:0,feed:0,blade:0,clamp:0,left:barLength};this.piece=null;this.cuts=0;this.barsDone=0;this.scrap=[];this.dropped=9
   this.trolleys=slots.map((_,i)=>({i,x:0,z:0,a:0,slot:i===4?null:i,n:0,kind:1}));for(const q of this.trolleys)if(q.slot===null){[q.x,q.z]=station;q.a=PI;q.n=4}else{[q.x,q.z]=slots[q.slot];q.a=-PI/2}
   this.trolleys[0].n=perTrolley;this.trolleys[0].kind=2;this.trolleys[1].n=perTrolley;this.trolleys[1].kind=0
   this.man={x:pickX,z:standZ,a:PI/2,v:0,step:0,stride:0,ext:0,rise:0,push:0,busy:0,held:null,aim:'table',place:0}
@@ -60,12 +60,13 @@ export class LongGoods{
  line(dt){
   const s=this.saw,T=this;s.t+=dt;const go=p=>{s.phase=p;s.t=0}
   if(this.halt)return
+  this.dropped+=dt
   this.shift=Math.max(0,this.shift-dt*.22)
   if(s.phase==='idle'){if(this.bars.length&&!this.shift&&!this.piece&&this.truck.reach<.02){s.left=barLength;s.feed=0;s.n=0;go('feed')}}
   else if(s.phase==='feed'){const goal=.85+trim+s.n*(cut+kerf),d=goal-s.feed;s.feed+=Math.min(d,dt*Math.min(.75,Math.sqrt(1.2*d)+.02,.1+s.t*1.2));if(goal-s.feed<1e-6)go('clamp')}
   else if(s.phase==='clamp'){s.clamp=ease(clamp(s.t/.5));if(s.t>.5)go('cut')}
   else if(s.phase==='cut'){s.blade=s.t<2.2?ease(s.t/2.2):1-ease(clamp((s.t-2.2)/.8));if(s.t>=3){s.blade=0;go('open')}}
-  else if(s.phase==='open'){s.clamp=1-ease(clamp(s.t/.4));if(s.t>=.4){s.left=barLength-trim-s.n*(cut+kerf);if(!s.n++){go('feed');return}this.cuts++;this.piece={kind:this.bars[0],z:saw.z+cut/2,id:++this.serial};if(s.n>4){this.bars.shift();this.barsDone++;this.shift=pitch;s.feed=0;s.left=barLength;go('last')}else go('out')}}
+  else if(s.phase==='open'){s.clamp=1-ease(clamp(s.t/.4));if(s.t>=.4){s.left=barLength-trim-s.n*(cut+kerf);if(!s.n++){go('feed');return}this.cuts++;this.piece={kind:this.bars[0],z:saw.z+cut/2,id:++this.serial};if(s.n>4){this.scrap.push(this.bars.shift());this.dropped=0;this.barsDone++;this.shift=pitch;s.feed=0;s.left=barLength;go('last')}else go('out')}}
   else if(s.phase==='out'||s.phase==='last'){if(!this.piece)go(s.phase==='last'?'idle':'feed')}
   if(this.piece){const p=this.piece,to=stopZ-cut/2;p.z=Math.min(to,p.z+dt*.5)}
  }
@@ -103,7 +104,7 @@ export class LongGoods{
  // Height and distance of the hands.
  load(){const m=this.man,cart=m.aim==='cart',far=cart?station[0]+(2.5-m.place%6)*.105-putX:pickX-lane,y=cart?deck+Math.floor(m.place/6)*.104+.04:table.y+.02,lift=m.held?.04*(1-ease(clamp(m.ext*4-3))):0;return [.40+(far-.40)*m.ext,1.02+(y+lift-1.02)*ease(m.ext)*1]}
  // Material arrives and trolleys leave while nobody is around.
- collect(){for(const s of this.stock)s.n=maxLayers;for(const t of this.trolleys)if(t.slot!==null)t.n=0;this.collected=(this.collected||0)+1}
+ collect(){for(const s of this.stock)s.n=maxLayers;for(const t of this.trolleys)if(t.slot!==null)t.n=0;this.scrap=[];this.collected=(this.collected||0)+1}
  step(dt,eye){if(!(dt>0))return;this.time+=dt;this.drive(dt,eye);this.line(dt);this.person(dt,eye)}
 }
 export const deck=.55,names=kinds
@@ -156,6 +157,12 @@ export function buildLongGoods(api){
  const pic=texture(384,240,()=>{}),px=17.22,pz=41.62;range(140);box(px,.70,pz,.06,1.40,.06,S);box(px,.01,pz,.20,.02,.20,D);box(px+.01,1.36,pz,.10,.46,.36,lightGrey,undefined,0,round);plane(pic,px+.0625,1.46,pz,.28,.175,undefined,PI/2);tube(px+.07,1.25,pz-.08,.045,.02,.045,0x2fae62,undefined,PI/2);tube(px+.075,1.25,pz+.08,.055,.03,.055,0xc01818,undefined,PI/2);box(px+.0625,1.25,pz+.08,.004,.09,.09,Y);solid(px,pz,.2,.36)
  // Bars on the table: full layer plus the one in the saw, whose length shrinks with every cut.
  range(120);const rows=Array.from({length:perLayer},()=>{const g=group(0,0,0);return {g,k:[0,1,2].map(k=>{const q=group(0,0,0,g);bar(0,0,.5,1,k,q);return q})}}),pieceOf=()=>{const g=group(0,0,0);return {g,k:[0,1,2].map(k=>{const q=group(0,0,0,g);bar(0,0,0,cut,k,q);return q})}},piece=pieceOf(),held=pieceOf(),show=(p,k)=>p.k.forEach((q,i)=>q.visible=i===k)
+ // The short end of every bar leaves through a flap at the side and slides into a skip.
+ const skip=[15.30,41.92],rest=barLength-trim-4*(cut+kerf),most=36
+ range(140);box(skip[0],.05,skip[1],.62,.06,.62,D);for(const e of sides){box(skip[0]+e*.30,.34,skip[1],.03,.56,.62,0x2f6b4a);box(skip[0],.34,skip[1]+e*.30,.62,.56,.03,0x2f6b4a);for(const f of sides)tube(skip[0]+e*.24,.05,skip[1]+f*.24,.10,.05,.10,K,undefined,PI/2)}
+ sign('RESTSTÜCKE',skip[0]-.318,.42,skip[1],.42,.09,undefined,-PI/2,'#ffd400','#14181b');sign('RESTSTÜCKE',skip[0],.42,skip[1]+.318,.42,.09,undefined,0,'#ffd400','#14181b')
+ box(15.72,.78,skip[1],.42,.02,.26,S,undefined,.62);for(const e of sides)box(15.72,.82,skip[1]+e*.13,.42,.08,.012,S,undefined,.62);solid(skip[0],skip[1],.66,.66)
+ range(60);const ends=Array.from({length:most},(_,i)=>{const l=Math.floor(i/10),g=group(skip[0]+((i%5)-2)*.108+.012*Math.sin(i*5),.14+l*.098,skip[1]+(i%10<5?-1:1)*.125+.02*Math.sin(i*3));g.rotation.y=.22*Math.sin(i*7);const k=[0,1,2].map(k=>{const q=group(0,0,0,g);bar(0,0,0,rest,k,q);return q});return {g,k,at:g.position.clone(),ry:g.rotation.y}})
  // ---- Trolleys with stakes.
  const trolleys=M.trolleys.map(()=>{const g=group(0,0,0);range(130);box(0,deck-.03,0,.72,.06,1.60,grey,g);for(const e of sides){for(const f of sides){tube(e*.29,.075,f*.62,.15,.045,.15,K,g,PI/2);box(e*.29,.22,f*.62,.06,.16,.09,S,g);if(e<0)box(e*.345,.88,f*.48,.03,.70,.04,Y,g);box(e*.27,.79,f*.80,.03,.86,.03,Y,g)}tube(0,1.22,e*.80,.032,.58,.032,Y,g,PI/2);box(0,.85,e*.80,.52,.03,.02,Y,g)}for(const e of sides)for(const f of sides)box(e*.29,.38,f*.62,.05,.30,.05,grey,g);const pins=group(0,0,0,g);for(const f of sides)box(.345,.88,f*.48,.03,.70,.04,Y,pins);shadow(0,0,1.1,2,g)
   range(55);const packs=[0,1,2].map(k=>Array.from({length:perTrolley},(_,i)=>{const p=group((i%6-2.5)*.105,deck+size/2+Math.floor(i/6)*.104,.012*Math.sin(i*4),g);bar(0,0,0,cut,k,p);return p}));return {g,packs,pins}})
@@ -180,6 +187,11 @@ export function buildLongGoods(api){
   car.position.set(k.x,0,k.z);wheels.forEach(([g,r])=>{g.rotation.y=k.steer*PI/2;r.rotation.x=(k.odo||0)/.16});mast.position.x=-k.reach;{const h=Math.max(0,k.lift-1.45);inner.position.y=h;middle.position.y=h/2};forks.position.y=k.lift;cargoK.forEach((g,i)=>g.visible=k.load===i);flash.visible=k.v>.02&&!!M.now&&(M.now.x!==undefined||M.now.z!==undefined)&&t%.8<.4
   if(d<45){driver.life=t+9;driver.pose=0;driver.loose=0;const go=M.now&&M.now.z!==undefined?Math.sign(M.now.z-k.z)*(k.v>.05?1:0):0;driver(0,-.30,.84,.17,0,0,go*-.9+(M.now?.lift!==undefined||M.now?.reach!==undefined?.12:0))}
   const seen=d<60,by=table.y+.055+size/2;rows.forEach(({g,k},i)=>{const n=M.bars.length;g.visible=seen&&i<n;if(!g.visible)return;k.forEach((q,j)=>q.visible=j===M.bars[i]);const first=i===0,len=first?s.left:barLength;g.position.set(lane-i*pitch-(n<perLayer||s.feed||M.shift?M.shift:0),by-(first?.0:0),t0+.05+(first?s.feed:0));g.scale.z=len})
+  ends.forEach(({g,k,at,ry},i)=>{
+   const n=Math.min(most,M.scrap.length),kind=M.scrap[M.scrap.length-n+i],on=seen&&i<n;k.forEach((q,j)=>q.visible=on&&j===kind)
+   const u=i===n-1?Math.min(1,M.dropped/.9):1,f=clamp(u/.55),h=clamp((u-.55)/.45);if(!on)return
+   g.position.set(u<1?(h?15.56+(at.x-15.56)*h:15.94-.38*f):at.x,u<1?(h?.72+(at.y-.72)*h*h:.95-.23*f):at.y,u<1?skip[1]+(at.z-skip[1])*h:at.z);g.rotation.y=u<1?PI/2*(1-h)*0+ry*h:ry
+  })
   feeder.position.z=t0+.05+(M.bars.length?s.feed:0)
   piece.g.visible=seen&&!!M.piece;if(M.piece){show(piece,M.piece.kind);piece.g.position.set(lane,by,M.piece.z)}
   blade.position.y=.62+.225*s.blade;blade.rotation.z=s.phase==='cut'?t*41:0;clamps.position.y=1.10-.085*s.clamp;lamp.visible=!M.halt&&s.phase!=='idle';amber.visible=!!M.halt||s.phase==='idle'

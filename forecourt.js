@@ -212,6 +212,7 @@ export function buildForecourt(api,{docks,longDock,glass,paintMark}){
   glow(-80.43,1.46,b+2.42,.03,.12,.12,i%4===3?0xff2a16:0x20ff72);tube(-80.43,1.24,b+2.42,.12,.02,.12,K,scene,pi/2)
   if(!longDock(i))return
   const g=group(-80.21-longDock(i),0,b)
+  api.rigs?.get(i<3?'W'+i:'B'+(i-4))?.push(g)
   g.add(machine('Tractor',daylight,liveries[i%liveries.length]).clone())
   for(const s of both){
    for(const x of [-3.21,-.15])wheel(g,x,s*1.01,s)

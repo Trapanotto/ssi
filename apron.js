@@ -208,14 +208,15 @@ export function buildApron(stock,api){
    box(-80.576,4.147,b,.941,.607,4.189,anthracite)
    // The parked units share the interior trailers of the docks.
    const long=i<7,end=long?-93.62:-92.19
+   const rig=api.rigs?.get(i<3?'W'+i:'B'+(i-4)),v=rig?group(0,0,0):scene;if(rig)rig.push(v)
    for(const k of both){
      box(-80.616,1.924,b+1.852*k,.876,3.843,.361,K)
      box(-81.053,1.881,b+1.853*k,.021,1.849,.087,Y)
-     box(end+.384,.352,b+k*1.389,.317,2.271,.063,slate)
-     for(const h of [-.62,-.378])box(end+6.512,h,b+1.167*k,4.78,.137,.067,S)
+     box(end+.384,.352,b+k*1.389,.317,2.271,.063,slate,v)
+     for(const h of [-.62,-.378])box(end+6.512,h,b+1.167*k,4.78,.137,.067,S,v)
      if(long){
-       box(-86.807,.597,b+k*1.392,12.929,.412,.043,blue)
-       for(let j=0;j<12;j++)box(-81.544-j,.242,b+k*1.399,.121,.193,.072,S)
+       box(-86.807,.597,b+k*1.392,12.929,.412,.043,blue,v)
+       for(let j=0;j<12;j++)box(-81.544-j,.242,b+k*1.399,.121,.193,.072,S,v)
      }else for(let j=0;j<38;j++)box(-81.728-.266*j,1.721,b+k*1.389,.093,3.216,.072,0x325b84)
    }
  }

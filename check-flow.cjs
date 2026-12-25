@@ -23,7 +23,7 @@ for(let i=0;i<F.lanes;i++){
     if(Math.abs(z-28.53)<.51)assert(Math.abs(y-lower)<1e-6,'Infeed lift')
     if(Math.abs(z-46.45)<.51)assert(Math.abs(y-upper)<1e-6,'Discharge lift')
   }
- if(o.chute>=0){const p=cartonPose(o,o.end);assert(Math.abs(p[0]-62)<1e-6&&Math.abs(p[2]-chuteZ[o.chute])<.01)}else assert(Math.abs(articlePose(o,o.end)[0]-86)<.46)
+ if(o.chute>=0){const p=cartonPose(o,o.end);assert(Math.abs(p[0]-62)<1e-6&&Math.abs(p[2]-chuteZ[o.chute])<.01)}else if(o.pallet){const x=cartonPose(o,o.end)[0];assert(x>81&&x<93.2,'Pallet not in the trailer '+x)}else{const b=F.boxDoor(o.door),x=cartonPose(o,o.end)[0];assert(Math.abs(x-b.tip(b.rel(o.at+o.end))+.3)<.01,'Carton not at the end of the belt '+x)}
   const next=F.nextJob(o)
   assert.equal(o.unit,next.unit)
   assert(Math.abs(o.at+emptyEnd(i)-F.binEntry(next))<1e-6)

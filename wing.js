@@ -1,6 +1,7 @@
 import * as S from './stock.js'
 import {junctions,spiral,guide} from './conveyors.js'
 import {buildApron} from './apron.js'
+import {buildGoodsIn} from './docks.js'
 import {buildDispatch} from './dispatch.js'
 import {gate} from './outbound.js'
 import {mobilePose} from './crew.js'
@@ -11,8 +12,8 @@ export function buildWing(inventory,api){
  const sides=[-1,1],pi=Math.PI,orange=0xe27423,upright=0x315570,cyan=0x20f0bf
  const stockColours=[0xcf9b65,0xc8b08c,0x967553,0xc39d69,0xab885d]
  const moving=[],screens=[]
- function dock(z,s,label,sea=false){
-   openDock(z,s,sea)
+ function dock(z,s,label,sea=false,key){
+   openDock(z,s,sea,key)
    box(s*79.6,5.3,z,.41,.96,3.52,K)
    sign(label,s*79.38,5.3,z,3.41,.82,scene,-s*pi/2,'#202e39','#ffffff')
    for(const k of sides)line(s*73,z+k*1.93,11.75,.087)
@@ -263,32 +264,32 @@ export function buildWing(inventory,api){
      transfer(-67.75,z,.94)
      bed(-66.99,z,-64.76,z)
    }else bed(-71.69,z,-64.76,z)
-   const lift=api.truck(-88,z,pi/2,true),p=lift.p
+   const lift=api.truck(-76,z,pi/2,true),p=lift.p
    const seat=group(0,.643,-.143,p);seat.rotation.y=pi
    const drive=person(seat,true,l.i)
-   solid(-75.39,z,7.44,1.423)
+   solid(-75.4,z+1.1,7.4,4.4)
    // Mini levers for lift, tilt and side shift on the right armrest.
    box(.335,.715,-.27,.13,.05,.26,K,seat,0,round);for(let k=0;k<3;k++){tube(.295+k*.037,.765,-.335,.012,.07,.012,S,seat);tube(.295+k*.037,.80,-.335,.024,.02,.024,k?K:Y,seat)}
    for(const s of sides){
-     for(let i=0;i<7;i++)line(-78.41+i,z+s*1.342,.613,.084)
+     for(let i=0;i<7;i++)line(-78.41+i,z+(s<0?-1.5:3.5),.613,.084)
      post(-71.86,z+s*1.122)
    }
    moving.push(t=>{
      const q=t-(l.truckAt??-200),f=S.truckPose(q)
      lift.move(f,z)
      // Checks the fork tips and the clearance to both sides while approaching.
-     const alert=ease((q-1)/.8)-ease((q-27)/.8)
+     const alert=ease((q-1)/.8)-ease((q-26)/.8)
      const hold=(a,b)=>ease((q-a+.45)/.4)*(1-ease((q-b)/.45))
-     drive.lever=Math.max(hold(9.5,11.2),hold(13.2,14.5),hold(16.6,18.3))
+     drive.lever=Math.max(hold(3.3,4.8),hold(12.5,14.2),hold(16.3,17.5),hold(19.7,21.3))
      // Watches the forks while lifting and leans out to see past a raised load.
-     const work=Math.max(hold(9,11.6),hold(12.8,14.9),hold(16.2,18.7))
+     const work=Math.max(hold(3,4.4),hold(12.4,14.4),hold(16,17.4))
      drive.peer=.9*work;drive.nod=.16*work*Math.sin(q*.9+.6)
-     drive(0,-.406,.811,.144,0,0,-1.027*(ease((q-14)/.72)-ease((q-25)/.73))+alert*(.13*Math.sin(q*1.21)+.17*Math.sin(q*.53+1))*(1-work)+.30*work,-f.steer*3.35)
+     drive(0,-.406,.811,.144,0,0,-1.027*(ease((q-4.4)/.6)-ease((q-10.2)/.6)+ease((q-17.3)/.6)-ease((q-22.2)/.6))+alert*(.13*Math.sin(q*1.21)+.17*Math.sin(q*.53+1))*(1-work)+.30*work,-f.steer*3.35)
    })
  }
  function unpack(l){
    const z=l.z-2.25,b=z+4.5
-   bed(-73,z,-71.19,z,1.109,.872);api.telescope(-1,z,73,1.109,.872)
+   bed(-73,z,-71.19,z,1.109,.872);api.telescope(-1,z,73,1.109,.872,{seam:true})
    bed(-69.245,z,-64.76,z)
    bed(-70,b-.762,-70,z+.762,.94,1.324)
    transfer(-70,z,.94)
@@ -304,8 +305,6 @@ export function buildWing(inventory,api){
        box(x,.379,z+k*.858,.158,.758,.159,Y)
        box(x,.603,z+k*.858,.166,.107,.167,D)
      }
-     box(-75.312,.938,z+.477*k,6.62,.169,.073,0x26659e)
-     box(-75.91,.684,z+.385*k,5.36,.369,.124,0x25517b)
    }
    const bridge=group(),gantry=group(),vac=group()
    box(0,0,0,.225,.184,1.856,Y,bridge)
@@ -684,7 +683,7 @@ export function buildWing(inventory,api){
  function ease(u){u=Math.max(0,Math.min(1,u));return u*u*(3-2*u)}
  for(const l of inventory.lanes){
    const z=l.z,a=z-2.25,b=z+2.25
-   dock(a,-1,'WE   0'+(1+l.i)+(l.manual?'   /   ISO':'   /   LKW'),l.manual)
+   dock(a,-1,'WE   0'+(1+l.i)+(l.manual?'   /   ISO':'   /   LKW'),l.manual,'B'+l.i)
    if(l.manual)unpack(l)
    else unloading(l)
    transfer(-64,a,.94);bed(-63.24,a,S.entry+.682,a)
@@ -845,6 +844,7 @@ export function buildWing(inventory,api){
    const f=inventory.shipping.active
    dispatch.draw(gate(f,t).state,['Tour     '+f.number+'    ·    '+f.loaded+' / '+f.booked+' Einheiten','Ausgefahren     '+inventory.shipping.orders+' Aufträge','Leerpaletten zurück     '+empties])
  }
+ moving.push(buildGoodsIn(inventory,api))
  update()
  return {update,used}
 }

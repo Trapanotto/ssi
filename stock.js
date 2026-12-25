@@ -1,3 +1,4 @@
+import {crateAt,crateDrop,unloader,fetchTime,perContainer,lorryStock,lorryFront,swapTime} from './loading.js'
 import {Yard,returnPose,returnTimes,yardStatus} from './yard.js'
 import {Outbound,gate,runTime,shipment,targetX} from './outbound.js'
 // Pallet operations in the extended hall. Times in seconds, coordinates in metres.
@@ -125,43 +126,48 @@ export function assist(u,t,v=worker(u,t)){
  return {x:headX,z:headZ,y:contact,yaw,active,grip,onCart,pose:[0,-r,h,.178,v.x*5.2+v.z*5.2,Math.min(1,walking+4*busy*(1-busy)+Math.abs(Math.sin(v.yaw))*busy*.52),0,0,{open}]}
 }
 // A truck drives to the conveyor with its mast low. Only raise at the hand-off.
-export const forkSeat=13.95,forkClear=16.75
+export const forkSeat=17,forkClear=19.8,forkEnd=25.4
+export const pickAxle=lorryFront+1.236,turnR=1.2,parkAxle=-73.916-2*turnR,forkGrip=3.4
+// The truck waits in front of the door, facing the vehicle. It drives in, takes the front
+// pallet, reverses out, turns in two arcs and sets the pallet down on the conveyor.
 export function forklift(q){
- const advance=(a,b)=>ramp(Math.max(0,Math.min(1,(q-a)/(b-a))))
- // Stand off 1.68 m from the roller centre. The pallet clears the rollers
- // before entering, seats, then the blades leave via the open pallet slots.
- const x=-86.65+13.97*(advance(1.32,9.5)-advance(17.21,26.18))+1.68*(advance(11.28,13.24)-advance(14.57,16.59))
- const y=.09+.16*(phase(q,.99)-phase(q-24.6,1.37))
-       +.751*(phase(q-9.56,1.61)-phase(q-16.66,1.64))
-       -.061*phase(q-13.28,.67)-.024*phase(q-14.02,.43)+.085*phase(q-16.66,1.64)
- return [x,y]
+ const go=(a,b)=>ramp(Math.max(0,Math.min(1,(q-a)/(b-a)))),R=turnR
+ const inside=go(0,3.2)-go(4.7,7.9),arc=go(8,10.2)-go(22.6,24.8),turn=go(11,13.2)-go(19.9,22.1),near=1.68*(go(14.33,16.29)-go(17.62,19.64))
+ let x=parkAxle+(pickAxle-parkAxle)*inside,z=0,yaw=Math.PI
+ // Backwards on a quarter circle until the truck stands across, forwards on the next.
+ const a=arc*Math.PI/2,b=turn*Math.PI/2
+ x+=R*Math.sin(a)+R*(1-Math.cos(b));z=R*(1-Math.cos(a))-R*Math.sin(b);yaw=Math.PI-a-b
+ x+=near
+ const steer=Math.atan(1.649/R)
+ const set=(a,b,c,d)=>phase(q-a,b-a)-phase(q-c,d-c)
+ return {x,z,yaw,steer:steer*(set(10.2,11,13.1,14)+set(19.3,19.9,21.95,22.7)-set(7.6,8.1,10.2,11)-set(21.95,22.7,24.7,25.3)),
+  distance:(pickAxle-parkAxle)*-inside-R*a+R*b+near,
+  lift:.336+.024*phase(q-3.3,.35)+.12*phase(q-3.65,.8)+.521*phase(q-12.5,1.8)-.061*phase(q-16.33,.67)-.024*phase(q-17.07,.43)-.58*phase(q-19.71,1.7)}
 }
-// The front axle follows a smooth offset to clear the dock seal. The rear
-// steering angle comes from path curvature, also on the unloaded return.
 export function truckPose(q){
- const [x,lift]=forklift(q)
- const axle=x-1.236
- const u=Math.max(0,Math.min(1,(axle+82.95)/9.25)),f=Math.PI/9.25
- const a=Math.sin(Math.PI*u),b=Math.cos(Math.PI*u),amp=.279
- const lateral=amp*a**4, slope=4*amp*f*a**3*b
- const curvature=4*amp*f*f*(3*a*a*b*b-a**4)/(1+slope*slope)**1.5
- const yaw=-Math.atan(slope),steer=Math.atan(1.649*curvature)
- const bodyX=axle-.753*Math.cos(yaw),bodyZ=lateral+.753*Math.sin(yaw)
- const ground=.09*(1-phase(bodyX+79.35,2.66))
- const tilt=.046*(phase(q-.65,.95)-phase(q-8.42,1.02))
+ const {x:axle,z,yaw,steer,distance,lift}=forklift(q)
+ const bodyX=axle-.753*Math.cos(yaw),bodyZ=z+.753*Math.sin(yaw)
+ const ground=.09*(1-phase(axle+79.6,2.2))
+ const tilt=.046*(phase(q-4.2,.7)-phase(q-13.3,1.0))
  const d=lift-ground-.15
  const extension=1.115+.874*Math.cos(tilt)-d*Math.sin(tilt)
  const base=ground+.15+d*Math.cos(tilt)+.874*Math.sin(tilt)
  const payload=[bodyX+extension*Math.cos(yaw),base,bodyZ-extension*Math.sin(yaw),yaw,tilt]
- return {bodyX,bodyZ,ground,yaw,steer,tilt,lift,distance:x+86.65,payload}
+ return {bodyX,bodyZ,ground,yaw,steer,tilt,lift,distance,payload}
 }
 const checkRun=8.2
-export const transferDelay=u=>u.rma?returnTimes.end-13:(u.l.manual?26.25:forkClear)+checkRun-13
-export const boxStart=(u,j)=>u.start+j*4.2
-export const loadAge=(u,t)=>t-u.start-10
+export const transferDelay=u=>u.rma?returnTimes.end-13:(u.l.manual?boxed:forkClear)+checkRun-13
+// The first case reaches the belt four seconds after the empty pallet was called.
+export const boxed=30.25,boxStart=(u,j)=>u.start+4-fetchTime+j*4.2
+export const loadAge=(u,t)=>t-u.start-14
 function containerLoad(u,q,j){
  const z=u.l.z-2.25,[x,d]=caseOffset(j)
- if(q<0)return run([-86,1.109,z],[-71.65,1.109,z],q+10,10)
+ if(q<0){
+   const k=(u.load??0)*4+j,s=q+10+fetchTime
+   if(s<0){const [x,y,b]=crateAt(k);return [-x,y,z+b,0]}
+   if(s<fetchTime){const [x,y,b,a]=unloader(k,s,1.09).box;return [-x,y,z+b,a]}
+   return run([-crateDrop(k),1.09,z],[-71.65,1.109,z],q+10,10)
+ }
  const f=phase(q-.57,1.44)
  return [-71.65+(1.65+x)*f,1.109+.54*(phase(q,.53)-phase(q-2.04,.58)),z+d*f,0]
 }
@@ -177,12 +183,12 @@ function incoming(u,t){
  const check=[-64,.94,z],bay=[-64,.94,z-2.28]
  if(u.l.manual){
    if(s<6)return [-70,.32+.62*phase(s,1.93),z+4.5*(1-phase(s-2,4)),0]
-   if(s<26.25+checkRun)return run([-70,.94,z],check,s-26.25,checkRun)
+   if(s<boxed+checkRun)return run([-70,.94,z],check,s-boxed,checkRun)
  }else if(u.rma){
    if(s<returnTimes.end)return returnPose(u,t)
  }else{
    if(s<forkSeat){
-     const a=truckPose(s).payload
+     const f=truckPose(s),a=s>3.3&&f.lift>=.36?f.payload:[lorryFront,.36,0,Math.PI,0]
      a[2]+=z
      return a
    }
@@ -242,7 +248,7 @@ export function palletPose(u,t){
 }
 export function casePose(u,t,j,p=palletPose(u,t)){
  const l=u.l
- if(l.manual&&u.state==='input'&&t-u.start<26.25)return containerLoad(u,loadAge(u,t)-j*4.2,j)
+ if(l.manual&&u.state==='input'&&t-u.start<boxed)return containerLoad(u,loadAge(u,t)-j*4.2,j)
  if(l.manual&&u.out!==undefined){
    const q=t-u.out-pickAt-j*pickPeriod
    if(q>=0){
@@ -269,8 +275,8 @@ export function status(u,t){
      const s=t-u.start
      return s<returnTimes.scan?'Retoure entladen':s<returnTimes.scanned?'RMA · Identität und Zustand prüfen':'Zur Eingangskontrolle H01'
    }
-   if(u.l.manual&&t-u.start<26.25)return t-u.start<6?'Leerpalette bereitstellen':'Containerentladung · Behälter auf Palette'
-   if(!u.rma&&!u.l.manual&&t-u.start<forkClear)return t-u.start<9.56?'LKW · Stapler entlädt':t-u.start<11.28?'Last anheben':t-u.start<forkSeat?'Palette absetzen':'Gabel zurückziehen'
+   if(u.l.manual&&t-u.start<boxed)return t-u.start<6?'Leerpalette bereitstellen':'Containerentladung · Behälter auf Palette'
+   if(!u.rma&&!u.l.manual&&t-u.start<forkClear)return t-u.start<12.5?'LKW · Stapler entlädt':t-u.start<14.33?'Last anheben':t-u.start<forkSeat?'Palette absetzen':'Gabel zurückziehen'
    return age<13?'Wareneingang':age<14?'Konturprüfung':age<14+u.hold?'Sperrplatz · Nachprüfung':t<u.ready?'Einlauf':'Warten auf Einlagerung'
  }
  if(u.state==='stock')return 'Bestand · '+u.slot.id
@@ -297,7 +303,7 @@ export class Inventory{
   this.lanes=rows.map((z,i)=>{
     const manual=i>=3
     const l={i,z,manual,name:(manual?'M':'H')+'0'+(1+i%3),slots:[],park:[entry,.94,z],crane:null,incoming:null,output:null,
-       queue:[],next:(i%3)*78+(i>2?39:0),issued:0,arrivals:0,split:-Infinity}
+       trucked:0,clearAt:0,queue:[],next:(i%3)*78+(i>2?39:0),issued:0,arrivals:0,split:-Infinity}
     for(let k=0;k<12;k++){
       const bay=2+mod(k*11+i*5,34),lev=manual?mod(k*5+i,6):mod(k*3+i,8),side=k%2?1:-1
       const slot={id:l.name+'-'+(bay+1)+' / E'+(lev+1)+(side<0?' L':' R'),bay,lev,side,p:position(l,bay,lev,side),blocked:k===10}
@@ -383,7 +389,7 @@ export class Inventory{
          this.move(l,pick.u,pick,false);l.last='get'
        }
      }
-     if(!l.incoming&&(!l.crane||!l.crane.put||t>l.crane.lift+2.3)){
+     if(!l.incoming&&t>=l.clearAt&&(!l.crane||!l.crane.put||t>l.crane.lift+2.3)){
        if(l.i===0&&y.mode==='ready'&&y.safe&&l.slots.some(v=>!v.u&&!v.blocked)){
          l.incoming=y.load;y.mode='unloading';y.clock=t
          y.load.start=t;y.load.ready=t+27.05+transferDelay(y.load)+y.load.hold
@@ -395,7 +401,10 @@ export class Inventory{
          if(count>=2)continue
          const old=l.manual&&[...this.units].find(v=>v.l===l&&!v.returned&&t>=v.out+pickAt+splitTime+2.1+emptyRun)
          if(l.manual&&!old)continue
-         const u=this.create(l,sku)
+         // The vehicle decides the order: the front load comes first. The articles take turns in it.
+         const u=this.create(l,l.trucked%3),full=l.manual?perContainer/4:lorryStock
+         u.load=l.trucked++%full
+         if(l.trucked%full===0){l.swapAt=t+(l.manual?20:forkEnd+1);l.clearAt=l.swapAt+swapTime+(l.manual?27:2)}
          if(old){
            old.returned=true;u.carrier=old.carrier;this.stats.empties++
          }else l.truckAt=t
