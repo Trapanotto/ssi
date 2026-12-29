@@ -212,7 +212,7 @@ export function buildForecourt(api,{docks,longDock,glass,paintMark}){
   glow(-80.43,1.46,b+2.42,.03,.12,.12,i%4===3?0xff2a16:0x20ff72);tube(-80.43,1.24,b+2.42,.12,.02,.12,K,scene,pi/2)
   if(!longDock(i))return
   const g=group(-80.21-longDock(i),0,b)
-  api.rigs?.get(i<3?'W'+i:'B'+(i-4))?.push(g)
+  api.rigs?.get(i>docks.length-3?'S'+(i-docks.length+20):i<3?'W'+i:'B'+(i-4))?.push(g)
   g.add(machine('Tractor',daylight,liveries[i%liveries.length]).clone())
   for(const s of both){
    for(const x of [-3.21,-.15])wheel(g,x,s*1.01,s)
@@ -345,13 +345,15 @@ export function buildForecourt(api,{docks,longDock,glass,paintMark}){
   for(let i=0;i<6;i++)box(x-1.0+i*.4,-.62,z+half-.06,.2,.13,.012,i%2?W:red)
  }
  const names=['SSI','ALPENFRACHT','SSI','RHEIN CARGO','SSI','NORDLINIE'],slots=[0,1,3,4,6,8]
- for(let i=0;i<=10;i++)mark(-88.5-i*4.05,287.5,.12,17,W)
- slots.forEach((n,i)=>trailer(-90.52-n*4.05,289+(i%3)*.35,name(i)==='SSI'?0xd8dad6:curtain[i],name(i)))
+ // Beside the turning area of the annex docks, along the south fence.
+ const px=-97,pz=24
+ for(let i=0;i<=10;i++)mark(px-i*4.05,287.5+pz,.12,17,W)
+ slots.forEach((n,i)=>trailer(px-2.02-n*4.05,289+pz+(i%3)*.35,name(i)==='SSI'?0xd8dad6:curtain[i],name(i)))
  function name(i){return names[i]}
  for(let i=0;i<10;i++){
-  sign('P '+String(i+1).padStart(2,'0'),-90.52-i*4.05,-1.183,277.7,1.7,.7,scene,0,'transparent','#ece9dc',-pi/2)
-  box(-90.52-i*4.05,-1.12,297.4,2.3,.15,.18,0xb7b7b0)
-  box(-90.52-i*4.05,-1.185,282.4,2.6,.022,1.1,0x9d9b94)
+  sign('P '+String(i+1).padStart(2,'0'),px-2.02-i*4.05,-1.183,277.7+pz,1.7,.7,scene,0,'transparent','#ece9dc',-pi/2)
+  box(px-2.02-i*4.05,-1.12,297.4+pz,2.3,.15,.18,0xb7b7b0)
+  box(px-2.02-i*4.05,-1.185,282.4+pz,2.6,.022,1.1,0x9d9b94)
  }
  // ---- Containers, 40 foot high cube, on the south side.
  function container(x,y,z,colour,code){
@@ -395,7 +397,7 @@ export function buildForecourt(api,{docks,longDock,glass,paintMark}){
   for(const k of [-.36,0,.36])box(x,y+.045,-41.5+k,1.18,.09,.1,0x9b7c55)
   for(let n=-2;n<=2;n++)box(x+n*.25,y+.115,-41.5,.13,.022,.8,0xb0906a)
  }
- box(-90,-.05,304.7,5.4,2.1,2.2,0x2f6a4a,scene,0,round);box(-86.4,-.35,304.7,1.8,1.5,2.0,0x3c474d,scene,0,round)
+ box(-90,-.05,304.7+pz,5.4,2.1,2.2,0x2f6a4a,scene,0,round);box(-86.4,-.35,304.7+pz,1.8,1.5,2.0,0x3c474d,scene,0,round)
  for(const [z,k] of [[court.from+5.1,1],[court.to-5.1,-1]]){
   box(-139,-.62,z,113,.31,.05,0xb9c0c3);box(-139,-.62,z+k*.05,113,.09,.05,0xa2aaae)
   for(let x=-195;x<-83;x+=2.6)box(x,-.86,z-k*.06,.1,.72,.12,0x9aa2a6)

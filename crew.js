@@ -31,7 +31,7 @@ export function wardrobe(n){
  return {shirt:at(shirts,3),trousers:at(trouserTones,5,1),office:at(offices,3),hair:at(hairs,5,n>>2),vest:n%5===1||n%5===3?0xffff:0,
   sleeve:n%3===1||n%7===3?1:0,skin:[1,.93,1.05,.97,.88][n*2%5],build:[1,1.022,.985,1.012,.974,1.03][n*5%6],head:['helmet','cap','beanie','bare','helmet','bump','cap','bare'][n*3%8],glasses:n%4===2||n%9===5,ears:n%6===4}
 }
-const plain=new Q(),one=new V(1,1,1),up=new V(0,1,0),forward=new V(0,0,-1)
+const plain=new Q(),one=new V(1,1,1),grown=new V(),up=new V(0,1,0),forward=new V(0,0,-1)
 const normal=v=>v.clone().normalize(),delta=(a,b)=>b.clone().sub(a)
 const frame=(z,y)=>{
  const a=normal(z),b=normal(y.clone().cross(a))
@@ -445,9 +445,11 @@ export function makeCrew(parent,index,day,helmet,outfit,look=index){
      orient(j+1,elbow,wrist,rot[j])
      fingers(side,wrist,tip,curl,twist,rim,press)
    }
+   if(this?.asleep)return
+   grown.setScalar(size)
    for(let n=0;n<bones.length;n++){
      const b=bones[n],i=data.parents[n]
-     globals[n].compose(p[n],rot[n],one.clone().multiplyScalar(size))
+     globals[n].compose(p[n],rot[n],grown)
      inverses[n].copy(globals[n]).invert()
      if(i<0)b.matrix.copy(globals[n])
      else b.matrix.multiplyMatrices(inverses[i],globals[n])

@@ -1,7 +1,7 @@
 // Image based lighting from the building itself, and one metric surface finish
 // (normal, roughness, bevel, dust) shared by every lit material.
 import * as T from 'three'
-import {hall} from './plan.js'
+import {hall,fireWall} from './plan.js'
 
 // Seen by all materials. The probes replace each other inside the shader, so a
 // surface keeps the light of its own zone wherever the viewer stands.
@@ -139,7 +139,7 @@ vec3 boxed(vec3 d,vec3 lo,vec3 hi,vec3 centre){
 vec3 parallax(vec3 d){
  d+=vec3(equal(d,vec3(0.)))*1e-4;
  vec3 o=d;
- if(fineOn>.5&&inYard()<.5)o=inRoom()>.5?boxed(d,vec3(-21.,5.6,11.),vec3(21.,10.,23.),PROBE_ROOM):boxed(d,vec3(-80.,0.,${hall.from.toFixed(1)}),vec3(80.,19.9,${hall.to.toFixed(1)}),PROBE_HALL);
+ if(fineOn>.5&&inYard()<.5)o=inRoom()>.5?boxed(d,vec3(-21.,5.6,11.),vec3(21.,10.,23.),PROBE_ROOM):hallPos.z<${fireWall.z.toFixed(1)}?boxed(d,vec3(-80.,0.,${hall.from.toFixed(1)}),vec3(80.,19.9,${fireWall.z.toFixed(1)}),PROBE_HALL):boxed(d,vec3(-80.,0.,${fireWall.z.toFixed(1)}),vec3(80.,19.9,${hall.to.toFixed(1)}),vec3(-4.,5.2,84.));
  return o;
 }
 vec4 zoneLight(vec3 d,vec3 aim,float lod){

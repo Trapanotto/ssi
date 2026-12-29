@@ -6,6 +6,7 @@
 import * as T from 'three'
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import {mobilePose} from './crew.js'
+import {sees,away} from './sight.js'
 
 const PI=Math.PI,sides=[-1,1]
 const LOW=1.85,HIGH=4.6,STEP=.05
@@ -136,19 +137,23 @@ export function buildCarrier(api){
  // Neck in the slot, roller block below it. Hooks and labels keep their own colour.
  const hook=[block(0,.004,0,.010,.05,.045,0x9aa3a7),block(0,-.032,0,.050,.034,.070,0x20262a),block(0,-.10,0,.010,.12,.010,0xc9ced0)]
  // Side view of a pouch: straight back panel, front panel sagging into a pocket.
- const bag=thick=>{const g=new T.BoxGeometry(.40,.68,1,12,18,1),p=g.attributes.position;for(let i=0;i<p.count;i++){const v=Math.max(0,.5-p.getY(i)/.68),x=p.getX(i)/.2,rim=1-Math.abs(x)**3*.75,b=(.16+1.05*Math.sin(Math.min(1,v**1.7*1.04)*PI*.86)**1.2)*rim,front=p.getZ(i)<0,crease=.010*Math.sin(x*6.2+v*4.1)*(1-v*.5)+.0065*Math.sin(x*13-v*17+2*Math.sin(x*3+v*5))*rim+.004*Math.sin(x*5+v*31)*rim*v;p.setZ(i,front?-(thick*b+.006)+crease:.012*rim*Math.sin(v*PI)+crease*.6+.004);p.setY(i,p.getY(i)+.035*v**4*x*x-(front&&v<.02?.045:0));p.setX(i,p.getX(i)*(1-.09*Math.max(0,v-.55)-.012*Math.sin(v*9)))}g.translate(0,-.545,0);g.computeVertexNormals();return g}
- const pouch=thick=>paint(bag(thick),0xffffff)
+ const bag=(thick,nx=12,ny=18)=>{const g=new T.BoxGeometry(.40,.68,1,nx,ny,1),p=g.attributes.position;for(let i=0;i<p.count;i++){const v=Math.max(0,.5-p.getY(i)/.68),x=p.getX(i)/.2,rim=1-Math.abs(x)**3*.75,b=(.16+1.05*Math.sin(Math.min(1,v**1.7*1.04)*PI*.86)**1.2)*rim,front=p.getZ(i)<0,crease=.010*Math.sin(x*6.2+v*4.1)*(1-v*.5)+.0065*Math.sin(x*13-v*17+2*Math.sin(x*3+v*5))*rim+.004*Math.sin(x*5+v*31)*rim*v;p.setZ(i,front?-(thick*b+.006)+crease:.012*rim*Math.sin(v*PI)+crease*.6+.004);p.setY(i,p.getY(i)+.035*v**4*x*x-(front&&v<.02?.045:0));p.setX(i,p.getX(i)*(1-.09*Math.max(0,v-.55)-.012*Math.sin(v*9)))}g.translate(0,-.545,0);g.computeVertexNormals();return g}
+ const pouch=(thick,nx,ny)=>paint(bag(thick,nx,ny),0xffffff)
  const trim=thick=>mergeGeometries([...hook,block(0,-.180,0,.41,.020,.016,0x9aa3a7),...sides.map(s=>block(s*.198,-.215,-.006,.012,.075,.012+thick*.2,0x9aa3a7)),block(0,-.232,.010,.405,.028,.006,0xc7cdd0),block(.07,-.33,.021,.13,.085,.003,0xf3f3ef),...[0,1,2,3,4,5,6].map(i=>block(.022+i*.015,-.325,.0232,.006+.004*(i%3%2),.045,.001,0x15181a)),block(-.12,-.32,.020,.05,.05,.003,0xffe000)])
  // Cloth as rings around a body and two sleeves; folds grow towards the hem.
  const ring=(n,m,f)=>{const p=[],x=[];for(let j=0;j<=m;j++)for(let i=0;i<=n;i++){p.push(...f(i/n*2*PI,j/m));if(i<n&&j<m){const a=j*(n+1)+i,b=a+n+1;x.push(a,a+1,b,a+1,b+1,b)}}const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(p,3));g.setIndex(x);g.computeVertexNormals();return paint(Object.assign(g,{}),0xffffff)}
- const garment=mergeGeometries([
-  ring(30,11,(a,v)=>{const y=v<.12?-.052*(v/.12)**1.6:-.052-(v-.12)/.88*.69,w=v<.12?.060+.135*(v/.12)**.8:.170+.025*(1-smooth((v-.12)/.12))+.010*v,d=(v<.12?.030:.027)*(1-.35*v),c=Math.cos(a),q=Math.sin(a);return [w*c,-.205+y+.012*c*c*v+(v===0?.0:0)-(v<.05&&q>0?.022*(1-c*c):0),d*q+.013*v*Math.sin(c*8.5+v*2)+.005*v*Math.sin(c*19)]}),
-  ...sides.map(s=>ring(14,6,(a,v)=>{const w=.062-.010*v,c=Math.cos(a),q=Math.sin(a),x=.165+.085*v+.012*Math.sin(v*3);return [s*(x+w*c*.92),-.262-.285*v+w*c*.30,.020*q*(1-.2*v)+.006*Math.sin(c*5+v*6)]}))])
+ const sew=(n,m,a,b)=>mergeGeometries([
+  ring(n,m,(a,v)=>{const y=v<.12?-.052*(v/.12)**1.6:-.052-(v-.12)/.88*.69,w=v<.12?.060+.135*(v/.12)**.8:.170+.025*(1-smooth((v-.12)/.12))+.010*v,d=(v<.12?.030:.027)*(1-.35*v),c=Math.cos(a),q=Math.sin(a);return [w*c,-.205+y+.012*c*c*v+(v===0?.0:0)-(v<.05&&q>0?.022*(1-c*c):0),d*q+.013*v*Math.sin(c*8.5+v*2)+.005*v*Math.sin(c*19)]}),
+  ...sides.map(s=>ring(a,b,(a,v)=>{const w=.062-.010*v,c=Math.cos(a),q=Math.sin(a),x=.165+.085*v+.012*Math.sin(v*3);return [s*(x+w*c*.92),-.262-.285*v+w*c*.30,.020*q*(1-.2*v)+.006*Math.sin(c*5+v*6)]}))])
+ const garment=sew(30,11,14,6),plain=sew(10,6,6,2)
  const wire=[];{const a=[[0,-.125],[.022,-.128],[.030,-.150],[.018,-.170],[0,-.185],[0,-.205]];for(let i=1;i<a.length;i++){const [x,y]=a[i-1],[u,v]=a[i],l=Math.hypot(u-x,v-y),g=new T.BoxGeometry(.006,l+.004,.006);g.rotateZ(Math.atan2(-(u-x),v-y));g.translate((x+u)/2,(y+v)/2,0);wire.push(paint(g,0xb9bfc3))}for(const s of sides){const g=new T.BoxGeometry(.175,.016,.012);g.rotateZ(-s*.27);g.translate(s*.082,-.228,0);wire.push(paint(g,0x2a2f33))}}
  const hanger=mergeGeometries([hook[0],hook[1],block(0,-.085,0,.010,.08,.010,0xc9ced0),...wire,block(.10,-.42,.034,.045,.075,.002,0xf4f3ee)])
  const cloth=new T.MeshStandardMaterial({vertexColors:true,roughness:.88,side:T.DoubleSide});finishOf.set(cloth,false);daylight(cloth)
  const make=(g,n)=>{const m=new T.InstancedMesh(g,cloth,n);m.castShadow=m.receiveShadow=true;m.frustumCulled=false;m.setColorAt(0,new T.Color());scene.add(m);return m}
- const meshes=[make(pouch(.022),count),make(pouch(.098),count),make(garment,count/GROUP)],parts=[trim(.022),trim(.098),hanger].map((g,i)=>{const m=make(g,i<2?count:count/GROUP);m.instanceMatrix=meshes[i].instanceMatrix;m.instanceColor=null;return m})
+ // Two of each kind: the full shape for up to 13 m, a light one with a twentieth of the triangles beyond.
+ const far=thick=>mergeGeometries([hook[1],hook[2],block(0,-.180,0,.41,.020,.016,0x9aa3a7),block(.07,-.33,.021,.13,.085,.003,0xc9cac7),block(-.12,-.32,.020,.05,.05,.003,0xffe000)])
+ const pair=(shape,part,n)=>{const mesh=make(shape,n),trim=make(part,n);trim.instanceMatrix=mesh.instanceMatrix;trim.instanceColor=null;return {mesh,trim,n:0}}
+ const kinds=[pair(pouch(.022),trim(.022),count),pair(pouch(.098),trim(.098),count),pair(garment,hanger,count/GROUP),pair(pouch(.022,4,5),far(.022),count),pair(pouch(.098,4,5),far(.098),count),pair(plain,mergeGeometries([hook[1],hook[2]]),count/GROUP)]
  const shades=[0x66727c,0x5c6872,0x707b83,0x35536f].map(c=>new T.Color(c)),dyes=[0x8f4a45,0x4a6480,0xe2dfd6,0x5c7565,0xb9995a,0x3a3e45,0x75606f,0xa9b9c4,0xa8755a,0xcfc4b2,0x59666b].map(c=>new T.Color(c))
 
  // ---- People with a table beside them.
@@ -194,16 +199,20 @@ export function buildCarrier(api){
  function phase(q,t){const x=t-q.own-(q.s-start)/speed,k=Math.round(x/GROUP);return {u:x-k*GROUP,k:k*GROUP}}
  const meshOn=eye=>Math.abs(eye.x)<80&&eye.z>-62&&Math.hypot(eye.x-41,eye.z-17)<85
  function view(t,eye){
-  const on=meshOn(eye);for(const m of [...meshes,...parts])m.visible=on;for(const q of crew)q.item.visible=false;if(!on)return
-  const n=[0,0,0]
+  const on=meshOn(eye);for(const k of kinds)k.mesh.visible=k.trim.visible=on;for(const q of crew)q.item.visible=false;if(!on)return
+  for(const k of kinds)k.n=0
   for(let k=0;k<count;k++){
    const w=place(k,clock),p=at(w.rail<0?chain:lanes[w.rail],w.s),c=content(w),h=hash(k)
+   if(!sees(p.x,p.y-.6,p.z,.8,16))continue
    // Hanging goods swing a little on the way and come to rest in the queue.
    const free=.25+.75*w.moving;e.set(free*.028*Math.sin(clock*2.1+h*20)+(c===0?.02:0),p.a+(.02+.04*w.moving)*Math.sin(clock*(w.moving?1.3:0)+h*9),free*.018*Math.sin(clock*1.7+h*31),'YXZ')
    const size=c===2?1+(h>.6?.16:0):1;m4.compose(v.set(p.x,p.y,p.z),turn.setFromEuler(e),one.set(1,size,c===2?1:.72+.40*hash(k*7+3)))
-   const i=n[c]++;meshes[c].setMatrixAt(i,m4);meshes[c].setColorAt(i,c===2?dyes[Math.floor(h*97)%dyes.length]:shades[k%4])
+   const kind=kinds[away(p.x,p.y,p.z)<169?c:c+3],i=kind.n++;kind.mesh.setMatrixAt(i,m4);kind.mesh.setColorAt(i,c===2?dyes[Math.floor(h*97)%dyes.length]:shades[k%4])
   }
-  meshes.forEach((m,i)=>{m.count=n[i];m.instanceMatrix.needsUpdate=true;m.instanceColor.needsUpdate=true;parts[i].count=n[i]})
+  for(const {mesh,trim,n} of kinds){
+   mesh.count=trim.count=n;mesh.visible=trim.visible=n>0;if(!n)continue
+   for(const [a,size] of [[mesh.instanceMatrix,16],[mesh.instanceColor,3]]){a.clearUpdateRanges();a.addUpdateRange(0,n*size);a.needsUpdate=true}
+  }
   crew.forEach((q,i)=>{
    if((q.x-eye.x)**2+(q.z-eye.z)**2>45**2)return
    const {u,k}=phase(q,clock),{at,has}=hands(q,u)

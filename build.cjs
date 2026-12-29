@@ -49,7 +49,7 @@ await lade(30,'Halle aufbauen');await run();await lade(100,'Bereit')
 load.classList.add('gone')
 }catch(e){ladefehler(e)}})()`
  const html=fs.readFileSync(path.join(__dirname,'shell.html'),'utf8').replace('<script>/*JS*/</script>',()=>payload+'\n<script>'+start+'</script>').replace('</html>',()=>credit+'</html>')
- const ids=Array.from({length:30},(_,i)=>'dest'+i).concat(['insight','figures','act','flight','tour','tourDip','tourCard','tourBar','tourEnd','tourNo','tourTitle','tourText','welcomeFlight','rma','apron','sound','wrap','shipping','load','loadBar','loadText','loadPercent','stick','pad','more','planButton','speed','hold'])
+ const ids=Array.from({length:38},(_,i)=>'dest'+i).concat(['insight','figures','act','flight','cockpit','cockpitOpen','cockpitTiles','cockpitPlay','cockpitShift','cockpitTable','cockpitTime','cockpitFast','cockpitView','cockpitStaff','cockpitLoad','cockpitChance','cockpitFaults','cockpitLog','cockpitClose','journeyStart','parcelStart','cockpitStudy','photo','linkCopy','fairStart','language','welcomeLanguage','fairNote','journey','journeyDip','journeyNo','journeyTitle','journeyText','journeyFacts','journeyDots','journeyPace','journeyNext','journeyEnd','tour','tourDip','tourCard','tourBar','tourEnd','tourNo','tourTitle','tourText','welcomeFlight','welcomeJourney','welcomeShift','rma','apron','sound','wrap','shipping','load','loadBar','loadText','loadPercent','stick','pad','more','planButton','speed','hold'])
  const missing=ids.filter(id=>!html.includes('id="'+id+'"'))
  if(missing.length||!html.includes('teile.push('))throw Error('incomplete HTML '+missing)
  new (Object.getPrototypeOf(async function(){}).constructor)(code)

@@ -392,10 +392,16 @@ export class Ancillary{
  // The line worker carries bundles of lids from the pallet to the magazine.
  *refill(){
   let calm=0
-  const m=this.handler,walk=pts=>({legs:[track([[m.x,m.z],...pts],.45)]})
+  const m=this.handler,walk=pts=>({pts,legs:[track([[m.x,m.z],...pts],.45)]})
   while(true){
    const k=[0,1,2,3].filter(k=>this.magazine[k]<=60&&this.supply[k].load?.lids>0&&!(this.fork2.op&&this.fork2.at===this.supply[k])).sort((a,b)=>this.magazine[a]-this.magazine[b])[0]
    if(k===undefined){
+    // Whoever has nothing to do makes room: the truck that is held up here may bring the very lids to go on with.
+    const held=this.movers.filter(q=>q!==m&&q.blocked&&q.op?.legs).map(q=>path(q,q.op.legs)),here=x=>[[x,47.3,.42]]
+    if(held.some(p=>clash(p,m.circles()))){
+     const to=F.packs.map(x=>x-3.6).filter(x=>Math.abs(x-m.x)>1&&!held.some(p=>clash(p,here(x)))&&!this.movers.some(q=>q!==m&&clash(here(x),q.swept()))).sort((a,b)=>Math.abs(a-m.x)-Math.abs(b-m.x))[0]
+     if(to!==undefined){m.state='Macht Platz';yield walk([[m.x,47.3],[to,47.3]]);continue}
+    }
     m.state='Kontrolliert Magazine';yield {wait:1}
     // Between two refills: a round to the next magazine, straightening the stack by hand.
     if(++calm%22===9){
@@ -545,11 +551,22 @@ export class Ancillary{
  }
  lifting(h){const t=this.table,d=clip(h-t.height,-.09*this.dt,.09*this.dt);t.height+=d;return Math.abs(h-t.height)<1e-6}
 
+ // Two who stand in each other's way would wait for ever. The person on foot steps back into the aisle between the
+ // pallets, lets the truck out and then goes on as planned.
+ yields(m,mine){
+  const o=m.op;if(m!==this.handler||!o.pts||o.aside||Math.abs(m.z-47.3)>.1)return false
+  if(!this.movers.some(q=>q!==m&&q.blocked&&q.op?.legs&&clash(path(q,q.op.legs),m.circles())&&clash(mine,q.circles())))return false
+  const back=track([[m.x,47.3],[m.x,43.2]],.45);if(this.movers.some(q=>q!==m&&clash(path(m,[back]),q.swept())))return false
+  m.later={pts:[[m.x,47.3],...o.pts]};m.op={legs:[back],aside:true,k:0,s:0,t:0,retry:0};return true
+ }
+
  advance(m,dt,visitor){
   let left=dt
   for(let guard=0;left>1e-9&&guard<8;guard++){
    if(!m.op){
-    const n=m.script.next();m.op=n.value;m.work=null
+    // After stepping aside the interrupted way starts again from here.
+    if(m.later){m.op={pts:m.later.pts,legs:[track([[m.x,m.z],...m.later.pts],.45)]};m.later=null}else m.op=m.script.next().value
+    m.work=null
     if(m.op.legs){m.op.k=0;m.op.s=0;m.op.retry=0}
     m.op.t=0
    }
@@ -561,7 +578,7 @@ export class Ancillary{
      // Reserve the whole way at once, otherwise stay at the working place.
      const mine=path(m,o.legs)
      const other=this.movers.find(q=>q!==m&&clash(mine,q.swept()))
-     if(other){m.blocker=other.name+' '+other.state.replace(/\d+/g,'#');o.retry=.5;if(!o.blocked){o.blocked=true;m.waits++}m.blocked=true;return}
+     if(other){m.blocker=other.name+' '+other.state.replace(/\d+/g,'#');o.retry=.5;if(!o.blocked){o.blocked=true;m.waits++}m.blocked=true;if(this.yields(m,mine)){m.blocked=false;continue}return}
      o.cleared=true;m.blocked=false
     }
     const t=o.legs[o.k],[top,acc]=speeds[m.kind],rest=t.len-o.s

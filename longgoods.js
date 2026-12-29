@@ -103,8 +103,10 @@ export class LongGoods{
  }
  // Height and distance of the hands.
  load(){const m=this.man,cart=m.aim==='cart',far=cart?station[0]+(2.5-m.place%6)*.105-putX:pickX-lane,y=cart?deck+Math.floor(m.place/6)*.104+.04:table.y+.02,lift=m.held?.04*(1-ease(clamp(m.ext*4-3))):0;return [.40+(far-.40)*m.ext,1.02+(y+lift-1.02)*ease(m.ext)*1]}
- // Material arrives and trolleys leave while nobody is around.
- collect(){for(const s of this.stock)s.n=maxLayers;for(const t of this.trolleys)if(t.slot!==null)t.n=0;this.scrap=[];this.collected=(this.collected||0)+1}
+ // Material arrives and trolleys leave while nobody is around. If somebody stays, work does not end for that: soon
+ // when they are some way off, otherwise after ten minutes.
+ due(d){const m=this,wait=!!m.wait||m.state==='Wartet auf Abholung';if(!wait)m.stuck=m.time;const s=m.time-(m.stuck??m.time);return d>75?m.time-(m.last??0)>60&&(wait||m.stock.reduce((n,q)=>n+q.n,0)<9||m.trolleys.filter(q=>q.n>=perTrolley&&q.slot!==null).length>2):s>(d>22?60:600)}
+ collect(){for(const s of this.stock)s.n=maxLayers;for(const t of this.trolleys)if(t.slot!==null)t.n=0;this.scrap=[];this.last=this.time;this.stuck=undefined;this.collected=(this.collected||0)+1}
  step(dt,eye){if(!(dt>0))return;this.time+=dt;this.drive(dt,eye);this.line(dt);this.person(dt,eye)}
 }
 export const deck=.55,names=kinds
@@ -180,9 +182,9 @@ export function buildLongGoods(api){
  const cargo=group(home,0,0,forks),cargoK=[0,1,2].map(k=>{const g=group(0,0,0,cargo);range(120);for(let j=0;j<perLayer;j++)bar(barX(j),size/2,.015*Math.sin(j*5),barLength,k,g);return g})
  const seat=group(.76,.62,cz,car);seat.rotation.y=PI/2;const driver=mobilePose(employee(seat,4,undefined,true),false)
  const man=group(0,0,0),pose=mobilePose(employee(man,1,undefined,true),false);shadow(0,0,.9,.8,man)
- let shown='',last=0
+ let shown=''
  const view=(t,eye)=>{
-  const d=Math.hypot(eye.x-16.5,eye.z-36),k=M.truck,m=M.man,s=M.saw;if(d>75&&M.time-last>60&&(M.wait||M.state==='Wartet auf Abholung'||M.stock.reduce((n,q)=>n+q.n,0)<9||M.trolleys.filter(q=>q.n>=perTrolley&&q.slot!==null).length>2)){last=M.time;M.collect()}
+  const d=Math.hypot(eye.x-16.5,eye.z-36),k=M.truck,m=M.man,s=M.saw;if(M.due(d))M.collect()
   M.stock.forEach((q,i)=>stock[i].forEach((g,j)=>g.visible=j<q.n));M.stock.forEach((q,i)=>dunnage[i].forEach((g,j)=>g.visible=j<=q.n))
   car.position.set(k.x,0,k.z);wheels.forEach(([g,r])=>{g.rotation.y=k.steer*PI/2;r.rotation.x=(k.odo||0)/.16});mast.position.x=-k.reach;{const h=Math.max(0,k.lift-1.45);inner.position.y=h;middle.position.y=h/2};forks.position.y=k.lift;cargoK.forEach((g,i)=>g.visible=k.load===i);flash.visible=k.v>.02&&!!M.now&&(M.now.x!==undefined||M.now.z!==undefined)&&t%.8<.4
   if(d<45){driver.life=t+9;driver.pose=0;driver.loose=0;const go=M.now&&M.now.z!==undefined?Math.sign(M.now.z-k.z)*(k.v>.05?1:0):0;driver(0,-.30,.84,.17,0,0,go*-.9+(M.now?.lift!==undefined||M.now?.reach!==undefined?.12:0))}

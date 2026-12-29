@@ -6,7 +6,7 @@ import {NORTH} from './plan.js'
 // train, an offset from the drone).
 // from, to: camera; at, on: point looked at in the beginning and at the end; s: seconds.
 export const shots=[
- {title:'Logistikzentrum',text:'Eine Halle, 160 × 228 Meter. Behälter, Kartons und Paletten laufen unter einem Dach.',s:11,from:[-52,12.5,54],to:[-34,11.5,47],at:[0,1,14],on:[14,1,10]},
+ {title:'Logistikzentrum',text:'Eine Halle, 160 × 268 Meter. Behälter, Kartons und Paletten laufen unter einem Dach.',s:11,from:[-52,12.5,54],to:[-34,11.5,47],at:[0,1,14],on:[14,1,10]},
  {title:'Westhof',text:'Elf Tore im Wareneingang. Ein Schleppzug pendelt über den Hof.',s:10,from:[-106,6.5,-152],to:[-106,5,-126],at:[-100,1,-112],on:[-112,.5,-95]},
  {title:'Wareneingang',text:'Artikel werden aus Mischpaletten in Behälter umgepackt und eingelagert.',s:9,from:[-61.5,4.8,-19.5],to:[-63,4.4,-21],at:[-69.4,3.4,-25],on:[-69.4,3.2,-25]},
  {title:'Ballenpresse',text:'Leere Kartons vom Umpacken rutschen in Sammelwagen. Die Presse macht Ballen von rund 240 Kilogramm daraus.',s:10,from:[-72.6,2.9,14.2],to:[-73.6,2.4,15.6],at:[-78.4,1.2,19.6],on:[-78.4,1.2,20.4]},
@@ -31,6 +31,15 @@ export const shots=[
  {title:'SSI Exyz',text:'In drei Gassen lagern Regalbediengeräte Paletten automatisch ein und aus.',s:10,ride:'crane',from:[7.2,1.5,.1],to:[5.6,1.9,.1],at:[0,1.6,0],on:[0,1.6,0]},
  {title:'Schmalganglager',text:'Schmalgangstapler versorgen die Pickplätze. Kommissioniert wird zu Fuss.',s:9,ride:'vna',from:[6.4,2.0,.35],to:[4.6,1.7,.3],at:[-.6,1.35,0],on:[-.6,1.35,0]},
  {title:'Versand',text:'Fertige Touren gehen als Paletten und Rollbehälter in die Auflieger an WA 07 und WA 08.',s:9,ride:'ship',from:[67.2,2.7,11.2],to:[68.2,2.4,10.4],at:[0,1.1,0],on:[0,1.1,0]},
+ {title:'AutoStore',text:'30 Roboter fahren auf dem Raster, graben Behälter aus und bringen sie an sechs Ports.',s:12,from:[27.6,8.2,82.4],to:[24.6,7.7,77.2],at:[12,5.4,73],on:[9,5.6,73.5]},
+ {title:'Put-to-Light-Wand',text:'Licht zeigt, in welches der 168 Fächer ein Artikel gehört. Ist ein Auftrag komplett, leuchtet es hinten grün und das Fach wird geleert.',s:12,from:[-9.5,2.5,89.2],to:[-9.7,2.1,85.4],at:[-11.0,1.3,80.5],on:[-10.8,1.25,77.5]},
+ {title:'Packlinie 5',text:'Der Aufrichter faltet Kartons aus flachen Zuschnitten. Gefüllt laufen sie über Waage, Verschliesser und Etikettierer und dann über Kopf zum Sorter.',s:12,from:[-29.8,2.3,78.4],to:[-26.4,2.2,80.5],at:[-24.4,1.1,83.4],on:[-20.0,1.0,77.2]},
+ {title:'Quergurtsorter',text:'120 Wagen laufen im Ring und werfen jedes Paket in die Rutsche seiner Tour. Zwei Personen stapeln, eine dritte tauscht die vollen Rollbehälter.',s:12,from:[36.2,4.0,65.6],to:[39.6,2.9,66.4],at:[46,1.3,71],on:[50,1.0,69.6]},
+ {title:'Verladung Pakete',text:'Volle Rollbehälter warten vor WA 14 und 15. Eine Person schiebt sie über die Rampe in den Lastwagen und bringt leere zurück.',s:11,ride:'cage',from:[68.8,3.0,90.4],to:[70.4,2.2,88.6],at:[78,1.3,81.5],on:[79.5,1.2,83.5]},
+ {title:'Paletten-Kanallager',text:'Ein Gerät fährt durch die Gasse, ein flaches Shuttle holt die Palette aus dem Kanal. 128 Kanäle liegen acht Paletten tief.',s:12,from:[-35.4,4.4,90.6],to:[-38.6,2.6,89.8],at:[-42,3.4,79],on:[-42,2.6,82]},
+ {title:'Case Picking',text:'Zwei Roboter nehmen Kartons von den Paletten und legen je zwei in einen Behälter. Die leeren Behälter kommen aus der Waschanlage.',s:13,ride:'pick',from:[-41.4,3.9,101.0],to:[-45.4,3.3,100.6],at:[-47,1.2,94.6],on:[-49.4,1.1,94.4]},
+ {title:'Behältertechnik',text:'Riemen schieben Behälter auf 20 Pufferplätze und bringen sie in die richtige Reihenfolge. Nach dem Sorter setzt ein Roboter die Stapel auf Paletten.',s:13,from:[-15.4,3.6,92.2],to:[-9.2,3.9,91.4],at:[-13,.9,96.9],on:[4,1.0,97.4]},
+ {title:'Tourenpuffer',text:'Ein fahrerloser Hochhubwagen sortiert die gewickelten Paletten in sechs Bahnen, eine je Tour. Sind 18 beisammen, wird an WA 16 verladen.',s:13,ride:'load',from:[72.6,3.1,101.0],to:[69.6,2.5,99.4],at:[59,1.3,94.2],on:[75.5,1.3,95.2]},
  {title:'Leitstand',text:'Hier laufen Aufträge, Bestände und Retouren zusammen.',s:9,from:[-11.3,7.35,11.5],to:[-11.7,7.2,11.6],at:[-14.6,6.75,17.6],on:[-14.2,6.7,17.6]}
 ]
 const smooth=u=>{u=Math.max(0,Math.min(1,u));return u*u*(3-2*u)}

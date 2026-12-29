@@ -2,6 +2,14 @@
 // packing line runs out of lids and every vehicle keeps working.
 const assert=require('node:assert/strict')
 const out=(()=>{const m={exports:{}};new Function('module','exports','require',require('esbuild').buildSync({stdin:{contents:"export * from './ancillary.js'",resolveDir:process.cwd()},platform:'node',bundle:true,format:'cjs',write:false}).outputFiles[0].text)(m,m.exports,require);return m.exports})()
+// Half a day from other starting times: vehicles and people never hold each other up for good.
+const half=start=>{
+ const b=new out.Ancillary(),since=new Map();let worst=0,lids=99
+ for(let k=0;k<12*36000;k++){b.step(.1,start+k*.1);for(const m of b.movers){if(!m.blocked){since.delete(m);continue}if(!since.has(m))since.set(m,b.time);const w=b.time-since.get(m);if(w>worst)worst=w;assert(w<300,m.name+' waits for ever for '+m.blocker+' after '+(b.time/3600).toFixed(1)+' h')}lids=Math.min(lids,...b.magazine)}
+ assert(lids>0,'packing line without lids');assert(b.repaired>80&&b.deliveries>60);console.log('Supporting areas half a day OK from '+start+': longest wait '+Math.round(worst)+' s, at least '+lids+' lids')
+}
+if(process.argv[2]){half(+process.argv[2]);process.exit()}
+if(!process.env.MINUTES&&require.main===module)for(const start of [5000,333,1000])require('node:child_process').spawn(process.execPath,[__filename,start],{stdio:'inherit'}).on('exit',code=>{if(code)process.exitCode=1})
 const a=new out.Ancillary(),dt=+process.env.DT||.05,minutes=+process.env.MINUTES||40
 const totes=()=>{let n=a.pickers.reduce((s,p)=>s+p.totes+(['full','empty'].includes(p.carry)?1:0),0);for(const l of a.loads)n+=l.totes;return n}
 const places=()=>[...a.fill.flat(),...a.empties.flat(),...a.lanes.flatMap(l=>l.slots),a.stack,a.used,...a.block,...a.store.flat(),...a.supply,...a.parcel.slots,...a.near,...Object.values(a.docks).flatMap(d=>d.slots)]

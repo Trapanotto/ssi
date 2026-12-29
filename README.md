@@ -40,11 +40,26 @@ Klicken aktiviert den Mausblick. Esc gibt den Mauszeiger frei. Falls der Browser
 | ' (Deutschland: ß) | Tiefkühllager: begehbare Zelle bei −24 °C |
 | Pos1 | Schwerteile: Hallenkran, Bodenwaage |
 | Ende | Staplerschulung |
+| Bild↑ | AutoStore im Anbau Süd: Raster mit 30 Robotern und sechs Pick-Ports |
+| Bild↓ | Put-to-Light-Wand im Anbau Süd: 168 Fächer zwischen Ports und Packergang |
+| Entf | Packlinie 5 im Anbau Süd: Kartonaufrichter, Waage, Verschliesser, Etikettierer |
+| F1 | Quergurtsorter im Anbau Süd: 120 Wagen, 38 Rutschen, Rollbehälter |
+| ⌫ | Behältertechnik im Anbau Süd (Rücktaste): Sequenzpuffer und Sorter, zweiter Druck: Palettierroboter |
+| ⇧F1 | Tourenpuffer im Anbau Süd: Folienwickler und sechs Bahnen, zweiter Druck: Verladung an WA 16 |
+| ⇧F2 | Paletten-Kanallager im Anbau Süd, zweiter Druck: Gegenansicht |
+| ⇧F3 | Case Picking im Anbau Süd: zwei Roboter füllen Behälter, zweiter Druck: Gegenansicht |
+| ⇧F9 | Leitstand Süd: Kurven, Störungen und Schichtspiel |
+| ⇧↵ | Palettenware verfolgen: vom Kanallager bis zur Abfahrt an WA 16 |
+| ⇧T | Paket verfolgen: vom AutoStore bis zur Abfahrt an WA 14 oder 15 |
+| ⇧M | Vorführung ohne Bedienung starten oder beenden |
+| ⇧F | Foto des aktuellen Blicks in hoher Auflösung speichern |
+| ⇧L | Link zum aktuellen Blick kopieren |
+| ⇧E | Zwischen Deutsch und Englisch wechseln |
 | < | Kennzahlen: Name, Zustand und Live-Werte über jeder Station, ein Klick führt hin |
 | Ä | Behälterwaschanlage: Tunnel mit vier Zonen, Transportroboter tauscht die Rollwagen |
 | Ü | Verschieberegalanlage: Regale fahren zur Seite und öffnen die gewünschte Gasse |
 | Y | Folienwickler an H01, H02 oder H03 |
-| Enter | Rundflug: 26 Einstellungen in rund vier Minuten, Pfeiltasten blättern, Esc beendet |
+| Enter | Rundflug: 35 Einstellungen in gut sechs Minuten, Pfeiltasten blättern, Esc beendet |
 | . | Tageszeit und Wetter: Nachmittag, Morgen, Abend, Nachtschicht, Regen, Schneefall |
 | Z | Räumlichen Ton an- und ausschalten |
 
@@ -57,6 +72,34 @@ Die Galerie erreicht man zu Fuss über die Treppe mit Zwischenpodest am östlich
 3. **J** begleitet die Kommissionierung an den bereitgestellten Paletten. Vier Sauger greifen den geschlossenen Behälter oder Karton von oben. Die Griffe bleiben an der Bedienerseite. Mit **Y** siehst du den separaten Weg der Vollpalette durch sechs Wicklungen. Die Folie bleibt bis zur Abfahrt auf der Palette.
 4. **O** folgt einer Sendung, **F4** bleibt an WA 03. Je Auftrag reserviert die Steuerung Platz für eine Vollpalette oder vier einzelne Ladeeinheiten. Zuerst werden die vorderen Plätze im Auflieger gefüllt. Bei Platzmangel oder nach einer Wartezeit schliessen die Tore und das Fahrzeug fährt mit der Ladung ins Speditionsgebäude. Beim Fahrzeugwechsel stauen sich Sendungen in den reservierten Pufferplätzen.
 5. Drücke zweimal **8**. Auf der zweiten Monitorreihe siehst du die aktiven Palettenplätze, offene Aufträge, Retouren und den Ladeplan des Versandfahrzeugs. Farben markieren die tatsächliche Belegung. Die Zeit ist Simulationszeit.
+
+### Ware durch den Anbau verfolgen
+
+**⇧↵** begleitet einen Artikel in zwölf Stationen: Das Lagergerät holt die Palette, ein Roboter legt Kartons in einen Behälter, der Behälter wird sortiert, gestapelt, palettiert, gewickelt und verladen. **⇧T** begleitet ein Paket in dreizehn Stationen: Roboter, Port, Put-to-Light-Wand, Packlinie 5, Band über der Halle, Sorter, Rollbehälter, Lastwagen. Beide folgen echten Gegenständen der Simulation, nicht einem Film. Steht die Ware lange, läuft nur dieser Teil der Anlage schneller. **Nächste Station** überspringt die Wartezeit, Esc beendet.
+
+### Leitstand Süd und Schichtspiel
+
+**⇧F9** öffnet acht Kurven mit dem Durchsatz der letzten halben Stunde, wahlweise als Tabelle. Hier besetzt du die Ports, wählst die Auftragslast und lässt Störungen auftreten: Roboter, Kartonaufrichter, Sorter, Lagergerät, Case-Picking-Arm oder Folienwickler. Jede Störung hält den betroffenen Teil wirklich an, der Stau dahinter entsteht von selbst. Beheben lässt sie sich aus der Ferne oder zu Fuss an der blinkenden Leuchte. **Schicht leiten** ist ein Spiel: eine Stunde Betrieb im Zeitraffer, mit Auftragswellen und Störungen. Punkte gibt es für sortierte Pakete, Paletten im Tourenpuffer und verladene Rollbehälter. Besetzte Ports und Schnelleinsätze kosten Punkte, eine Störung vor Ort zu beheben ist gratis. Die beste Schicht bleibt im Browser gespeichert. Die Videowand im Leitstand (Taste 8) zeigt dieselben Kurven.
+
+**Planspiel** im Leitstand Süd beantwortet die Frage, wie viele Roboter der AutoStore braucht. Du wählst die Zahl der besetzten Ports, der Computer rechnet dieselbe Anlage mit 6 bis 42 Robotern unter Volllast durch (rund eine Viertelminute) und zeichnet die Kurve. So siehst du, ob Roboter oder Ports den Durchsatz begrenzen. Die Werte gelten für dieses Modell, nicht für eine reale Anlage.
+
+Der Hallenplan (**M**) zeigt im Anbau den laufenden Verkehr: Roboter, Pakete, Behälter, Paletten, Fahrzeuge und Personen. Gestörte Anlagen blinken.
+
+### Vorführung, Links und Fotos
+
+**⇧M** startet eine Vorführung für Messe oder Empfang: Rundflug, Paketreise, Leitstand Süd und Palettenreise wechseln sich ab, nach jeder Runde ändert sich das Licht. Ein Klick oder eine Taste gibt die Steuerung frei. Nach 90 Sekunden ohne Eingabe geht es mit dem nächsten Teil weiter, läuft noch ein Rundflug, eine Reise oder ein Schichtspiel, wartet die Vorführung bis zu acht Minuten.
+
+Die Adresse der Datei nimmt einen Startpunkt entgegen, auch mehrere mit `&` verbunden:
+
+| Beispiel | Wirkung |
+|---|---|
+| `index.html#autostore` | öffnet eine Station, der Name entspricht dem Hallenplan |
+| `index.html#start=messe` | startet `rundflug`, `auftrag`, `paket`, `palette`, `leitstand`, `schicht` oder `messe` |
+| `index.html#ziel=quergurtsorter&licht=abend` | Station mit Lichtstimmung |
+
+**⇧E** oder der Knopf «English» zeigt die ganze Halle auf Englisch: Schilder, Bildschirme, Rundflug und Leitstand. Die Seite lädt dafür neu und bleibt am selben Ort. Direkt geht es mit `index.html?en`, auch zusammen mit einem Link auf einen Ort. `english-test.cjs` meldet jeden deutschen Text im Code, der noch keine Übersetzung hat.
+
+**⇧L** kopiert einen Link auf genau den aktuellen Blick. Während Rundflug, Verfolgung oder Leitstand startet der Link dasselbe nochmals. **⇧F** speichert ein Foto mit rund acht Megapixeln (auf Handys knapp vier), ohne Bedienelemente. Foto, Link und Messe stehen auch als Knöpfe unten im Menü.
 
 ### Selbst bedienen
 
@@ -113,7 +156,7 @@ Mit **T** oder dem Knopf **Auftrag verfolgen** wählst du einen gerade eintreffe
 
 ## Modellumfang
 
-Die durchgehende Halle misst 160 × 228 m bei 20 m Höhe. Der Wareneingang liegt mit elf Toren im Westen, der Versand mit zwölf Toren im Osten. Von Nord nach Süd folgen das Palettenlager, zwölf Flexi-Gassen, das FastBots-Feld, die Pick Stations mit dem Leitstand auf der Galerieebene darüber, Verpackung und Palettierung. Neben den Flexi-Gassen liegen das Kleinteilelager mit Vertikalliften, Leerbehälter und Leerpaletten, im Süden Packmittel, Batterieladestation und Werkstatt. Auch diese Nebenflächen haben einen eigenen Materialfluss (siehe unten). Layout, Abmessungen und Takte sind für die Demo entworfen. Exyz, die bedienergeführten Fahrzeuge und die Deckelmaschine mit vorgeformten Stülpdeckeln sind eigene Annäherungen. Der Palettenbereich hat einen eigenen Bestandskreislauf. Die Behälteranlage mit Flexi, FastBots und APS hat ihren eigenen Wareneingang und die Versandtore WA 08 bis WA 11. Es gibt keine Umpackverbindung zwischen den beiden Systemen. Die ersten vier Leitstandmonitore betreffen die Behälteranlage. Ihre Balken zeigen die letzten 60 Simulationssekunden in Fünf-Sekunden-Intervallen.
+Die Halle misst 160 × 268 m bei 20 m Höhe. Eine Brandwand trennt die Haupthalle (228 m) vom Anbau Süd (40 m). Der Wareneingang liegt mit elf Toren im Westen, der Versand mit zwölf Toren im Osten. Von Nord nach Süd folgen das Palettenlager, zwölf Flexi-Gassen, das FastBots-Feld, die Pick Stations mit dem Leitstand auf der Galerieebene darüber, Verpackung und Palettierung. Neben den Flexi-Gassen liegen das Kleinteilelager mit Vertikalliften, Leerbehälter und Leerpaletten, im Süden Packmittel, Batterieladestation und Werkstatt. Auch diese Nebenflächen haben einen eigenen Materialfluss (siehe unten). Layout, Abmessungen und Takte sind für die Demo entworfen. Exyz, die bedienergeführten Fahrzeuge und die Deckelmaschine mit vorgeformten Stülpdeckeln sind eigene Annäherungen. Der Palettenbereich hat einen eigenen Bestandskreislauf. Die Behälteranlage mit Flexi, FastBots und APS hat ihren eigenen Wareneingang und die Versandtore WA 08 bis WA 11. Es gibt keine Umpackverbindung zwischen den beiden Systemen. Die ersten vier Leitstandmonitore betreffen die Behälteranlage. Ihre Balken zeigen die letzten 60 Simulationssekunden in Fünf-Sekunden-Intervallen.
 
 Senkrechtförderer haben Schutzgitter bis 2,3 m, an den Packlinien mit Lichtvorhang an der Einlauföffnung. Die abgehängten Kartonstrecken haben Führungsleisten und, wo sie über Arbeitsplätze und Wege führen, ein Auffangblech. Not-Halt-Leinen enden vor jeder Einmündung. `guides()` in `warehouse.js` setzt Leisten und Leinen aus der Liste aller Förderstrecken, damit neue Einmündungen automatisch frei bleiben. Etiketten tragen eine von 32 Nummern aus einem gemeinsamen Bild. Die Anlagenuhr startet um 13:15 Uhr.
 
@@ -189,13 +232,54 @@ Für den Palettenbereich erzeugt `$env:STOCK=1; node render.cjs yard-182 truck-2
 
 Nach `npm ci` erzeugt `npm run build` die eigenständige HTML-Datei. `flow.js` enthält die Fahrpläne und Bewegungsprofile. `plan.js` hält den Grundriss: Hallen- und Hofgrenzen, Tore und die Lage des Leitstands. `support.js` baut die Einrichtung der Nebenflächen und die Gebrauchsspuren am Boden, `ancillary.js` steuert deren Materialfluss, `annex.js` stellt ihn dar. `warehouse.js` baut die Halle und verknüpft die 3D-Objekte mit den Aufträgen. `landscape.js` enthält Himmel und Bepflanzung, `forecourt.js` den Aussenbereich mit Fahrbahn und Gegengebäude, `palletizer.js` den Palettierroboter, `leitstand.js` den Leitstand und `quality.js` die Qualitätsstufen. `goods.js` enthält die Ladungsarten, `extras.js` Pausenbereich, Konfektionierung, Reinigungsmaschine, Fussgänger und Autos. `reachtruck.js`, `routetrain.js` und `carrier.js` enthalten Schubmaststapler, Routenzug und Taschensorter, `service.js` Hofdienst und Inventurdrohne. Je eine Datei haben auch `amadeus.js`, `pickcell.js`, `mobilerack.js`, `washer.js`, `baler.js`, `longgoods.js` , `freezer.js`, `heavylift.js` und `training.js`: Ablauf zuerst, 3D-Modell danach. Weiter enthalten `tour.js` die Einstellungen des Rundflugs, `operate.js` die Bedienung durch Besuchende, `ride.js` das Mitfahren, `insight.js` die Kennzahlen, `daytime.js` die Tageszeiten und das Wetter.
 
+### Anbau Süd mit AutoStore, Put-to-Light-Wand, Packlinie 5, Quergurtsorter und Behältertechnik
+
+Zwei Brandschutztore führen aus der Haupthalle in den Anbau (160 × 40 m). Dort laufen zwei Warenströme:
+
+- **Pakete:** AutoStore, Put-to-Light-Wand, Packlinie 5, Quergurtsorter, Verladung an WA 14 und WA 15.
+- **Paletten:** Anlieferung an WE 18 und WE 19, Kanallager, Case Picking, Behältertechnik, Folienwickler, Tourenpuffer, Verladung an WA 16.
+
+`grundriss-anbau.svg` zeigt den Plan wie gebaut, `south.js` baut die Halle. Nicht gebaut sind die Zuführungen aus der Haupthalle: angefangene Kartons aus Flexi (F1, F2) und Pakete für den Quergurtsorter.
+
+Der AutoStore hat noch keine Förderstrecke zur Haupthalle: Aufträge und Nachschub entstehen im Lager selbst, die fertigen Pakete verlassen die Halle an WA 14 und WA 15. Vom Podest an der Ostseite sieht man auf das Raster. Am Steuerschrank lässt sich das Raster anhalten, jeder Port lässt sich am Bedienfeld schliessen. Wer weggeht, gibt beides wieder frei.
+
+`autostore.js` rechnet und zeichnet das Würfellager. 30 Roboter fahren auf einem Raster von 48 × 40 Zellen, graben Behälter aus und bedienen sechs Pick-Ports und zwei Einlagerplätze. Jeder Roboter bucht vor der Abfahrt jede Zelle für die Sekunden, in denen er sie braucht. Umgestapelte Behälter bleiben liegen, wo sie abgesetzt wurden. Fahrtempo, Hubtempo und Zellmass folgen veröffentlichten Angaben. Greifzeiten, Pickzeiten und Energieverbrauch sind Annahmen.
+
+`putwall.js` rechnet und zeichnet die Put-to-Light-Wand: sieben Wände mit je 24 Fächern, ein Fach je Auftrag. Alle 15 Minuten kommt eine neue Welle von Aufträgen. Wer am Port Ware entnimmt, geht zu den gelb leuchtenden Fächern und legt die angezeigte Stückzahl ein. Port 1 bis 6 bedienen die Wand gegenüber, Port 6 zusätzlich Wand 7. Ist ein Port geschlossen, übernimmt der nächste offene seine Wand. Ist ein Auftrag komplett, leuchtet sein Fach hinten grün. Zwei Packer nehmen einen Leerkarton vom oberen Band, leeren das Fach hinein und stellen ihn auf das untere Band zur Packlinie. Der Taster an der Südseite startet den Lampentest. Gehtempo, Griffzeiten, Wellenabstand und Auftragsmenge sind Annahmen.
+
+`packline.js` rechnet und zeichnet Packlinie 5. Der Kartonaufrichter faltet alle 6 Sekunden einen Karton aus einem flachen Zuschnitt, solange auf dem Leerkartonband Platz ist. Die gefüllten Kartons laufen über Waage, Verschliesser und Etikettierer. Danach steigt das Band auf 3,6 m, folgt der Brandwand und fällt zum Sorter ab. Eine Person überwacht die Linie und füllt das Magazin des Aufrichters nach. Leere Zuschnittpaletten werden getauscht, solange niemand hinsieht. Steht der Sorter, stauen sich die Pakete auf dem Band über der Halle. Am gelben Taster lässt sie sich anhalten; wer weggeht, gibt sie wieder frei. Bandtempo, Taktzeiten und Gewichte sind Annahmen.
+
+`sorter.js` rechnet und zeichnet den Quergurtsorter. 120 Wagen laufen mit 1,4 m/s auf einem Ring von 84 m. Ein wartendes Paket fährt auf den nächsten freien Wagen und wird an der Rutsche seiner Tour quer abgeworfen. Jede der 38 Rutschen fasst vier Pakete, ist sie voll, dreht das Paket eine weitere Runde. Zwei Personen stapeln je 24 Pakete in einen Rollbehälter. Eine dritte bringt volle Rollbehälter zu den Plätzen vor WA 14 und WA 15 und holt leere. Eine vierte Person schiebt sie über die Rampe in den Lastwagen und bringt leere zurück. Ist er voll oder hat er lange genug gewartet, schliesst das Tor und er fährt ab. Personen und Rollbehälter lassen einander an der schmalen Stelle vor den Toren den Vortritt. Am gelben Taster hält der Ring an, wer weggeht, gibt ihn wieder frei. Linie 5 allein liefert rund 300 Pakete pro Stunde und lastet den Ring nur zu wenigen Prozent aus, eine Zuförderung aus der Haupthalle ist nicht gebaut. Tempo, Masse, Touren und Arbeitszeiten sind Annahmen.
+
+`totes.js` rechnet und zeichnet die Behältertechnik. Behälter kommen vom Case Picking über Kopf an und senken sich im Lift auf die Strecke. Der Sequenzpuffer hat drei parallele Bahnen. Behälter kommen auf der mittleren an, Riemenausschleuser schieben sie auf die beiden Aussenbahnen mit je zehn Plätzen. Ein fälliger Behälter fährt auf seiner Aussenbahn nach vorn, wenn nichts vor ihm steht, sonst schieben ihn die Riemen auf die Mitte zurück. Ganz vorne führen die drei Bahnen wieder in eine. So kommen die Behälter eines Stapels nach Gewicht heraus, der schwerste zuerst. Höchstens sechs Stapel kommen gleichzeitig gemischt an, deshalb reichen die 20 Plätze immer. Der Sorter verteilt auf 20 Ziele, eines je Filiale. Sind die vier Stapel einer Palette vollständig, werden sie abgerufen, der letzte Stopp der Tour zuerst. Die Stapelmaschine setzt je vier Behälter aufeinander, der Roboter stellt die Stapel mit einer Gabel auf eine von vier Paletten. Volle Paletten gehen zum Folienwickler und in den Tourenpuffer. An zwei gelben Tastern lässt sie sich anhalten, wer weggeht, gibt sie wieder frei. Stapelmaschine, Rollenförderer und Palettenmagazin folgen Bausteinen, die Schwingshandl auf seiner Website zeigt. Sequenzpuffer, Sorter und Roboter sowie alle Masse, Gewichte, Tempi und Zeiten sind Annahmen.
+
+`channel.js` rechnet und zeichnet das Paletten-Kanallager nach dem Vorbild SSI Lift&Run: 128 Kanäle, acht Paletten tief, je Kanal ein Artikel. Das Lagergerät fährt auf zwei Bodenschienen, ein flaches Shuttle holt die Palette aus dem Kanal. Lastwagen mit Rollenboden liefern an WE 18 und WE 19 nach.
+
+`depal.js` rechnet und zeichnet das Case Picking. Leere Behälter kommen über Kopf aus Richtung Waschanlage. Zwei Roboter heben je zwei Kartons von vier Paletten und legen sie hinein. Leere Paletten werden gestapelt.
+
+`tours.js` rechnet und zeichnet Folienwickler, Tourenpuffer und Verladung an WA 16. Fahrerlose Hochhubwagen stellen die Paletten in sechs Bahnen, eine je Tour, 18 Plätze lang. Ist eine Tour vollständig, wird sie verladen.
+
+`journey.js` verfolgt einen Artikel oder ein Paket durch den Anbau, `cockpit.js` enthält Leitstand Süd, Störungen und Schichtspiel. `english.js` übersetzt Schilder und Bedienung mit dem Wörterbuch aus `words.js`. `whatif.js` rechnet das Planspiel, Stück für Stück zwischen den Bildern (`node whatif-test.cjs`). `show.js` enthält Vorführung, Links und Fotogrösse (`node show-test.cjs`).
+
+`node tours-test.cjs`, `node depal-test.cjs`, `node journey-test.cjs` und `node cockpit-test.cjs` prüfen diese Teile: Paletten und Kartons gehen nicht verloren und stehen nicht ineinander, die verfolgte Ware springt nicht und lässt keine Station aus, jede Störung senkt den Durchsatz und lässt sich beheben. `ancillary-test.cjs` prüft für die Nebenflächen dreimal einen halben Tag, dass Fahrzeuge und Personen sich nie dauerhaft blockieren. `depal-test.cjs` lässt das Case Picking zusätzlich einen halben Tag und mit anderen Startwerten laufen: Es darf nie stehen bleiben.
+
+`node totes-test.cjs` prüft, dass jeder Behälter ohne Sprung sein Ziel und die richtige Palette erreicht, dass kein Behälter in einem anderen steht, dass schwere unten stehen und dass der Puffer auch bei der ungünstigsten Reihenfolge nicht blockiert. Einzelne Teile: `normal`, `worst`, `jam`, `halt`, `watched`.
+
+`node sorter-test.cjs` prüft, dass jedes Paket ohne Sprung in die richtige Rutsche gelangt, dass kein Paket und kein Rollbehälter verloren geht, dass bewegte Rollbehälter nirgends anstossen und dass die Person damit vor Besuchern wartet. Der Teil `docks` prüft die Verladung an WA 14 und WA 15.
+
+`node packline-test.cjs` prüft Abstände auf beiden Bändern, dass jeder Karton gewogen, verschlossen und etikettiert wird, dass kein Zuschnitt und kein Paket verloren geht und dass der Weg zum Sorter stetig verläuft und hoch genug liegt. Einzelne Teile: `normal`, `halt`, `backlog`.
+
+`node putwall-test.cjs` prüft, dass jedes Stück im Fach seines Auftrags landet und im Karton ankommt, dass Personen Abstand halten und für Besucher stehen bleiben und dass geschlossene Ports vertreten werden. Einzelne Teile: `normal`, `closed`, `visitor`, `full`.
+
+`node autostore-test.cjs` prüft Normalbetrieb, Volllast und Störfälle (Person auf dem Raster, gesperrter Port, defekte Roboter) in 50-ms-Schritten: Abstände, Tempo, Behälter, Stückzahlen und Wartezeiten. Ein einzelner Teil läuft mit `node autostore-test.cjs normal`, `full`, `faults` oder `repeat`.
+
 ### Laden, Leistung und mobile Geräte
 
-`npm run build` packt Code, Modelle und Bilder gzip-komprimiert in eine einzige HTML-Datei (rund 12,8 MB). Fotos und Reliefs werden dabei als WebP gespeichert, die Quelldaten in `studio/` bleiben unverändert. Der Ladebalken zeigt echten Fortschritt: geladene Teile der Datei, Entpacken, Aufbau der Bereiche (`//@step` in `warehouse.js`) und übersetzte Shader. Nötig ist ein Browser mit WebGL 2 und `DecompressionStream` (Chrome/Edge 80, Safari 16.4, Firefox 113 oder neuer).
+`npm run build` packt Code, Modelle und Bilder gzip-komprimiert in eine einzige HTML-Datei (rund 13 MB). Fotos und Reliefs werden dabei als WebP gespeichert, die Quelldaten in `studio/` bleiben unverändert. Der Ladebalken zeigt echten Fortschritt: geladene Teile der Datei, Entpacken, Aufbau der Bereiche (`//@step` in `warehouse.js`) und übersetzte Shader. Nötig ist ein Browser mit WebGL 2 und `DecompressionStream` (Chrome/Edge 80, Safari 16.4, Firefox 113 oder neuer).
 
 Handys und Tablets starten mit der Stufe „Sparsam“ und steigen höchstens bis „Mittel“. Linker Daumen: gehen, rechter Daumen: umsehen. Knöpfe oben rechts: Pause, Tempo, Hallenplan, Menü (mit Ton und Grafikstufe). Beim Verfolgen löst erst ein Ziehen die Kamera, „Kamera folgen“ schliesst sie wieder an. Im Hallenplan führt ein Tippen oder Klicken auf eine Nummer direkt dorthin.
 
-Pro Bild werden nur Teile neu berechnet, die sich bewegt haben. Reine Positionsgruppen liegen in flachen Zahlenfeldern (`loose` in `warehouse.js`) und werden vom Renderer nicht mehr besucht. Ladungen und Personen haben je eine einfache Ausführung für die Ferne. Personen ausserhalb des Bildes werden nicht gezeichnet.
+Pro Bild werden nur Teile neu berechnet, die sich bewegt haben. Reine Positionsgruppen liegen in flachen Zahlenfeldern (`loose` in `warehouse.js`) und werden vom Renderer nicht mehr besucht. Ladungen und Personen haben je eine einfache Ausführung für die Ferne. Personen ausserhalb des Bildes werden nicht gezeichnet. `gather.js` fasst ruhende Teile gleicher Form in einen Zeichenaufruf zusammen, `prints.js` legt alle Schilder in ein gemeinsames Bild, `sight.js` lässt Stationen weg, die niemand sieht. `node drawing-test.cjs` prüft diese Auswahl.
 
 ### Bildberechnung
 

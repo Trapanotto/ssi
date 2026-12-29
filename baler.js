@@ -119,8 +119,10 @@ export class Baler{
   const busy=m.held||m.rise>.02||s.up===1||push||this.pressing||this.tying?1:0;m.busy+=Math.max(-2.8*dt,Math.min(2.8*dt,busy-m.busy))
   if(done){s.then?.();this.now=null}
  }
- // The dealer collects the bales while nobody is around.
- collect(){if(this.bales.length>3&&!this.cart.bale)this.bales=[]}
+ // The dealer collects the bales while nobody is around. A full store is emptied even if somebody stays: soon when
+ // they are some way off, otherwise after ten minutes.
+ due(d){const m=this,wait=m.state==='Ballenlager voll';if(!wait)m.stuck=m.time;return d>75?m.bales.length>3&&m.time-(m.last??0)>60:m.time-(m.stuck??m.time)>(d>22?60:600)}
+ collect(){this.last=this.time;if(this.bales.length>3&&!this.cart.bale){this.bales=[];this.stuck=undefined}}
  load(){const m=this.man,q=this.aim;if(!q)return [.42,1.02];if(!m.held&&!m.rise)return [.42,1.02];const y=q.y()+(m.held?.03*(1-ease(clamp(m.ext*4-3))):0);const far=q.far-(Math.abs(m.x-standX));return [.42+(far-.42)*m.ext,1.02+(y-1.02)*m.rise]}
 }
 
@@ -174,7 +176,7 @@ export function buildBaler(api){
  const man=group(0,0,0),pose=mobilePose(employee(man,2,undefined,true),false);shadow(0,0,.9,.8,man)
  let shown=''
  const view=(t,eye)=>{
-  const d=Math.min(Math.hypot(eye.x-px,eye.z-pz),Math.hypot(eye.x-cx,eye.z-slotZ)),m=M.man;if(M.bales.length>3&&d>75&&M.time-(view.last||0)>60){view.last=M.time;M.collect()}
+  const d=Math.min(Math.hypot(eye.x-px,eye.z-pz),Math.hypot(eye.x-cx,eye.z-slotZ)),m=M.man;if(M.due(d))M.collect()
   gate.position.y=.80*M.gate;door.rotation.y=-2.85*M.door;const lv=M.level,y=2.30-2.1*M.ram;ram.position.y=y;rod.position.y=y+.1;{const l=Math.max(.02,2.78-y-.1);rod.scale.y=l;rod2.position.y=y+.1+l*.52;rod2.scale.y=l*.48}
   pile.visible=M.mass>0;bands.forEach((g,i)=>g.visible=(M.tie||0)*4.4>i+1);pile.scale.y=lv;const over=Math.min(.03+M.loose*.011,Math.max(.012,y-.17-lv));loose.visible=M.loose>0;loose.position.y=.16+lv;loose.scale.y=over/.28
   flap.rotation.y=M.outlet?.55:-.55;beacon.visible=['zu','presst','hält','hebt'].includes(M.phase)&&t%.9<.45

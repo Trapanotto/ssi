@@ -1,5 +1,6 @@
 import * as T from 'three'
 import photos from './studio/pbr.json'
+import {hall} from './plan.js'
 const cache=new Map()
 let loading=0
 export const texturesReady=()=>loading===0
@@ -83,7 +84,7 @@ export function finishes({traffic,noise,slab,steel,paperMat,timber,palletWood,ca
    float broad=fbm(f*.11),grime=fbm(f*.63+11.);
    diffuseColor.rgb*=.86+.30*broad;
    diffuseColor.rgb*=1.-.16*smoothstep(.52,.74,grime);
-   vec3 used=texture2D(traffic,vec2((f.x+80.)/160.,(f.y-(-164.0))/228.0)).rgb;
+   vec3 used=texture2D(traffic,vec2((f.x+80.)/160.,(f.y-(${hall.from.toFixed(1)}))/${hall.length.toFixed(1)})).rgb;
    float patchy=.45+.95*fbm(f*vec2(.71,.83)+5.);
    float lane=clamp(used.r*patchy,0.,1.),track=used.b*(.35+.9*fbm(f*vec2(3.1,2.7)));
    diffuseColor.rgb*=1.-.19*lane;roughnessFactor=mix(roughnessFactor,.27,.55*lane);

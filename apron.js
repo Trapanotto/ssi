@@ -1,5 +1,5 @@
 import {finishOf} from './lighting.js'
-import {shell,court,southDocks} from './plan.js'
+import {shell,court,southDocks,annexGates} from './plan.js'
 import {RMA,lorry,returnTimes,reverseTime,road,yardStatus} from './yard.js'
 import {machine} from './machines.js'
 import {surface} from './surfaces.js'
@@ -37,7 +37,7 @@ function pavement(T){
      return [x+side*.59*Math.cos(r),z-side*.59*Math.sin(r)]
    })
    arc(track,.62,.14);arc(track,.219,.17)
-   for(const b of [...southDocks,RMA,70.75,85.75,100.75,116.75,131.75,146.75]){
+   for(const b of [...southDocks,RMA,70.75,85.75,100.75,116.75,131.75,146.75,...annexGates]){
      for(let i=0;i<12;i++){
        const offset=b+side*(1+rand()*.24-.12)
        arc([[-81-rand()*4,offset],[-90,offset+rand()*.19-.09],[-97-rand()*10,offset+rand()*1.9-.95]],.34,.036)
@@ -81,8 +81,8 @@ export function buildApron(stock,api){
  sign('Z U F A H R T    02',-144.70,8.62,23,8.12,.86,scene,pi/2,'#182d3f','white')
  for(const x of [-109.25,-130.75]){
    for(let i=0;i<63;i++)for(const s of both)box(x+s*1.79,-1.189,-8+i*4,.107,.009,2.218,W)
-   for(let i=0;i<7;i++){
-     const a=[-14,20,79,120,165,210,249][i]
+   for(let i=0;i<8;i++){
+     const a=[-14,20,79,120,165,210,249,289][i]
      tube(x-4.93,4.44,a,.179,11.21,.179,S)
      for(const s of both){
        box(x-4.93,10.021,a+s*.66,.15,.149,1.412,D)
@@ -117,7 +117,7 @@ export function buildApron(stock,api){
    for(let j=0;j<19;j++)box(-81.88-j*1.047,-1.187,z+2.424*dir,.172,.009,1.104,Y,scene,0,cube,paint,0,.491*dir)
  }
  sign('R 01',-101.609,-1.178,z,2.761,1.674,scene,-pi/2,'transparent','#ffcf21',-pi/2)
- for(const a of [...southDocks,z,...stock.lanes.map(l=>l.z-2.25)]){
+ for(const a of [...southDocks,z,...stock.lanes.map(l=>l.z-2.25),...annexGates]){
    for(const s of both)box(-91.761,-1.188,a+s*1.801,22.9,.011,.139,a===z?Y:W)
    shadow(-8,0,23,5,group(-80,-1.196,a))
  }
@@ -142,7 +142,7 @@ export function buildApron(stock,api){
        `)
    }
  }
- const docks=[...southDocks,z,...stock.lanes.map(l=>l.z-2.25)]
+ const docks=[...southDocks,z,...stock.lanes.map(l=>l.z-2.25),...annexGates]
  const zinc=0x8f9eaa,slate=0x374956,anthracite=0x233038
  // Trapezoidal sheet as a filtered map. Modelled ribs would alias in the distance.
  for(const [y,h] of [[16.87,6.42],[7.193,5.297]]){
@@ -202,13 +202,13 @@ export function buildApron(stock,api){
  sign('WEST   /   01',-80.412,7.424,67.1,2.31,.511,scene,-pi/2,'#172c3e','white')
  for(const [i,b] of docks.entries()){
    if(b===z)continue
-   const label='WE  '+String(i<3?i+7:i-3).padStart(2,'0')
+   const label='WE  '+String(i>docks.length-3?i-docks.length+20:i<3?i+7:i-3).padStart(2,'0')
    box(-80.349,5.169,b,.124,1.11,3.313,K)
    sign(label,-80.418,5.171,b,3.113,.952,scene,-pi/2,'#1e2f3d','white')
    box(-80.576,4.147,b,.941,.607,4.189,anthracite)
    // The parked units share the interior trailers of the docks.
-   const long=i<7,end=long?-93.62:-92.19
-   const rig=api.rigs?.get(i<3?'W'+i:'B'+(i-4)),v=rig?group(0,0,0):scene;if(rig)rig.push(v)
+   const annexed=i>docks.length-3,long=i<7||annexed,end=long?-93.62:-92.19
+   const rig=api.rigs?.get(annexed?'S'+(i-docks.length+20):i<3?'W'+i:'B'+(i-4)),v=rig?group(0,0,0):scene;if(rig)rig.push(v)
    for(const k of both){
      box(-80.616,1.924,b+1.852*k,.876,3.843,.361,K)
      box(-81.053,1.881,b+1.853*k,.021,1.849,.087,Y)
@@ -224,7 +224,7 @@ export function buildApron(stock,api){
    box(-80.814,5.94,b,1.193,.146,4.414,D)
    glow(-81.126,5.857,b,.144,.041,3.879,0xffe8cf)
  }
- buildForecourt(api,{docks,glass,paintMark,longDock:i=>docks[i]===z?0:i<7?11.42:10.02})
+ buildForecourt(api,{docks,glass,paintMark,longDock:i=>docks[i]===z?0:i<7||i>docks.length-3?11.42:10.02})
  // Access bridge, wind bracing and kick plates. All columns clear the tug lanes.
  const grate=new T.MeshStandardMaterial({color:0xcdd5d9,metalness:.54,roughness:.42})
  daylight(grate)

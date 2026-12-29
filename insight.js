@@ -13,7 +13,7 @@ export function buildInsight({document,T,cam,anchors,visit}){
    if(!me.on)return
    clock-=dt;const fresh=clock<=0;if(fresh)clock=.5
    const list=[]
-   for(const t of tags){v.set(...t.a.at);t.d=v.distanceTo(cam.position);v.project(cam);t.x=(v.x+1)/2*w;t.y=(1-v.y)/2*h;t.in=v.z<1&&t.x>90&&t.x<w-90&&t.y>60&&t.y<h-60&&t.d<(t.a.far||95);if(t.in)list.push(t);else t.shown=false}
+   for(const t of tags){v.set(...t.a.at);t.d=v.distanceTo(cam.position);v.project(cam);t.x=(v.x+1)/2*w;t.y=(1-v.y)/2*h;t.in=v.z<1&&t.x>90&&t.x<w-90&&t.y>60&&t.y<h-60&&t.d<(t.a.far||95)&&(Math.abs(cam.position.x)>80||t.a.at[2]>fireWall.z===cam.position.z>fireWall.z);if(t.in)list.push(t);else t.shown=false}
    list.sort((a,b)=>a.d-(a.shown?3:0)-b.d+(b.shown?3:0));const used=[],most=touch?4:9
    for(const t of list){
     const k=Math.max(.72,Math.min(1,1.12-t.d/150)),W=(touch?172:204)*k,H=(touch?74:84)*k,r=[t.x-W/2,t.y-H,t.x+W/2,t.y];t.shown=used.length<most&&!used.some(q=>r[0]<q[2]+6&&r[2]>q[0]-6&&r[1]<q[3]+6&&r[3]>q[1]-6)
@@ -29,11 +29,12 @@ export function buildInsight({document,T,cam,anchors,visit}){
  return me
 }
 
+import {fireWall} from './plan.js'
 const num=n=>Math.round(n).toLocaleString('de-CH').replace(/[’']/g,"'")
 const ok='ok',warn='warn',idle='idle'
 // One entry per station. 'to' is the number of the viewpoint it leads to.
 export function stationFigures(s){
- const {F,inventory:I,transit,annex,amadeus,racks,cell,cellAt,racksAt,washer,washerAt,baler,balerAt,goods,goodsAt,freezer,freezerAt,lift,liftAt,practice,practiceAt,reachTruck,routeTrain,service,north,time}=s,A=annex.flow,perHour=3600/12
+ const {pick,pickAt,channels,channelsAt,tours,toursAt,totes,totesAt,sort,sortAt,pack,packAt,put,putAt,grid,gridAt,F,inventory:I,transit,annex,amadeus,racks,cell,cellAt,racksAt,washer,washerAt,baler,balerAt,goods,goodsAt,freezer,freezerAt,lift,liftAt,practice,practiceAt,reachTruck,routeTrain,service,north,time}=s,A=annex.flow,perHour=3600/12
  const rack=(from,to)=>{const q=I.lanes.slice(from,to).flatMap(l=>l.slots).filter(q=>!q.blocked);return [q.filter(q=>q.u).length,q.length]}
  const cranes=(from,to)=>I.lanes.slice(from,to).filter(l=>l.crane&&I.time<l.crane.end).length
  const store=(name,from,to,at,go,what)=>({name,at,to:go,state:()=>{const n=cranes(from,to);return n?[ok,n+' von '+(to-from)+' Gassen in Bewegung']:[idle,'Bereit']},values:()=>{const [a,b]=rack(from,to);return [['Fachbelegung',Math.round(100*a/b)+' %'],[what,a+' / '+b]]}})
@@ -55,6 +56,15 @@ export function stationFigures(s){
   {name:'Piece Picking',at:[cellAt[0],3.5,cellAt[1]],to:22,state:()=>cell.halt?[warn,'Not-Halt']:[ok,cell.phase==='wechsel'?'Behälterwechsel':'Roboter greift'],values:()=>{const h=Math.max(cell.clock,1)/3600;return [['Griffe',num(cell.picks||0)],['Leistung',cell.clock>60?num((cell.picks||0)/h)+' /h':'wird gemessen']]}},
   {name:'Verschieberegal',at:[racksAt[0],3.9,racksAt[1]],to:23,state:()=>racks.fault?[warn,'Schutzhalt']:racks.moving?[ok,'Gasse '+(racks.goal+1)+' wird geöffnet']:[ok,'Gasse '+(racks.open+1)+' offen'],values:()=>[['Belegte Plätze',racks.boxes.length+' / '+racks.places],['Umlagerungen',num(racks.moves)]]},
   {name:'Staplerschulung',at:[practiceAt[0],3.6,practiceAt[1]],to:29,state:()=>practice.halt?[warn,'Person im Weg']:[ok,practice.state],values:()=>[['Übungsrunden',num(practice.rounds)],['Gefahren',num(Math.round(Math.abs(practice.truck.distance)))+' m']]},
+  {name:'Packlinie 5',at:[packAt[0],2.9,packAt[1]],to:32,far:60,state:()=>pack.halt?[warn,'Angehalten']:pack.magazine<6?[warn,'Magazin fast leer']:[ok,'Läuft'],values:()=>[['Pakete zum Sorter',num(pack.stats.parcels)],['Kartons auf dem Band',num(pack.parcels.length)]]},
+  {name:'Behältertechnik',at:[totesAt[0],4.4,totesAt[1]],to:34,far:60,state:()=>totes.halt?[warn,'Angehalten']:totes.blocked?[warn,'Palettenabgang voll']:[ok,'Läuft'],values:()=>[['Im Sequenzpuffer',totes.stored+' / 20'],['Paletten fertig',num(totes.stats.pallets)]]},
+  {name:'Paletten-Kanallager',at:[channelsAt[0],9.6,channelsAt[1]],to:36,far:70,state:()=>totes.halt?[warn,'Angehalten']:channels.stock>=channels.target?[ok,'Voll, liefert aus']:[ok,channels.car.state],values:()=>[['Paletten',num(channels.stock)+" / 1'024"],['Ausgelagert',num(channels.stats.retrieved)]]},
+  {name:'Case Picking',at:[pickAt[0],4.6,pickAt[1]],to:37,far:60,state:()=>totes.halt?[warn,'Angehalten']:pick.waits>1?[warn,'Wartet auf Paletten']:[ok,'Zwei Roboter greifen'],values:()=>[['Kartons gegriffen',num(pick.stats.cartons)],['Paletten geleert',num(pick.stats.pallets)]]},
+  {name:'Tourenpuffer · WA 16',at:[toursAt[0]+8,4.9,toursAt[1]],to:35,far:60,state:()=>{const q=tours.dock,n=tours.lanes.filter(l=>l.state==='voll').length;return tours.cars.some(m=>m.state==='Person erkannt')?[warn,'Person im Fahrweg']:q.lane?[ok,q.state]:n?[ok,n+(n>1?' Touren bereit':' Tour bereit')]:[idle,q.state]},values:()=>[['Paletten im Puffer',tours.waiting+' / 108'],['Im Lastwagen',tours.dock.loaded.length+' / 18']]},
+  {name:'Verladung · WA 14 / 15',at:[78.2,4.9,80],to:33,far:60,state:()=>{const n=sort.docks.filter(q=>q.state==='Verladung').length;return n?[ok,sort.loader.state==='Bereit'?'Wartet auf Rollbehälter':sort.loader.state]:[idle,'Fahrzeugwechsel']},values:()=>[['Rollbehälter verladen',num(sort.stats.shipped+sort.docks.reduce((n,q)=>n+q.cages.filter(c=>c.n).length,0))],['Lastwagen seit Start',num(sort.stats.lorries)]]},
+  {name:'Quergurtsorter',at:[sortAt[0],4.6,sortAt[1]],to:33,far:60,state:()=>sort.halt?[warn,'Angehalten']:sort.full?[warn,sort.full+(sort.full>1?' Rutschen voll':' Rutsche voll')]:[ok,'Läuft'],values:()=>[['Pakete sortiert',num(sort.stats.sorted)],['Getauschte Rollbehälter',num(sort.stats.cages)]]},
+  {name:'Put-to-Light-Wand',at:[putAt[0]-.6,3.1,putAt[1]],to:31,far:60,state:()=>{const n=grid.orders.filter(o=>!o.open&&!o.packer).length;return put.packers.some(m=>m.state.startsWith('Wartet'))?[warn,'Keine Leerkartons']:[ok,n?n+(n>1?' Fächer':' Fach')+' bereit zum Leeren':'Alle fertigen Fächer geleert']},values:()=>[['Belegte Fächer',num(grid.orders.filter(o=>o.items.length).length)+' / 168'],['Kartons gepackt',num(put.stats.cartons)]]},
+  {name:'AutoStore',at:[gridAt[0]-14,8.3,gridAt[1]],to:30,far:80,state:()=>{const n=grid.ports.filter(p=>!p.open).length;return grid.halt?[warn,'Raster angehalten']:n?[warn,n+(n>1?' Ports gesperrt':' Port gesperrt')]:[ok,grid.robots.filter(r=>r.phase!=='Lädt'&&r.phase!=='Bereit').length+' von '+grid.robots.length+' Robotern unterwegs']},values:()=>[['Behälter im Raster',num(grid.stacks.reduce((n,s)=>n+s.length,0))],['Aufträge fertig',num(grid.stats.orders)]]},
   {name:'Schwerteile',at:[liftAt[0],5.3,liftAt[1]],to:28,state:()=>lift.halt?[warn,'Person im Kranbereich']:[ok,lift.state],values:()=>[['Gewogen',num(lift.weighings)],['Nutzlast',lift.load?num(lift.load.kg)+' kg':'frei']]},
   {name:'Tiefkühllager',at:[freezerAt[0]-3,4.3,freezerAt[1]-3],to:27,state:()=>freezer.temp>-20.5?[warn,'Zu warm']:[ok,freezer.state],values:()=>[['Temperatur',freezer.temp.toFixed(1).replace('-','−').replace('.',',')+' °C'],['Kartons im Regal',num(freezer.cartons.filter(q=>q.slot!==null).length)]]},
   {name:'Langgutlager',at:[goodsAt[0],4.6,goodsAt[1]],to:26,state:()=>goods.halt?[warn,'Angehalten']:goods.saw.phase==='idle'?[ok,'Säge wartet auf Material']:[ok,'Säge läuft'],values:()=>[['Stangen im Regal',num(goods.stock.reduce((n,s)=>n+s.n*4,0))],['Zuschnitte',num(goods.cuts)]]},

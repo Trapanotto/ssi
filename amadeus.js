@@ -106,6 +106,80 @@ export class QualityLoop{
  }
 }
 
+// The vehicles, for the quality control and for the tour lanes in the annex. A truck has x, z, a, lift, v and
+// 'key', the movement it is making.
+export function buildStackers(api,trucks){
+ const {daylight,box,tube,glow,group,shadow,range,round,texture,plane,K,D,S,Y}=api,dark=0x2c3338,grey=0x59636b,red=0xc8142b,orange=0xd9531e
+ // ---- Vehicles. Forks towards +z, the pivot lies in the load wheels.
+ const coat=(c,r,coatOf=.5)=>{const m=new T.MeshPhysicalMaterial({color:c,roughness:r,metalness:0,clearcoat:coatOf,clearcoatRoughness:.22});daylight(m);return m}
+ const redMat=coat(red,.34),whiteMat=coat(0xd3d7d9,.42),darkMat=coat(0x2a3137,.55,.1),HEEL=-.84
+ const profile=(points,x0,x1,bevel=.012,steps=1)=>{
+  const s=new T.Shape(points.map(([d,y])=>new T.Vector2(HEEL-d,y))),g=new T.ExtrudeGeometry(s,{depth:x1-x0-2*bevel,steps,bevelEnabled:true,bevelThickness:bevel,bevelSize:bevel,bevelOffset:-bevel,bevelSegments:3,curveSegments:8})
+  g.rotateY(-PI/2);g.translate(x1-bevel,0,0);return g
+ }
+ // Nose: bulges forward in plan and draws in towards the top.
+ const nose=profile([[.735,.145],[1.0,.145],[1.03,.24],[1.03,.42],[1.005,.68],[.965,.83],[.92,.878],[.855,.888],[.775,.80],[.795,.55]],-.475,.475,.028,10)
+ {const a=nose.attributes.position;for(let i=0;i<a.count;i++){const x=a.getX(i),y=a.getY(i),z=a.getZ(i),f=Math.max(0,(HEEL-z-.80)/.23);a.setZ(i,z+.075*f*(x/.475)**2);a.setX(i,x*(1-.05*smooth((y-.35)/.55)*f))}nose.computeVertexNormals()}
+ const flank=profile([[.29,.145],[.728,.145],[.788,.55],[.768,.80],[.852,.893],[.36,1.245],[.29,1.245]],-.472,.472,.014)
+ const tower=profile([[.80,.90],[.46,1.16],[.36,2.05],[.60,2.08]],.14,.462,.012),edge=profile([[.835,.90],[.79,.90],[.595,2.12],[.63,2.12]],.430,.474,.008),wedge=profile([[.475,1.16],[.43,1.19],[.30,2.12],[.40,2.12]],.425,.474,.008),head=profile([[.64,1.99],[.62,2.15],[.31,2.15],[.31,2.05],[.44,1.97]],-.14,.472,.014)
+ const font=(str,w,h,c,style)=>texture(w,h,(u,a,b)=>{u.clearRect(0,0,a,b);u.fillStyle=c;u.font=style;u.textAlign='center';u.textBaseline='middle';u.fillText(str,a/2,b*.54,a*.96)})
+ const ds=font('DS',256,128,'#e4e7e8','italic 900 124px Arial'),dsRed=font('DS',256,128,'#b5122a','italic 900 124px Arial'),name=font('AUTOMOTION',256,48,'#3a4248','italic 900 38px Arial'),nums=trucks.map(m=>'0'+(m.n+1)).map(n=>font(n,128,64,'#e4e7e8','500 62px Arial')),clear={transparent:true,depthWrite:false}
+ // Blade tip: narrower and thinner towards the end, flush on top.
+ const tip=new T.BoxGeometry(1,1,1);{const a=tip.attributes.position;for(let i=0;i<a.count;i++)if(a.getZ(i)>0){a.setX(i,a.getX(i)*.6);if(a.getY(i)<0)a.setY(i,.05)}tip.computeVertexNormals()}
+ // Lettering and light strips follow the curve of the nose.
+ const outline=[[.145,1.0],[.24,1.03],[.42,1.03],[.68,1.005],[.83,.965],[.878,.92]],depthAt=y=>{for(let i=1;i<outline.length;i++)if(y<=outline[i][0]){const [a,b]=outline[i-1],[c,d]=outline[i];return b+(d-b)*(y-a)/(c-a)}return .92}
+ const skin=(x,y,w,h,lean=0,lift=.004)=>{
+  const g=new T.PlaneGeometry(w,h,14,4),a=g.attributes.position;g.rotateY(PI)
+  for(let i=0;i<a.count;i++){const px=x+a.getX(i),py=y+a.getY(i)+lean*a.getX(i),d=depthAt(py),f=Math.max(0,(d-.80)/.23);a.setXYZ(i,px*(1-.05*smooth((py-.35)/.55)*f),py,HEEL-d-lift+.075*f*(px/.475)**2)}
+  g.computeVertexNormals();return g
+ }
+ const printed=t=>{const m=new T.MeshStandardMaterial({map:t,transparent:true,depthWrite:false,roughness:.5,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-2});daylight(m);return m}
+ const dsMat=printed(ds),numMat=nums.map(printed),lightMat=new T.MeshBasicMaterial({color:new T.Color(4,4,4)}),amberMat=new T.MeshBasicMaterial({color:new T.Color(4,1.5,.15)}),slotMat=new T.MeshStandardMaterial({color:0x14181b,roughness:.4});daylight(slotMat)
+ const dsGeo=skin(.02,.655,.40,.20),numGeo=skin(.02,.36,.28,.14),strip=sides.map(s=>[skin(s*.30,.800,.225,.028,s*.16,.002),skin(s*.30,.803,.212,.013,s*.16,.005),skin(s*.30,.792,.212,.006,s*.16,.005)])
+ const soft=texture(64,64,u=>{const q=u.createRadialGradient(32,32,2,32,32,31);q.addColorStop(0,'rgba(120,160,255,1)');q.addColorStop(.45,'rgba(50,95,255,.85)');q.addColorStop(1,'rgba(30,70,255,0)');u.clearRect(0,0,64,64);u.fillStyle=q;u.fillRect(0,0,64,64)}),soft2=new T.MeshBasicMaterial({map:soft,transparent:true,depthWrite:false}),disc=new T.PlaneGeometry(.42,.42).rotateX(-PI/2)
+ const cars=trucks.map((m,k)=>{
+  const p=group(0,0,0),add=(g,mat)=>{const o=new T.Mesh(g,mat);o.castShadow=o.receiveShadow=true;p.add(o);return o}
+  add(nose,redMat);add(flank,whiteMat);add(tower,darkMat);add(edge,redMat);add(wedge,redMat);add(head,redMat)
+  // Base plate with bumper edge, protective scanners in two corners.
+  box(0,.088,HEEL-.52,.945,.095,1.03,dark,p,0,round);box(0,.088,HEEL-1.045,.70,.075,.03,K,p,0,round)
+  for(const s of sides){box(s*.420,.165,HEEL-(s>0?.98:.36),.10,.05,.10,K,p,0,round);box(s*.405,.17,HEEL-.045,.085,.07,.08,K,p,0,round);glow(s*.405,.165,HEEL-.0035,.05,.010,.002,0x5a1210,p);glow(s*.478,.088,HEEL-.60,.004,.022,.030,0xeaf4ff,p);glow(s*.17,.088,HEEL-1.062,.05,.018,.004,0xeaf4ff,p)}
+  tube(0,.115,HEEL-.62,.23,.09,.23,0xb5642f,p,PI/2);for(const s of sides)tube(s*.36,.065,HEEL-.60,.13,.05,.13,0xb5642f,p,PI/2)
+  // Light strips of the nose.
+  const flat=(g,mat)=>{const o=new T.Mesh(g,mat);o.receiveShadow=true;p.add(o);return o}
+  for(const q of strip)flat(q[0],slotMat);for(const q of strip)flat(q[1],lightMat);const turnLamp=strip.map(q=>flat(q[2],amberMat));flat(dsGeo,dsMat);flat(numGeo,numMat[k])
+  box(.02,.225,HEEL-1.022,.080,.056,.02,K,p,0,round);for(const e of [-.09,.09])box(e,.20,HEEL-1.040,.032,.045,.012,0x8f5f3c,p)
+  for(const s of sides){plane(dsRed,s*.4735,.33,HEEL-.52,.14,.070,p,s*PI/2,0,clear);plane(name,s*.4735,.275,HEEL-.50,.20,.037,p,s*PI/2,0,clear)
+   tube(s*.475,1.02,HEEL-.44,.065,.018,.065,Y,p,0,PI/2);tube(s*.492,1.02,HEEL-.44,.042,.030,.042,0xc01818,p,0,PI/2);tube(s*.474,.84,HEEL-.60,.022,.006,.022,K,p,0,PI/2);box(s*.4735,1.0,HEEL-.62,.004,.006,.30,grey,p,0,undefined,undefined,-.60)}
+  // Control panel on the slope: 10 inch touch screen, switches, emergency stop.
+  const desk=group(-.10,1.045,HEEL-.638,p);desk.rotation.x=-.622;box(0,.004,-.02,.44,.016,.40,dark,desk,0,round);box(.02,.012,-.07,.245,.006,.165,K,desk);glow(.02,.0155,-.07,.217,.003,.137,0x9cc4d4,desk);box(.02,.018,-.12,.200,.002,.022,red,desk);for(let i=0;i<3;i++)box(-.045+i*.065,.018,-.05,.052,.002,.045,[0x2c9a57,0x355a7d,0x355a7d][i],desk)
+  for(let i=0;i<4;i++)tube(-.05+i*.045,.02,.09,.022,.018,.022,[0x2c9a57,S,0x2c9a57,S][i],desk);tube(-.155,.02,.08,.045,.012,.045,Y,desk);tube(-.155,.036,.08,.032,.025,.032,0xc01818,desk)
+  plane(nums[k],.285,1.80,HEEL-.6605,.19,.095,p,PI,.158,clear)
+  box(.166,2.068,HEEL-.6355,.56,.118,.012,D,p,0,round,undefined,.124);for(const x of [-.03,.36])box(x,2.068,HEEL-.643,.085,.030,.006,K,p,0,round,undefined,.124);for(const x of [-.03,.36])glow(x,2.068,HEEL-.6465,.060,.014,.004,0xeaf4ff,p)
+  // Navigation scanner on top, camera and horn below the head.
+  tube(.12,2.165,HEEL-.47,.20,.018,.20,K,p);for(const [a,b] of [[-1,-1],[1,-1],[1,1],[-1,1]])tube(.12+a*.06,2.185,HEEL-.47+b*.06,.014,.03,.014,S,p);tube(.12,2.245,HEEL-.47,.125,.10,.125,dark,p);tube(.12,2.320,HEEL-.47,.108,.052,.108,K,p);tube(.12,2.354,HEEL-.47,.085,.018,.085,dark,p)
+  tube(-.08,2.172,HEEL-.42,.055,.05,.055,K,p);for(const x of [-.02,.12,.27])box(x,1.990,HEEL-.52,.075,.05,.05,K,p,0,round);glow(-.02,1.985,HEEL-.547,.026,.026,.004,0xa9d8ff,p)
+  // Duplex mast: outer frame, inner frame, chains, lift cylinder.
+  const inner=group(0,0,0,p),fork=group(0,0,0,p)
+  for(const s of sides){box(s*.315,1.09,HEEL-.185,.075,1.98,.13,dark,p);box(s*.305,1.09,HEEL-.112,.11,1.98,.018,dark,p);box(s*.245,1.10,HEEL-.155,.05,1.94,.09,grey,inner);tube(s*.075,1.15,HEEL-.12,.012,1.75,.012,K,inner)}
+  for(const y of [.24,1.30,2.06])box(0,y,HEEL-.235,.70,.08,.03,dark,p);for(const y of [.20,2.04])box(0,y,HEEL-.155,.45,.06,.05,grey,inner);tube(0,1.0,HEEL-.18,.055,1.6,.055,S,inner);tube(0,.62,HEEL-.18,.085,.95,.085,dark,p)
+  for(const s of sides){tube(s*.32,2.115,HEEL-.18,.055,.012,.055,S,p,PI/2);box(s*.40,.45,HEEL-.17,.10,.62,.16,dark,p,0,round)}
+  // Fork carriage. The forks are caps over the support arms.
+  box(0,.28,HEEL-.045,.60,.36,.05,dark,fork);box(0,.50,HEEL-.045,.52,.06,.045,dark,fork)
+  for(const s of sides){box(s*.21,.13,HEEL-.012,.17,.24,.045,dark,fork);box(s*.21,-.014,HEEL+.49,.165,.026,1.02,dark,fork);for(const e of sides)box(s*.21+e*.077,-.026,HEEL+.49,.011,.05,1.02,dark,fork);box(s*.21,-.014,HEEL+1.095,.165,.026,.19,dark,fork,0,tip)
+   box(s*.21,.052,HEEL+.37,.115,.034,.74,dark,p);for(const e of sides)box(s*.21+e*.052,.050,.005,.012,.050,.25,dark,p,0,round);box(s*.21,.050,.120,.10,.044,.02,dark,p,0,round);for(const z of [-.045,.055])tube(s*.21,.041,z,.080,.080,.080,0xb5642f,p,PI/2)}
+  const spot=new T.Mesh(disc,soft2);spot.position.y=.014;spot.renderOrder=4;p.add(spot)
+  shadow(0,HEEL-.52,1.5,1.7,p);shadow(0,-.2,.9,1.6,p)
+  return {m,p,inner,fork,turnLamp,spot}
+ })
+ // 'lit': the blue spot on the floor may be shown.
+ function show(c,t,lit=true){
+  const {m}=c;c.p.position.set(m.x,m.y||0,m.z);c.p.rotation.y=m.a;c.fork.position.y=m.lift;c.inner.position.y=Math.max(0,m.lift-1.42)
+  const turning=m.key==='a'&&m.now;for(const o of c.turnLamp)o.visible=(!!turning||!!m.halt)&&t%.8<.4
+  const far=m.v<-.05?HEEL-3.1:2.4;c.spot.position.z=far;c.spot.visible=Math.abs(m.v)>.05&&(lit===true||lit(m.x+Math.sin(m.a)*far,m.z+Math.cos(m.a)*far))
+ }
+ return {cars,show}
+}
+
 export function buildAmadeus(api){
  const {goods,scene,daylight,box,tube,glow,group,sign,logoPlate,line,solid,shadow,range,round,texture,plane,pallet,employee,displayBack,K,D,W,S,Y}=api
  const flow=new QualityLoop(),dark=0x2c3338,grey=0x59636b,red=0xc8142b,blue=0x274f78,orange=0xd9531e,zinc=0xa9b0b3
@@ -187,67 +261,7 @@ export function buildAmadeus(api){
  const chargers=[[PARK[0]-2.155,-1],[PARK[1]+2.155,1]].map(([x,s],n)=>{
   box(x+s*.02,.66,ZA,.26,1.20,.56,0x3a434a,scene,0,round);box(x+s*.02,1.275,ZA,.27,.05,.57,Y,scene,0,round);box(x+s*.05,.025,ZA,.40,.05,.70,D);for(const e of sides){for(let i=0;i<5;i++)box(x+s*.02,.36+i*.05,ZA+e*.281,.16,.018,.004,K);sign('LADESTATION',x+s*.02,1.05,ZA+e*.2825,.22,.05,scene,e>0?0:PI,'#ffd400','#15191f');box(x-s*.55,.05,ZA+e*.66,1.3,.10,.09,Y,scene,0,round)};box(x+s*.153,.75,ZA,.012,.72,.40,0x59636b);box(x-s*.16,.20,ZA,.14,.16,.40,K,scene,0,round);for(const e of [-.09,.09])box(x-s*.235,.20,ZA+e,.03,.04,.12,0xb87333);box(x-s*.113,1.05,ZA,.012,.22,.34,K)
   const l=group(x-s*.121,1.05,ZA);glow(0,.05,0,.004,.03,.24,0x35ff9a,l);sign('FTF  0'+(n+1),x-s*.1145,.76,ZA,.36,.11,scene,-s*PI/2,'#274f78','#ffffff');sign('⚡',x-s*.1145,.50,ZA,.18,.18,scene,-s*PI/2,'#ffd400','#15191f');solid(x,ZA,.5,.75);shadow(x,ZA,1.1,1.4);return l})
- // ---- Vehicles. Forks towards +z, the pivot lies in the load wheels.
- const coat=(c,r,coatOf=.5)=>{const m=new T.MeshPhysicalMaterial({color:c,roughness:r,metalness:0,clearcoat:coatOf,clearcoatRoughness:.22});daylight(m);return m}
- const redMat=coat(red,.34),whiteMat=coat(0xd3d7d9,.42),darkMat=coat(0x2a3137,.55,.1),HEEL=-.84
- const profile=(points,x0,x1,bevel=.012,steps=1)=>{
-  const s=new T.Shape(points.map(([d,y])=>new T.Vector2(HEEL-d,y))),g=new T.ExtrudeGeometry(s,{depth:x1-x0-2*bevel,steps,bevelEnabled:true,bevelThickness:bevel,bevelSize:bevel,bevelOffset:-bevel,bevelSegments:3,curveSegments:8})
-  g.rotateY(-PI/2);g.translate(x1-bevel,0,0);return g
- }
- // Nose: bulges forward in plan and draws in towards the top.
- const nose=profile([[.735,.145],[1.0,.145],[1.03,.24],[1.03,.42],[1.005,.68],[.965,.83],[.92,.878],[.855,.888],[.775,.80],[.795,.55]],-.475,.475,.028,10)
- {const a=nose.attributes.position;for(let i=0;i<a.count;i++){const x=a.getX(i),y=a.getY(i),z=a.getZ(i),f=Math.max(0,(HEEL-z-.80)/.23);a.setZ(i,z+.075*f*(x/.475)**2);a.setX(i,x*(1-.05*smooth((y-.35)/.55)*f))}nose.computeVertexNormals()}
- const flank=profile([[.29,.145],[.728,.145],[.788,.55],[.768,.80],[.852,.893],[.36,1.245],[.29,1.245]],-.472,.472,.014)
- const tower=profile([[.80,.90],[.46,1.16],[.36,2.05],[.60,2.08]],.14,.462,.012),edge=profile([[.835,.90],[.79,.90],[.595,2.12],[.63,2.12]],.430,.474,.008),wedge=profile([[.475,1.16],[.43,1.19],[.30,2.12],[.40,2.12]],.425,.474,.008),head=profile([[.64,1.99],[.62,2.15],[.31,2.15],[.31,2.05],[.44,1.97]],-.14,.472,.014)
- const font=(str,w,h,c,style)=>texture(w,h,(u,a,b)=>{u.clearRect(0,0,a,b);u.fillStyle=c;u.font=style;u.textAlign='center';u.textBaseline='middle';u.fillText(str,a/2,b*.54,a*.96)})
- const ds=font('DS',256,128,'#e4e7e8','italic 900 124px Arial'),dsRed=font('DS',256,128,'#b5122a','italic 900 124px Arial'),name=font('AUTOMOTION',256,48,'#3a4248','italic 900 38px Arial'),nums=['01','02'].map(n=>font(n,128,64,'#e4e7e8','500 62px Arial')),clear={transparent:true,depthWrite:false}
- // Blade tip: narrower and thinner towards the end, flush on top.
- const tip=new T.BoxGeometry(1,1,1);{const a=tip.attributes.position;for(let i=0;i<a.count;i++)if(a.getZ(i)>0){a.setX(i,a.getX(i)*.6);if(a.getY(i)<0)a.setY(i,.05)}tip.computeVertexNormals()}
- // Lettering and light strips follow the curve of the nose.
- const outline=[[.145,1.0],[.24,1.03],[.42,1.03],[.68,1.005],[.83,.965],[.878,.92]],depthAt=y=>{for(let i=1;i<outline.length;i++)if(y<=outline[i][0]){const [a,b]=outline[i-1],[c,d]=outline[i];return b+(d-b)*(y-a)/(c-a)}return .92}
- const skin=(x,y,w,h,lean=0,lift=.004)=>{
-  const g=new T.PlaneGeometry(w,h,14,4),a=g.attributes.position;g.rotateY(PI)
-  for(let i=0;i<a.count;i++){const px=x+a.getX(i),py=y+a.getY(i)+lean*a.getX(i),d=depthAt(py),f=Math.max(0,(d-.80)/.23);a.setXYZ(i,px*(1-.05*smooth((py-.35)/.55)*f),py,HEEL-d-lift+.075*f*(px/.475)**2)}
-  g.computeVertexNormals();return g
- }
- const printed=t=>{const m=new T.MeshStandardMaterial({map:t,transparent:true,depthWrite:false,roughness:.5,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-2});daylight(m);return m}
- const dsMat=printed(ds),numMat=nums.map(printed),lightMat=new T.MeshBasicMaterial({color:new T.Color(4,4,4)}),amberMat=new T.MeshBasicMaterial({color:new T.Color(4,1.5,.15)}),slotMat=new T.MeshStandardMaterial({color:0x14181b,roughness:.4});daylight(slotMat)
- const dsGeo=skin(.02,.655,.40,.20),numGeo=skin(.02,.36,.28,.14),strip=sides.map(s=>[skin(s*.30,.800,.225,.028,s*.16,.002),skin(s*.30,.803,.212,.013,s*.16,.005),skin(s*.30,.792,.212,.006,s*.16,.005)])
- const soft=texture(64,64,u=>{const q=u.createRadialGradient(32,32,2,32,32,31);q.addColorStop(0,'rgba(120,160,255,1)');q.addColorStop(.45,'rgba(50,95,255,.85)');q.addColorStop(1,'rgba(30,70,255,0)');u.clearRect(0,0,64,64);u.fillStyle=q;u.fillRect(0,0,64,64)}),soft2=new T.MeshBasicMaterial({map:soft,transparent:true,depthWrite:false}),disc=new T.PlaneGeometry(.42,.42).rotateX(-PI/2)
- const cars=flow.trucks.map(m=>{
-  const p=group(0,0,0),add=(g,mat)=>{const o=new T.Mesh(g,mat);o.castShadow=o.receiveShadow=true;p.add(o);return o}
-  add(nose,redMat);add(flank,whiteMat);add(tower,darkMat);add(edge,redMat);add(wedge,redMat);add(head,redMat)
-  // Base plate with bumper edge, protective scanners in two corners.
-  box(0,.088,HEEL-.52,.945,.095,1.03,dark,p,0,round);box(0,.088,HEEL-1.045,.70,.075,.03,K,p,0,round)
-  for(const s of sides){box(s*.420,.165,HEEL-(s>0?.98:.36),.10,.05,.10,K,p,0,round);box(s*.405,.17,HEEL-.045,.085,.07,.08,K,p,0,round);glow(s*.405,.165,HEEL-.0035,.05,.010,.002,0x5a1210,p);glow(s*.478,.088,HEEL-.60,.004,.022,.030,0xeaf4ff,p);glow(s*.17,.088,HEEL-1.062,.05,.018,.004,0xeaf4ff,p)}
-  tube(0,.115,HEEL-.62,.23,.09,.23,0xb5642f,p,PI/2);for(const s of sides)tube(s*.36,.065,HEEL-.60,.13,.05,.13,0xb5642f,p,PI/2)
-  // Light strips of the nose.
-  const flat=(g,mat)=>{const o=new T.Mesh(g,mat);o.receiveShadow=true;p.add(o);return o}
-  for(const q of strip)flat(q[0],slotMat);for(const q of strip)flat(q[1],lightMat);const turnLamp=strip.map(q=>flat(q[2],amberMat));flat(dsGeo,dsMat);flat(numGeo,numMat[m.n])
-  box(.02,.225,HEEL-1.022,.080,.056,.02,K,p,0,round);for(const e of [-.09,.09])box(e,.20,HEEL-1.040,.032,.045,.012,0x8f5f3c,p)
-  for(const s of sides){plane(dsRed,s*.4735,.33,HEEL-.52,.14,.070,p,s*PI/2,0,clear);plane(name,s*.4735,.275,HEEL-.50,.20,.037,p,s*PI/2,0,clear)
-   tube(s*.475,1.02,HEEL-.44,.065,.018,.065,Y,p,0,PI/2);tube(s*.492,1.02,HEEL-.44,.042,.030,.042,0xc01818,p,0,PI/2);tube(s*.474,.84,HEEL-.60,.022,.006,.022,K,p,0,PI/2);box(s*.4735,1.0,HEEL-.62,.004,.006,.30,grey,p,0,undefined,undefined,-.60)}
-  // Control panel on the slope: 10 inch touch screen, switches, emergency stop.
-  const desk=group(-.10,1.045,HEEL-.638,p);desk.rotation.x=-.622;box(0,.004,-.02,.44,.016,.40,dark,desk,0,round);box(.02,.012,-.07,.245,.006,.165,K,desk);glow(.02,.0155,-.07,.217,.003,.137,0x9cc4d4,desk);box(.02,.018,-.12,.200,.002,.022,red,desk);for(let i=0;i<3;i++)box(-.045+i*.065,.018,-.05,.052,.002,.045,[0x2c9a57,0x355a7d,0x355a7d][i],desk)
-  for(let i=0;i<4;i++)tube(-.05+i*.045,.02,.09,.022,.018,.022,[0x2c9a57,S,0x2c9a57,S][i],desk);tube(-.155,.02,.08,.045,.012,.045,Y,desk);tube(-.155,.036,.08,.032,.025,.032,0xc01818,desk)
-  plane(nums[m.n],.285,1.80,HEEL-.6605,.19,.095,p,PI,.158,clear)
-  box(.166,2.068,HEEL-.6355,.56,.118,.012,D,p,0,round,undefined,.124);for(const x of [-.03,.36])box(x,2.068,HEEL-.643,.085,.030,.006,K,p,0,round,undefined,.124);for(const x of [-.03,.36])glow(x,2.068,HEEL-.6465,.060,.014,.004,0xeaf4ff,p)
-  // Navigation scanner on top, camera and horn below the head.
-  tube(.12,2.165,HEEL-.47,.20,.018,.20,K,p);for(const [a,b] of [[-1,-1],[1,-1],[1,1],[-1,1]])tube(.12+a*.06,2.185,HEEL-.47+b*.06,.014,.03,.014,S,p);tube(.12,2.245,HEEL-.47,.125,.10,.125,dark,p);tube(.12,2.320,HEEL-.47,.108,.052,.108,K,p);tube(.12,2.354,HEEL-.47,.085,.018,.085,dark,p)
-  tube(-.08,2.172,HEEL-.42,.055,.05,.055,K,p);for(const x of [-.02,.12,.27])box(x,1.990,HEEL-.52,.075,.05,.05,K,p,0,round);glow(-.02,1.985,HEEL-.547,.026,.026,.004,0xa9d8ff,p)
-  // Duplex mast: outer frame, inner frame, chains, lift cylinder.
-  const inner=group(0,0,0,p),fork=group(0,0,0,p)
-  for(const s of sides){box(s*.315,1.09,HEEL-.185,.075,1.98,.13,dark,p);box(s*.305,1.09,HEEL-.112,.11,1.98,.018,dark,p);box(s*.245,1.10,HEEL-.155,.05,1.94,.09,grey,inner);tube(s*.075,1.15,HEEL-.12,.012,1.75,.012,K,inner)}
-  for(const y of [.24,1.30,2.06])box(0,y,HEEL-.235,.70,.08,.03,dark,p);for(const y of [.20,2.04])box(0,y,HEEL-.155,.45,.06,.05,grey,inner);tube(0,1.0,HEEL-.18,.055,1.6,.055,S,inner);tube(0,.62,HEEL-.18,.085,.95,.085,dark,p)
-  for(const s of sides){tube(s*.32,2.115,HEEL-.18,.055,.012,.055,S,p,PI/2);box(s*.40,.45,HEEL-.17,.10,.62,.16,dark,p,0,round)}
-  // Fork carriage. The forks are caps over the support arms.
-  box(0,.28,HEEL-.045,.60,.36,.05,dark,fork);box(0,.50,HEEL-.045,.52,.06,.045,dark,fork)
-  for(const s of sides){box(s*.21,.13,HEEL-.012,.17,.24,.045,dark,fork);box(s*.21,-.014,HEEL+.49,.165,.026,1.02,dark,fork);for(const e of sides)box(s*.21+e*.077,-.026,HEEL+.49,.011,.05,1.02,dark,fork);box(s*.21,-.014,HEEL+1.095,.165,.026,.19,dark,fork,0,tip)
-   box(s*.21,.052,HEEL+.37,.115,.034,.74,dark,p);for(const e of sides)box(s*.21+e*.052,.050,.005,.012,.050,.25,dark,p,0,round);box(s*.21,.050,.120,.10,.044,.02,dark,p,0,round);for(const z of [-.045,.055])tube(s*.21,.041,z,.080,.080,.080,0xb5642f,p,PI/2)}
-  const spot=new T.Mesh(disc,soft2);spot.position.y=.014;spot.renderOrder=4;p.add(spot)
-  shadow(0,HEEL-.52,1.5,1.7,p);shadow(0,-.2,.9,1.6,p)
-  return {m,p,inner,fork,turnLamp,spot}
- })
+ const fleet=buildStackers(api,flow.trucks),cars=fleet.cars
  // ---- Pallets with their status label at both ends.
  const kinds=['wrapped','white','sacks','appliance']
  const loads=flow.pallets.map(q=>{
@@ -273,10 +287,7 @@ export function buildAmadeus(api){
   const cam2=(x,z)=>(x-eye.x)**2+(z-eye.z)**2
   for(const c of cars){
    const {m}=c,seen=cam2(m.x,m.z)<95**2;c.p.visible=seen;if(!seen)continue
-   c.p.position.set(m.x,0,m.z);c.p.rotation.y=m.a;c.fork.position.y=m.lift;c.inner.position.y=Math.max(0,m.lift-1.42)
-   const turning=m.key==='a'&&m.now,home=!m.now&&!m.steps.length;for(const o of c.turnLamp)o.visible=(!!turning||m.halt)&&t%.8<.4
-   const back=m.v<-.05,on=Math.abs(m.v)>.05;const far=back?HEEL-3.1:2.4,sx=m.x+Math.sin(m.a)*far,sz=m.z+Math.cos(m.a)*far
-   c.spot.position.z=far;c.spot.visible=on&&!(Math.abs(sz-ZA)<.8&&sx>x0-.3&&sx<x1+.3)&&sz>RZ+.75
+   const home=!m.now&&!m.steps.length;fleet.show(c,t,(sx,sz)=>!(Math.abs(sz-ZA)<.8&&sx>x0-.3&&sx<x1+.3)&&sz>RZ+.75)
    chargers[m.n].visible=home&&t%2<1.3
   }
   for(const l of loads){

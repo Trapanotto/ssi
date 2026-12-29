@@ -3,6 +3,7 @@
 import * as T from 'three'
 import {mobilePose,gait} from './crew.js'
 import {yard} from './plan.js'
+import {sees} from './sight.js'
 
 // Distance beyond a short end of the site, as in landscape.js.
 const end=(s,d)=>yard.mid+s*(yard.length/2+d)
@@ -355,13 +356,12 @@ export function buildExtras(api){
  for(const q of roads)q.v=q.dir>0?13.4:12.7
  const meshes=[]
  for(const [k,m] of Object.entries(models)){
-  const list=[...cars.filter(c=>c.kind===k),...roads.filter(c=>c.kind===k)];if(!list.length)continue
+  const list=[...cars.filter(c=>c.kind===k),...roads.filter(c=>c.kind===k)].map(c=>Object.assign(c,{tone:new T.Color(c.colour)}));if(!list.length)continue
   const make=(g,mat)=>{const mesh=new T.InstancedMesh(g,mat,list.length);mesh.castShadow=mesh.receiveShadow=true;mesh.frustumCulled=false;scene.add(mesh);return mesh},a=make(m.body,finish),b=make(m.trim,dark)
-  list.forEach((c,i)=>{a.setColorAt(i,new T.Color(c.colour));b.setColorAt(i,new T.Color(0xffffff))});meshes.push({list,a,b})
+  list.forEach((c,i)=>{a.setColorAt(i,c.tone);b.setColorAt(i,new T.Color(0xffffff))});meshes.push({list,a,b})
  }
  const mtx=new T.Matrix4(),qt=new T.Quaternion(),ey=new T.Euler(),ps=new T.Vector3(),one=new T.Vector3(1,1,1)
  const place=(mesh,i,x,y,z,a)=>{mtx.compose(ps.set(x,y,z),qt.setFromEuler(ey.set(0,a,0)),one);mesh.a.setMatrixAt(i,mtx);mesh.b.setMatrixAt(i,mtx)}
- for(const m of meshes)m.list.forEach((c,i)=>{if(!c.dir)place(m,i,c.x,c.y,c.z,c.turn)})
  const beams=api.nightlights?.traffic(roads.length)
  roads.forEach((c,i)=>c.beam=i)
  let time=0
@@ -375,7 +375,7 @@ export function buildExtras(api){
    lamp.visible=time%1.1<.55
    for(const u of updates)u(time,eye)
    if(!outside)return
-   for(const m of meshes){m.list.forEach((c,i)=>{if(c.dir){const x=((c.at+c.v*time)%590+590)%590-295;place(m,i,c.dir*x,-1.345,c.z,c.dir>0?PI/2:-PI/2);beams?.place(c.beam,c.dir*x,c.z,c.dir>0?PI/2:-PI/2,models[c.kind].L,.62,-1.345)}});m.a.instanceMatrix.needsUpdate=m.b.instanceMatrix.needsUpdate=true}
+   for(const m of meshes){let n=0;m.list.forEach(c=>{if(!c.dir){if(sees(c.x,c.y+.8,c.z,3.4,24)){m.a.setColorAt(n,c.tone);place(m,n++,c.x,c.y,c.z,c.turn)}}else{const x=((c.at+c.v*time)%590+590)%590-295;if(sees(c.dir*x,-.6,c.z,3.4,24)){m.a.setColorAt(n,c.tone);place(m,n++,c.dir*x,-1.345,c.z,c.dir>0?PI/2:-PI/2)}beams?.place(c.beam,c.dir*x,c.z,c.dir>0?PI/2:-PI/2,models[c.kind].L,.62,-1.345)}});m.a.count=m.b.count=n;m.a.instanceMatrix.needsUpdate=m.b.instanceMatrix.needsUpdate=m.a.instanceColor.needsUpdate=true}
    beams?.flush()
   }
  }

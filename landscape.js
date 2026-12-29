@@ -266,11 +266,14 @@ function meshTexture(){
  const t=new T.CanvasTexture(c);t.colorSpace=T.SRGBColorSpace;t.wrapS=T.RepeatWrapping;t.anisotropy=8
  return t
 }
-import {yard,LOFT} from './plan.js'
+import {yard,hall,LOFT} from './plan.js'
 export function buildLandscape({scene,daylight,box,tube,cube,paint,S,D,K,W,pots}){
  const rand=randomiser(5381)
  // Distances of the greenery from both short ends of the site.
  const end=(s,d)=>yard.mid+s*(yard.length/2+d)
+ // Neighbouring companies: centre, width, height, depth, facade.
+ const firms=[[-178,-355.5,58,11,30,0],[-108,-367.5,62,14,36,1],[-32,-357.5,64,9.5,28,2],[52,-365.5,70,13,34,3],
+  [-170,167.5,64,12.5,34,3],[-96,177.5,56,9,30,0],[-22,171.5,68,14.5,34,1],[66,175.5,66,10,32,2],[-262,-162,34,12,88,1],[-258,-34,30,10,78,2],[248,-102,34,13,120,0]]
  // Meadow. Broad mowing bands and dry patches prevent a visible texture tile.
  const turf=new T.MeshStandardMaterial({color:0x6f8a45,roughness:.96})
  finishOf.set(turf,false);daylight(turf)
@@ -296,7 +299,8 @@ export function buildLandscape({scene,daylight,box,tube,cube,paint,S,D,K,W,pots}
  for(const s of [-1,1]){
   const edge=end(s,6.5)
   for(let x=-214;x<6;x+=7.4+rand()*6.5)plant(x,edge+s*(5+rand()*9))
-  for(let x=-220;x<20;x+=15+rand()*14)plant(x,edge+s*(38+rand()*46))
+  // Behind the road, but not inside the neighbouring buildings.
+  for(let x=-220;x<20;x+=15+rand()*14){const z=edge+s*(38+rand()*46);if(!firms.some(([a,b,w,,d])=>Math.abs(x-a)<w/2+3&&Math.abs(z-b)<d/2+3))plant(x,z)}
   for(let x=-199;x<-66;x+=.72)bushes.push([x+rand()*.3,edge-s*3.1+rand()*.3,.205+rand()*.055])
  }
  for(let z=yard.from+8;z<yard.to-4;z+=8+rand()*9)plant(-192-rand()*17,z,Math.floor(rand()*2),1+rand()*.34)
@@ -389,15 +393,13 @@ export function buildLandscape({scene,daylight,box,tube,cube,paint,S,D,K,W,pots}
   }
  }
  // Drained edge of the yards beside the hall: channel, kerb and a strip of gravel.
- for(const s of [-1,1])for(const [a,b] of [[yard.from,-164.4],[64.4,yard.to]]){
+ for(const s of [-1,1])for(const [a,b] of [[yard.from,hall.from-.4],[hall.to+.4,yard.to]]){
   const z=(a+b)/2,l=b-a
   box(s*80.12,-1.19,z,.30,.03,l,0x4a4d4e);for(let k=a+.5;k<b;k+=1)box(s*80.12,-1.172,k,.30,.006,.02,0x8b9092)
   box(s*79.88,-1.16,z,.14,.20,l,0xaaa89f);box(s*79.35,-1.215,z,.9,.06,l,0x8c877b)
  }
  // Neighbouring companies. Facades carry ribs, windows and parapets in one map.
  const styles=[facadeTexture('#d9dcda','#6f777b',true),facadeTexture('#8a979f','#4b565e',false),facadeTexture('#c9bfae','#80776a',true),facadeTexture('#5d6b74','#333e46',true)]
- const firms=[[-178,-355.5,58,11,30,0],[-108,-367.5,62,14,36,1],[-32,-357.5,64,9.5,28,2],[52,-365.5,70,13,34,3],
-  [-170,167.5,64,12.5,34,3],[-96,177.5,56,9,30,0],[-22,171.5,68,14.5,34,1],[66,175.5,66,10,32,2],[-262,-162,34,12,88,1],[-258,-34,30,10,78,2],[248,-102,34,13,120,0]]
  const roof=new T.MeshStandardMaterial({color:0x6b6e70,roughness:.95});daylight(roof)
  for(const [x,z,w,h,d,k] of firms){
   const wall=styles[k].clone();wall.needsUpdate=true;wall.repeat.set(Math.max(w,d)/14,1)

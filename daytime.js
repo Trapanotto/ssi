@@ -29,8 +29,8 @@ uniform vec3 solar,outBounce;uniform float night,snow,wet,rainTime;uniform vec4 
 float pools(vec3 p){
  float d=abs(p.x)-80.,z=mod(p.z+10.,20.)-10.;
  float sum=1.5*pow(1.+(d-4.5)*(d-4.5)/62.+z*z/46.,-1.7)*step(0.,d+.6)*smoothstep(13.,9.,p.y);
- if(p.x<-92.)for(int i=0;i<7;i++){
-  float a=i==0?-236.:i==1?-202.:i==2?-143.:i==3?-102.:i==4?-57.:i==5?-12.:27.;
+ if(p.x<-92.)for(int i=0;i<8;i++){
+  float a=i==0?-236.:i==1?-202.:i==2?-143.:i==3?-102.:i==4?-57.:i==5?-12.:i==6?27.:67.;
   for(int j=0;j<2;j++){vec2 r=p.xz-vec2(j==0?-114.18:-135.68,a);sum+=1.75*pow(1.+dot(r,r)/52.,-1.75)*smoothstep(10.2,9.4,p.y);}
  }
  return min(sum,1.7);

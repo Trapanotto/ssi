@@ -1,4 +1,6 @@
-import {buildDocks} from './docks.js'
+// First, so that every sign is already painted in the chosen language.
+import * as English from './english.js'
+import {buildDocks,dockParts} from './docks.js'
 import * as F from './flow.js'
 import {makeCrew} from './crew.js'
 import {counterbalance,machine} from './machines.js'
@@ -11,7 +13,7 @@ import * as T from 'three'
 import {Transit} from './transit.js'
 import * as Stock from './stock.js'
 import {lorry,returnTimes,RMA} from './yard.js'
-import {NORTH,southDocks,LOFT,hall,yard,room as loftSpace} from './plan.js'
+import {NORTH,southDocks,LOFT,hall,yard,fireWall,room as loftSpace} from './plan.js'
 import {gate} from './outbound.js'
 import {paintSky,buildLandscape,haze} from './landscape.js'
 import {day,times,applyTime,lampsGLSL,lampSide,buildWeather} from './daytime.js'
@@ -25,7 +27,7 @@ import {buildSupport,buildWear} from './support.js'
 import {createGoods} from './goods.js'
 import {buildExtras} from './extras.js'
 import {buildReachTruck,places} from './reachtruck.js'
-import {buildAmadeus} from './amadeus.js'
+import {buildAmadeus,buildStackers} from './amadeus.js'
 import {buildPickCell} from './pickcell.js'
 import {buildMobileRacks} from './mobilerack.js'
 import {buildWasher} from './washer.js'
@@ -40,8 +42,21 @@ import {buildOperate} from './operate.js'
 import {buildRouteTrain} from './routetrain.js'
 import {buildCarrier} from './carrier.js'
 import {buildTour} from './tour.js'
+import {Fair,photoSize,readLink,slug,writeLink} from './show.js'
+import {Journey,Parcel,buildJourney} from './journey.js'
+import {Cockpit,Shift,buildCockpit,paintWall} from './cockpit.js'
 import {buildService,oval as ovalWay} from './service.js'
 import {buildAnnex} from './annex.js'
+import {buildSouth} from './south.js'
+import {buildAutoStore} from './autostore.js'
+import {buildPutWall} from './putwall.js'
+import {buildTotes,colours as tourColours} from './totes.js'
+import {buildTours} from './tours.js'
+import {buildDepal} from './depal.js'
+import {createPrints} from './prints.js'
+import {createGather} from './gather.js'
+import {look,sees} from './sight.js'
+import {closerS,merged} from './packline.js'
 import {Reflector} from 'three/addons/objects/Reflector.js'
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js'
 
@@ -113,7 +128,7 @@ pane.onBeforeCompile=s=>{
 const wireMat=new T.MeshStandardMaterial({transparent:true,depthWrite:false,roughness:.5,metalness:.2})
 const cube=new T.BoxGeometry(),round=new RoundedBoxGeometry(1,1,1,1,.095),cyl=new T.CylinderGeometry(.5,.5,1,12),roller=new T.CylinderGeometry(.5,.5,1,22)
 const glove=new RoundedBoxGeometry(1,1,1,3,.29)
-const blobs=[],decals=[],smallParts=[],signs={},printed={},batches=new Map(),tmp=new T.Object3D(),blocks=[],updates=[],dynamic=[],cells=[]
+const blobs=[],decals=[],smallParts=[],distant=[],batches=new Map(),tmp=new T.Object3D(),blocks=[],updates=[],dynamic=[],cells=[],statics=[]
 let cast=true,range=300
 const tone=new T.Color(),shift=new T.Color(),fraction=v=>{const a=Math.sin(v)*43758.5453;return a-Math.floor(a)}
 // Pallet building and control room are written in frames of their own. Inside one,
@@ -130,7 +145,7 @@ function box(x,y,z,w,h,d,c,p=scene,rz=0,geo=cube,m=c===S?steel:paint,rx=0,ry=0){
  if(p===scene||p===origin){p=scene;y+=raise;z+=zone}
  const mobile=p!==scene
  const gate=range===300&&p===scene&&Math.max(w,h,d)<5?(Math.min(w,h,d)<.051?35:73):range
- const wide=m.userData.cell||16,cell=!mobile&&gate<230?Math.floor(x/wide)+':'+Math.floor(z/wide):''
+ const wide=m.userData.cell||(m.userData.print?32:16),cell=mobile?'':gate<230?Math.floor(x/wide)+':'+Math.floor(z/wide):Math.floor(x/48)+':'+Math.floor(z/48)
  if(m===paperMat||m===palletWood){const k=.86+.26*fraction(x*12.9898+y*78.233+z*37.719+w*7.1);c=tone.set(c).multiply(shift.setRGB(k,k*(.985+.02*k),k*(.955+.05*k))).getHex()}
  // The colour of a label carries its number, one of 32. Parts of one carrier share it.
  if(m===labelMat)c=0xffff00|8*(mobile?p.id*7%32:Math.floor(32*fraction(Math.round(x*1.6)*12.9898+Math.round(y*2.9)*78.233+Math.round(z*1.9)*37.719)))
@@ -141,6 +156,7 @@ function box(x,y,z,w,h,d,c,p=scene,rz=0,geo=cube,m=c===S?steel:paint,rx=0,ry=0){
  batches.get(key).list.push([tmp.matrix.clone(),c,p])
 }
 function assemble(){
+ prints.finish()
  if(blobs.length){
   // All static contact shadows in one draw call.
   const mesh=new T.InstancedMesh(new T.PlaneGeometry(),new T.MeshBasicMaterial({map:shade,color:0x081321,opacity:.77,transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-.65,polygonOffsetUnits:-2}),blobs.length)
@@ -159,6 +175,8 @@ function assemble(){
   let mesh=new T.InstancedMesh(geo,m,list.length)
   list.forEach(([matrix,color],i)=>{mesh.setMatrixAt(i,matrix);mesh.setColorAt(i,new T.Color(color))})
   mesh.castShadow=cast&&m!==lit&&m!==emit&&m!==pane&&m!==wireMat&&geo!==cyl&&geo!==roller&&m!==labelMat;mesh.receiveShadow=true;scene.add(mesh)
+  // The mirror in the floor does without small lettering.
+  if(m.userData.print&&range<230)mesh.layers.set(1)
   if(m===softMat){mesh.layers.set(1);mesh.renderOrder=3;mesh.castShadow=mesh.receiveShadow=false}
   if(mobile){
    mesh.frustumCulled=false;mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
@@ -170,7 +188,8 @@ function assemble(){
     const run=runs.get(parent);run.local.push(...local.elements);tone.set(color).toArray(run.color,3*run.n++)
    }
    dynamic.push({mesh,range,runs:[...runs.values()].map(a=>({...a,local:new Float32Array(a.local)}))})
-  }else if(range<230){
+  }else if(r.getContext&&m!==goods.material){mesh.computeBoundingSphere();statics.push([mesh,range<230?range+mesh.boundingSphere.radius:Infinity])}
+  else if(range<230){
    mesh.computeBoundingSphere()
    cells.push([mesh,mesh.boundingSphere.center,range+mesh.boundingSphere.radius])
   }
@@ -209,11 +228,29 @@ function locate(o){
  o.home=up;o.above=above;o.matrixWorldNeedsUpdate=false;o.version=(o.version||0)+1
  return true
 }
-// The version of the parent tells an object when it was carried along.
+// The version of the parent tells an object when it was carried along. Returns whether anything moved.
 function refresh(o){
- locate(o)
- for(let i=0,list=o.children;i<list.length;i++)if(!list[i].settled)refresh(list[i])
- if(o.isInstancedMesh&&o.parent===scene)o.settled=true
+ let any=locate(o)
+ // Nobody sees the bones of a person far away or behind the camera.
+ if(!o.asleep)for(let i=0,list=o.children;i<list.length;i++)if(refresh(list[i]))any=true
+ return any
+}
+// Things that hang directly on the scene. Batched parts are placed once. What has been at rest
+// for a while and is not close by is looked at every fourth picture only, like the groups below.
+const floorLevel={list:[],rest:[],size:-1,tick:0}
+function refreshScene(all){
+ const {list,rest}=floorLevel,count=scene.children.length,turn=floorLevel.tick++,ex=cam.position.x,ez=cam.position.z
+ locate(scene)
+ if(floorLevel.size!==count||all){
+  list.length=rest.length=0
+  for(const o of scene.children)if(!o.settled){if(o.isInstancedMesh){refresh(o);o.settled=true}else{list.push(o);rest.push(0)}}
+  floorLevel.size=count
+ }
+ for(let i=0;i<list.length;i++){
+  const o=list[i]
+  if(rest[i]>90&&(i+turn&3)){const e=o.matrixWorld.elements;if((e[12]-ex)**2+(e[14]-ez)**2>400)continue}
+  if(refresh(o))rest[i]=0;else rest[i]++
+ }
 }
 // Groups that only carry positions, parents first. Those at rest and more than
 // 30 m away are looked at every fourth picture, so they start 50 ms late at most.
@@ -221,8 +258,8 @@ const loose={list:[],up:null,rest:null,shown:null,x:null,y:null,z:null,version:n
 function refreshLoose(){
  const {list,up,rest,shown,x,y,z,version,now,past,moved}=loose,ex=cam.position.x,ez=cam.position.z,turn=loose.tick++
  for(let i=0;i<list.length;i++){
+  if(rest[i]>90&&(i+turn&3)&&(x[i]-ex)**2+(z[i]-ez)**2>900)continue
   const o=list[i],on=o.visible&&(up[i]<0||shown[up[i]])?1:0
-  if(on===shown[i]&&rest[i]>90&&(i+turn&3)&&(x[i]-ex)**2+(z[i]-ez)**2>900)continue
   shown[i]=on
   if(locate(o)||version[i]!==o.version){rest[i]=0;const e=o.matrixWorld.elements;x[i]=e[12];y[i]=e[13];z[i]=e[14];version[i]=o.version;past.set(now.subarray(i*16,i*16+16),i*16);now.set(e,i*16);moved[i]=turn}
   else if(rest[i]<100)rest[i]++
@@ -246,18 +283,24 @@ function hideLorries(eye){
 }
 let annexAt=null
 function animate(t){
+ look(cam,probing||globalThis.studioImage)
  updates.forEach(fn=>fn(t))
  annex.view(annexAt===null?0:Math.max(0,annex.flow.time-annexAt),cam.position);annexAt=annex.flow.time
- extras.view(cam.position,true);reachTruck.view(fleetTime,cam.position);amadeus.view(fleetTime,cam.position);pickCell.view(fleetTime,cam.position);mobileRacks.view(fleetTime,cam.position);washer.view(fleetTime,cam.position);baler.view(fleetTime,cam.position);freezer.view(fleetTime,cam.position);heavyLift.view(fleetTime,cam.position);training.view(fleetTime,cam.position);longGoods.view(fleetTime,cam.position);routeTrain.view(fleetTime,cam.position);pocketSorter.view(fleetTime,cam.position);service.view(fleetTime,cam.position)
+ extras.view(cam.position,true);reachTruck.view(fleetTime,cam.position);amadeus.view(fleetTime,cam.position);pickCell.view(fleetTime,cam.position);mobileRacks.view(fleetTime,cam.position);autoStore.view(fleetTime,cam.position);putWall.view(fleetTime,cam.position);toteLine.view(fleetTime,cam.position);tourLanes.view(fleetTime,cam.position);casePick.view(fleetTime,cam.position);washer.view(fleetTime,cam.position);baler.view(fleetTime,cam.position);freezer.view(fleetTime,cam.position);heavyLift.view(fleetTime,cam.position);training.view(fleetTime,cam.position);longGoods.view(fleetTime,cam.position);routeTrain.view(fleetTime,cam.position);pocketSorter.view(fleetTime,cam.position);service.view(fleetTime,cam.position)
  nightlights.view(!!day.night.value,Math.abs(cam.position.x)>77.5)
- refresh(scene);refreshLoose()
+ refreshScene();refreshLoose()
  hideLorries(cam.position)
  const eye=cam.position,ex=eye.x,ey=eye.y,ez=eye.z
- for(const {model,p} of workforce)model.cull(pos.setFromMatrixPosition(p.matrixWorld).distanceToSquared(eye))
- goods.follow(eye)
+ const lookX=-Math.sin(yaw??0),lookZ=-Math.cos(yaw??0)
+ for(const {model,p} of workforce){
+  const d=pos.setFromMatrixPosition(p.matrixWorld).distanceToSquared(eye),ahead=(pos.x-ex)*lookX+(pos.z-ez)*lookZ
+  model.cull(d);p.asleep=model.asleep=d>=72**2||d>26**2&&!probing&&!globalThis.studioImage&&ahead<-.2*Math.sqrt(d)
+ }
+ goods.follow(eye);gather?.look(cam,detail,probing)
  for(const [mesh,c,dist] of cells)mesh.visible=c.distanceToSquared(eye)<(dist*detail)**2
  for(const [mesh,dist] of smallParts)mesh.visible=pos.setFromMatrixPosition(mesh.matrixWorld).distanceToSquared(eye)<(dist*Math.max(detail,.85))**2
  for(const [mesh,far] of decals)mesh.layers.set(pos.setFromMatrixPosition(mesh.matrixWorld).distanceToSquared(eye)<far*Math.max(detail,.6)?1:2)
+ for(const q of distant){const o=q[0];if(q[2]<0)q[2]=o.layers.mask;o.layers.mask=pos.setFromMatrixPosition(o.matrixWorld).distanceToSquared(eye)<q[1]?q[2]:0}
  for(const {mesh,range,runs} of dynamic){
    let count=0,from=-1,to=-1
    const limit=(range*(range<230?detail:1))**2
@@ -266,10 +309,10 @@ function animate(t){
      mesh.instanceMatrix.addUpdateRange(from*16,(to-from)*16);mesh.instanceColor.addUpdateRange(from*3,(to-from)*3)
      mesh.instanceMatrix.needsUpdate=mesh.instanceColor.needsUpdate=true
    }
-   const {slot,size,first,at,seen,local,color}=runs,{x:X,y:Y,z:Z,shown,version}=loose
+   const {slot,size,first,at,seen,reach,local,color}=runs,{x:X,y:Y,z:Z,shown,version}=loose,near=mesh.castShadow?30:3
    for(let i=0;i<slot.length;i++){
      const k=slot[i]
-     if(!shown[k]||(X[k]-ex)**2+(Y[k]-ey)**2+(Z[k]-ez)**2>=limit){at[i]=-1;continue}
+     if(!shown[k]||(X[k]-ex)**2+(Y[k]-ey)**2+(Z[k]-ez)**2>=limit||!sees(X[k],Y[k],Z[k],reach[i],near)){at[i]=-1;continue}
      const n=size[i]
      // Write only what has moved or changed its place in the buffer.
      if(at[i]!==count||seen[i]!==version[k]){
@@ -283,7 +326,7 @@ function animate(t){
      count+=n
    }
    if(from>=0)upload()
-   mesh.count=count
+   mesh.count=count;mesh.visible=count>0
  }
  let x=Math.round((eye.x-7*Math.sin(yaw))/4)*4,z=Math.round((eye.z-7*Math.cos(yaw))/4)*4
  // The open yards need a wider light frustum than the bays inside the hall.
@@ -323,15 +366,21 @@ function plane(t,x,y,z,w,h,p=scene,ry=0,rx=0,opts={}){
  let a=new T.Mesh(new T.PlaneGeometry(w,h),hourly(new T.MeshBasicMaterial({map:t,polygonOffset:true,polygonOffsetFactor:-.65,polygonOffsetUnits:-2,...opts})))
  if(p===scene||p===origin){p=scene;y+=raise;z+=zone}
  a.position.set(x,y,z);a.rotation.set(rx,ry,0,'YXZ');p.add(a)
+ // Pictures and screens are left out where they would cover a few pixels only.
+ if(t!==shade&&t!==underside&&Math.max(w,h)<2.2)distant.push([a,(Math.max(w,h)*75+10)**2,-1])
  // Floor decals live on layer 1. The mirror camera below the floor skips them.
  if(t===shade){a.layers.set(1);decals.push([a,(26+22*Math.max(w,h))**2])}
  return a
 }
 
+const flag=new T.PlaneGeometry()
+const prints=createPrints({T,canvas:()=>document.createElement('canvas'),standard:m=>{finishOf.set(m,{slope:.02,rough:.10,dust:0,bevel:0});daylight(m);return m},plain:hourly})
 function sign(str,x,y,z,w,h,p=scene,ry=0,bg='#fff000',fg='#171b1f',rx=0){
- let key=[str,bg,fg,w/h].join(),size=w>1.5?1024:w>.5?512:256
- let t=signs[key]??=texture(size,Math.round(size*h/w),(u,a,b)=>{
- u.fillStyle=bg;u.fillRect(0,0,a,b)
+ const size=w>1.5?1024:w>.5?512:256
+ // Printed panels receive light like any other surface. Small dark ones are displays.
+ const kind=bg==='transparent'?'clear':w>=.5||parseInt(bg.slice(1,3),16)>120?'paper':'screen'
+ const q=prints.place(kind,[str,bg,fg,(w/h).toFixed(2)].join(),size,Math.round(size*h/w),(u,a,b)=>{
+ if(bg!=='transparent'){u.fillStyle=bg;u.fillRect(0,0,a,b)}
  if(str==='SSI SCHÄFER'){
    u.scale(a/198.43,b/42.43)
    for(const [color,path] of logo){
@@ -339,19 +388,14 @@ function sign(str,x,y,z,w,h,p=scene,ry=0,bg='#fff000',fg='#171b1f',rx=0){
    }
  }else{
  u.fillStyle=fg;u.font='bold '+b*.66+'px Arial';u.textAlign='center';u.textBaseline='middle';u.fillText(str,a/2,b*.54,a*.91)}})
- let label=plane(t,x,y,z,w,h,p,ry,rx,{transparent:bg==='transparent',depthWrite:bg!=='transparent'})
- // Printed panels receive light like any other surface. Small dark ones are displays.
- if(bg!=='transparent'&&(w>=.5||parseInt(bg.slice(1,3),16)>120)){
-  const m=printed[key]??=Object.assign(new T.MeshStandardMaterial({map:t,roughness:.42,polygonOffset:true,polygonOffsetFactor:-.65,polygonOffsetUnits:-2}),{print:true})
-  if(!m.lit){m.lit=true;finishOf.set(m,{slope:.02,rough:.10,dust:0,bevel:0});daylight(m)}
-  label.material=m;label.receiveShadow=true
- }
- if(w<2)smallParts.push([label,w*(w>.8?60:32)+8])
- return label
+ // Small lettering disappears where nobody can read it any more.
+ const old=range,shade=cast,far=w*(w>.8?60:32)+8,fixed=p===scene||p===origin
+ range=w>=2?299:fixed?[16,28,44,70,130].find(v=>v>=far)??130:far>60?130:60;cast=false
+ box(x,y,z,w,h,1,q.layer,p,0,flag,q.mat,rx,ry);range=old;cast=shade
 }
+let underside=null
 let shade=texture(128,128,u=>{let g=u.createRadialGradient(64,64,5,64,64,64);g.addColorStop(0,'white');g.addColorStop(1,'transparent');u.fillStyle=g;u.fillRect(0,0,128,128)})
 // Long vehicles: even darkness below the chassis with a soft rim, w along x.
-let underside=null
 function below(x,y,z,w,d,p=scene){
  underside??=texture(256,64,(u,a,b)=>{const c=u.createImageData(a,b);for(let i=0;i<a*b;i++){const x=i%a,y=i/a|0,e=q=>{q=Math.min(1,q);return q*q*(3-2*q)};c.data.set([255,255,255,255*e(Math.min(x,a-1-x)/9)*e(Math.min(y,b-1-y)/13)],i*4)}u.putImageData(c,0,0)})
  const a=plane(underside,x,y,z,w,d,p,0,-PI/2,{transparent:true,opacity:.95,color:0x05080c,depthWrite:false});a.renderOrder=3;a.layers.set(1);decals.push([a,150**2]);return a
@@ -462,7 +506,9 @@ float sunlit(vec3 p){
  float windowLight=arc(y-11.8,1.76,.09)*(1.-arc(mullion,.068,.055))*(1.-arc(y-11.8,.071,.044));
  opening=mix(windowLight,skylight,step(reach,wallDist));
  // Prevent light shafts extending through the dense rack core or control room.
- vec3 mid=p+solar*max(0.,min(reach,wallDist))*.28;
+ float run=max(0.,min(reach,wallDist));vec3 mid=p+solar*run*.28;
+ // The fire wall keeps the sun of one hall out of the other.
+ if((p.z-${fireWall.z.toFixed(1)})*(p.z+solar.z*run-${fireWall.z.toFixed(1)})<0.)opening=0.;
  if(mid.z< -8.&&mid.z> -56.&&mid.x> -55.&&mid.x<11.&&mid.y<14.5)opening*=.032;
  if(p.z>11.&&p.z<23.&&abs(p.x)<21.&&p.y>5.5&&p.y<10.2)opening=0.;
  // The room above the pick stations throws its shadow.
@@ -601,8 +647,10 @@ function setTime(i){
 // Changing the mood takes several hundred milliseconds. The last picture stays on top
 // meanwhile and then dissolves into the new one. Further presses only move the target.
 let fadeView=null,wanted=null,turning=false
-function changeMood(){
- wanted=((wanted??hour)+1)%times.length;toast('Licht und Wetter: '+times[wanted].name)
+const changeMood=()=>moodTo((wanted??hour)+1)
+function moodTo(i){
+ if(i===(wanted??hour))return
+ wanted=i%times.length;toast('Licht und Wetter: '+times[wanted].name)
  if(globalThis.studioImage){setTime(wanted);wanted=null;return}
  if(!turning)turnMood()
 }
@@ -622,7 +670,7 @@ function turnMood(){
  },30),30)
 }
 function draw(dt=1/60){
- cam.updateMatrixWorld();refresh(scene)
+ cam.updateMatrixWorld();if(globalThis.studioImage)refreshScene(true)
  landscape.sortTrees(cam,Math.abs(cam.position.x)>80,detail)
  post3d.render(dt)
 }
@@ -663,7 +711,7 @@ floor.onBeforeRender=function(...args){
   const near=pos.setFromMatrixPosition(p.matrixWorld).distanceToSquared(cam.position)<26**2
   for(const m of model.draw)if(m.visible&&!(near&&/^(skin|vest|male_worksuit01|shoes03)$/.test(m.name))){m.visible=false;skip.push(m)}
  }
- reflection.apply(this,args)
+ gather?.mirror(true);reflection.apply(this,args);gather?.mirror(false)
  for(const m of skip)m.visible=true
 }
 // Second mirror for standing water in the west yard. It is rendered only while the
@@ -706,7 +754,7 @@ let concrete=texture(1024,1024,(u,w,h)=>{
  }
  u.putImageData(data,0,0)
 })
-concrete.wrapS=concrete.wrapT=T.RepeatWrapping;concrete.repeat.set(26,37)
+concrete.wrapS=concrete.wrapT=T.RepeatWrapping;concrete.repeat.set(26,37*hall.length/228)
 const wear=texture(1024,1024,(u,w,h)=>{
  const pixels=u.createImageData(w,h)
  for(let j=0;j<w*h;j++){
@@ -715,7 +763,7 @@ const wear=texture(1024,1024,(u,w,h)=>{
  }
  u.putImageData(pixels,0,0)
 })
-wear.colorSpace=T.NoColorSpace;wear.wrapS=wear.wrapT=T.RepeatWrapping;wear.repeat.set(26,37)
+wear.colorSpace=T.NoColorSpace;wear.wrapS=wear.wrapT=T.RepeatWrapping;wear.repeat.set(26,37*hall.length/228)
 floor.material.uniforms.stone={value:wear}
 //@step 8 Hallenboden
 let slab=new T.Mesh(new T.PlaneGeometry(160,hall.length),new T.MeshStandardMaterial({map:concrete,bumpMap:concrete,bumpScale:.003,transparent:true,opacity:.85,roughness:.886,roughnessMap:wear}))
@@ -787,7 +835,7 @@ for(let x=-70;x<=70;x+=20){
  for(let z=hall.from+4;z<=hall.to-4;z+=3)tube(x+2,17.93,z,.94,.083,.94,D,scene,0,PI/2)
 }
 cast=true
-for(let x of [-79,-56,56,79,-28,0,28])for(let z of [...[81,96,111,127,142].map(z=>z+NORTH),-32,-7,25,50,61]){
+for(let x of [-79,-56,56,79,-28,0,28])for(let z of [...[81,96,111,127,142].map(z=>z+NORTH),-32,-7,25,50,61,88]){
  if(z<-62&&(x===56||x===-56)||Math.abs(x)<50&&z<0&&z>-60||z===61&&x===0||Math.abs(x)===79)continue
  box(x,8.5,z,.5,17,.54,0xc1c6cc);box(x,.72,z,.62,1.44,.66,Y)
  for(let h of [.47,1.08])box(x,h,z,.626,.19,.668,K)
@@ -1120,6 +1168,7 @@ const stripeMat=new T.MeshStandardMaterial({side:T.DoubleSide,metalness:.06,roug
 const bots=[],fleetUpdates=[],operators=[]
 // People and vehicles ignore a camera that flies along or rides on a vehicle.
 let ride=null
+const ahead3=new T.Vector3()
 const away=()=>deck||follow||!!ride?.on
 let inLane=0,fleetTime=10.86
 const transit=new Transit(fleetTime)
@@ -1138,6 +1187,7 @@ function advanceFleet(dt,person=null){
  if(freezer)freezer.step(Math.min(dt,.1),away()?null:cam.position)
  if(baler)baler.step(Math.min(dt,.1),away()?null:cam.position)
  if(washer)washer.step(Math.min(dt,.1),away()?null:cam.position)
+ if(autoStore){const p=cam.position,d=cam.getWorldDirection(ahead3);autoStore.step(Math.min(dt,.1),{x:p.x,z:p.z,dx:d.x,dz:d.z,low:!away()&&p.y<2.1});toteLine.step(Math.min(dt,.1),{x:p.x,z:p.z,dx:d.x,dz:d.z,away:away()})}
  if(mobileRacks)mobileRacks.step(Math.min(dt,.1),away()?null:cam.position)
  if(amadeus)amadeus.step(Math.min(dt,.1),away()?null:cam.position)
  if(reachTruck)reachTruck.step(Math.min(dt,.1),away()?null:cam.position)
@@ -1361,7 +1411,9 @@ for(const s of sides)for(const z of [-1.7,9.7]){
 // z=35, two the merging line of the pallet hall, which would cut off the dock side.
 const crossovers=[
  {x:59.3,z:35,alongX:false,top:2.85,half:1.15,run:2.95},
- ...[100.62,128.58].map(z=>({x:60,z:z+NORTH,alongX:true,top:3.3,half:1.0,run:3.4}))
+ ...[100.62,128.58].map(z=>({x:60,z:z+NORTH,alongX:true,top:3.3,half:1.0,run:3.4})),
+ // Viewing platform beside the grid of the AutoStore, a little below the robots.
+ {x:27.66,z:75.6,alongX:false,top:5.6,half:1.9,run:7.2}
 ]
 for(const {x:X,z:Z,alongX,top,half,run} of crossovers){
  const n=Math.round(top/.19),len=Math.hypot(run,top),slope=Math.atan2(top,run)
@@ -2159,7 +2211,7 @@ for(let s of sides){
  for(let y of [.676,3.37])box(s*11.21,y,51,19.53,.069,.147,D)
 }
 enter(scene)
-const dashboards=Array.from({length:4},()=>texture(768,432,()=>{}))
+const dashboards=Array.from({length:4},()=>texture(768,432,()=>{})),annexScreen=texture(1200,660,()=>{})
 const control=operations(texture)
 let boardTime=-Infinity
 function updateBoards(t){
@@ -2210,15 +2262,16 @@ function updateBoards(t){
   tex.needsUpdate=true
  })
 }
+// Emergency exits in both end walls, fire doors at the same places in the wall between the halls.
 for(let x of [-52,-24,0,24,52]){
- for(let s of sides){
-  box(x,1.331,hall.mid+s*(hall.length/2-0.279),2.364,2.66,.176,B)
-  box(x,1.277,hall.mid+s*(hall.length/2-0.389),.026,2.554,.054,K)
+ for(const [z,s] of [[hall.from,-1],[hall.to,1],[fireWall.z,1],[fireWall.z,-1]]){
+  box(x,1.331,z-s*.279,2.364,2.66,.176,B)
+  box(x,1.277,z-s*.389,.026,2.554,.054,K)
   for(let k of sides){
-   box(x+k*.599,1.668,hall.mid+s*(hall.length/2-0.391),.672,.693,.047,0x9ab4c4)
-   box(x+k*.599,1.094,hall.mid+s*(hall.length/2-0.397),.857,.09,.104,S)
+   box(x+k*.599,1.668,z-s*.391,.672,.693,.047,0x9ab4c4)
+   box(x+k*.599,1.094,z-s*.397,.857,.09,.104,S)
   }
-  exitPanel(x,2.948,hall.mid+s*(hall.length/2-.36),scene,s>0?PI:0)
+  exitPanel(x,2.948,z-s*.36,scene,s>0?PI:0)
  }
 }
 for(let x of [-54,54]){
@@ -2405,28 +2458,29 @@ stations.forEach((x,i)=>{picker(x,i)})
 // Contact shadow of moving loads, drawn in one call.
 function gates(s){
  const inner=s<0?[RMA,...Stock.rows.map(z=>z-2.25)]:[Stock.mergeZ]
- return [...inner.map(z=>z+NORTH),...(s<0?[-35,-25,-15,45]:[5,15,25,35,45])]
+ return [...inner.map(z=>z+NORTH),...(s<0?[-35,-25,-15,45,75,85]:[5,15,25,35,45,75,85,95])]
 }
 function isGate(s,z){return gates(s).includes(z)}
-function openDock(z,s,sea=false,key=null){
+// 'short' is a city trailer with 7.4 m of loading length, 18 pallets in rows of three.
+function openDock(z,s,sea=false,key=null,short=false){
  const g=group(0,0,z);if(s>0)g.rotation.y=PI
  const live=key||origin===scene&&!sea&&(s>0?[25,35,45].includes(z)?'E'+z:null:[0,1,2].some(k=>F.dockZ(k)===z)?'W'+[0,1,2].find(k=>F.dockZ(k)===z):null)
  const v=live?group(0,0,0,g):g;if(live){v.userData.turned=true;rigs.set(live,[v])}
- const col=sea?0x225082:[0xe1e3e1,0x2c5a8c,0xc9ccc9,0x8f2f2a,0xe1e3e1,0x3c6b55,0xd3b04a][Math.abs(Math.round(z/10+(s>0?0:3)))%7],depth=sea?12.19:13.62
+ const col=sea?0x225082:[0xe1e3e1,0x2c5a8c,0xc9ccc9,0x8f2f2a,0xe1e3e1,0x3c6b55,0xd3b04a][Math.abs(Math.round(z/10+(s>0?0:3)))%7],depth=sea?12.19:short?7.9:13.62
  const end=-80-depth,mid=-80-depth/2
  // Trailer floor is level with the loading bridge. The yard is 1.2 m lower.
  box(mid,3.532,0,depth,.112,2.704,col,v)
  box(end,1.79,0,.131,3.59,2.654,0x536573,v)
  box(mid,.014,0,depth,.152,2.698,0x56585a,v)
- box(mid,-.24,0,depth,.36,2.18,D,v);below(s>0?-88.0:mid,-1.172,0,s>0?16.8:depth+1,3.5,v)
+ box(mid,-.24,0,depth,.36,2.18,D,v);below(short?-85.2:s>0?-88.0:mid,-1.172,0,short?11.2:s>0?16.8:depth+1,3.5,v)
  box(-79.67,4.07,0,.692,1.134,4.482,D,g)
  box(-79.645,.034,0,.89,.112,3.39,S,g)
  for(const k of sides){
    box(mid,1.788,k*1.324,depth,3.473,.103,col,v)
    box(-79.807,1.798,k*1.659,.56,3.596,.718,K,g)
-   for(let j=0;j<(sea?47:16);j++)box(-80.14-j*(sea?.252:.83),1.766,k*1.269,sea?.118:.056,3.38,.054,sea?0x416699:S,v)
+   for(let j=0;j<(sea?47:short?9:16);j++)box(-80.14-j*(sea?.252:.83),1.766,k*1.269,sea?.118:.056,3.38,.054,sea?0x416699:S,v)
    for(const y of [.29,.84,1.73,2.66])box(mid,y,k*1.224,depth,.087,.04,sea?0x244669:S,v)
-   for(const x of [-81.62,-82.94,-84.26]){
+   for(const x of short?[-81.8,-83.12]:[-81.62,-82.94,-84.26]){
      tube(x,-.655,k*1.027,1.071,.476,1.071,K,v,0,PI/2)
      tube(x,-.655,k*1.262,.608,.056,.608,S,v,0,PI/2)
      tube(x,-.655,k*1.303,.292,.074,.292,D,v,0,PI/2)
@@ -2439,21 +2493,22 @@ function openDock(z,s,sea=false,key=null){
    box(-79.01,2.036,k*1.88,.25,4.092,.257,Y,g)
    for(let j=0;j<7;j++)box(-78.875,.185+j*.279,k*1.88,.014,.116,.26,K,g)
    if(!live)glow(-78.9,2.49,k*2.214,.094,.13,.14,0x18e761,g)
-   for(let i=0;i<9;i++)glow(-80.333-i*1.46,-.091,1.334*k,.124,.083,.041,0xff9c2a,v)
+   for(let i=0;i<(short?5:9);i++)glow(-80.333-i*1.46,-.091,1.334*k,.124,.083,.041,0xff9c2a,v)
  }
  if(s>0){
   // Side underrun guards between landing legs and axles, legs wound up.
-  for(const k of sides){for(const h of [-.62,-.34])box(-87.0,h,k*1.27,4.1,.12,.03,0xb9c0c2,v);for(const x of [-85.1,-87,-88.9])box(x,-.40,k*1.23,.06,.62,.06,0x5b6468,v)
-   box(-89.35,-.36,k*.82,.12,.60,.12,0x4d565b,v);box(-89.35,-.68,k*.82,.24,.04,.24,0x4d565b,v)}box(-89.35,-.42,0,.08,.08,1.8,0x4d565b,v)
+  const legs=short?-84.85:-89.35
+  for(const k of sides){if(!short)for(const h of [-.62,-.34])box(-87.0,h,k*1.27,4.1,.12,.03,0xb9c0c2,v);if(!short)for(const x of [-85.1,-87,-88.9])box(x,-.40,k*1.23,.06,.62,.06,0x5b6468,v)
+   box(legs,-.36,k*.82,.12,.60,.12,0x4d565b,v);box(legs,-.68,k*.82,.24,.04,.24,0x4d565b,v)}box(legs,-.42,0,.08,.08,1.8,0x4d565b,v)
   // Tractor unit coupled at the kingpin, one livery per haulier.
-  const cab=group(-91.75,0,0,v),n=Math.abs(Math.round(z/10));cab.add(machine('Tractor',daylight,[0x274a78,0xf1f2ef,0xb3261f,0x4d5a63,0xc9a227,0x1f5a4a][n%6]).clone())
+  const cab=group(end+1.87,0,0,v),n=Math.abs(Math.round(z/10));cab.add(machine('Tractor',daylight,[0x274a78,0xf1f2ef,0xb3261f,0x4d5a63,0xc9a227,0x1f5a4a][n%6]).clone())
   for(const k of sides)for(const x of [-3.21,-.15]){const p=machine('Wheel'+k,daylight).clone();p.scale.set(1.64,1.79,1.79);p.rotation.order='YXZ';p.rotation.y=-PI/2;p.position.set(x,-.657,k*1.01);cab.add(p)}
   sign(['ZH','TG','SG','LU','AG','BE'][n%6]+'  ·  '+(214308+n*7919),-4.765,-.166,0,.52,.112,cab,-PI/2,'#ececea','#18232c')
  }
  // Leveller: flush with the floor at the hinge, rising to the trailer bed.
  box(-78.499,-.005,0,3.012,.1,2.81,D,g,-.03)
  for(const k of sides){box(-78.499,-.003,k*1.375,3.012,.102,.06,Y,g,-.03);box(-78.98,2.49,k*2.12,.1,.24,.4,K,g)}
- for(let k=0;k<5;k++)glow(-81-k*2.57,3.444,0,1.26,.029,.15,0xffebc3,v)
+ for(let k=0;k<(short?3:5);k++)glow(-81-k*2.57,3.444,0,1.26,.029,.15,0xffebc3,v)
  sign(sea?'CHSU  6271'+Math.floor(z)+'   45G1':'CH   •   '+(s<0?'WARENEINGANG':'VERSAND'),-79.304,3.891,0,2.43,.379,g,PI/2,sea?'#21568c':'#32434f','#fff')
  if(sea&&!live){
    for(let k of sides)for(let x=-88;x>-91.5;x-=.646)for(let j=0;j<6;j++){
@@ -2572,7 +2627,7 @@ groundPaint.renderOrder=2
 
 // Wear chart of the whole hall, 16 cm per pixel. Red: polished driving lanes, green:
 // dust that nobody drives away, blue: single tyre tracks. It follows the real routes.
-const traffic=texture(1024,1459,(u,w,h)=>{
+const traffic=texture(1024,Math.round(1024*hall.length/160),(u,w,h)=>{
  u.fillStyle='#000';u.fillRect(0,0,w,h);u.scale(w/160,h/hall.length);u.translate(80,-hall.from)
  u.globalCompositeOperation='lighter';u.lineCap=u.lineJoin='round'
  const stroke=(points,wide,colour)=>{u.strokeStyle=colour;u.lineWidth=wide;u.beginPath();points.forEach(([x,z],i)=>i?u.lineTo(x,z):u.moveTo(x,z));u.stroke()}
@@ -2594,6 +2649,8 @@ const traffic=texture(1024,1459,(u,w,h)=>{
  for(const d of [70.75,85.75,100.75,116.75,131.75,146.75]){const z=d+NORTH;lane([[-79.5,z],[-66,z]],1.9,.9);lane(arc(-72,z,-66,z,-66.5,z+8),1.7,.5)}
  for(const d of [73,88,103,119,134,149])for(const k of sides)lane([[-52,d+NORTH+k*5.785],[28,d+NORTH+k*5.785]],2.0,.45)
  lane([[60,-160],[63,-111],[62,-66]],3,.6);lane([[72,-160],[72.5,-66]],2.6,.7)
+ // The annex. The numbers drawn for its lanes do not shift the ones that follow.
+ {const keep=seed;lane([[-60,55],[-60,85]],2.4,.6);lane([[30,49],[30,101]],2.0,.6);seed=keep}
  // The robots repeat their own curves to the centimetre.
  for(const x of aisles){
   const path=[];for(let f=0;f<36;f+=.3){const p=F.drive(f+.01,x);path.push([p[0],p[1]])}
@@ -3380,7 +3437,7 @@ function dueIn(manual){
  return 'Nächster Auftrag in '+(s<55?Math.max(5,Math.ceil(s/5)*5)+' s':'ca. '+Math.max(1,Math.round(s/60))+' min')
 }
 function guideCamera(enable){
- if(ride?.on)ride.stop()
+ if(ride?.on)ride.drop()
  if(enable===follow)return
  if(enable){
    previousView={eye:cam.position.clone(),yaw,pitch,deck,bridge}
@@ -3816,7 +3873,7 @@ daylight(wireMat)
 finishOf.set(marking,{slope:.02,rough:.10,dust:0,bevel:0});daylight(marking);marking.transparent=true;marking.depthWrite=false
 {const first=marking.onBeforeCompile;marking.onBeforeCompile=s=>{first(s);s.uniforms.traffic={value:traffic}
  s.fragmentShader='uniform sampler2D traffic;\n'+noiseGLSL+s.fragmentShader.replace('#include <opaque_fragment>',`
-  vec2 f=hallPos.xz;vec3 used=texture2D(traffic,vec2((f.x+80.)/160.,(f.y+164.)/228.)).rgb;
+  vec2 f=hallPos.xz;vec3 used=texture2D(traffic,vec2((f.x+80.)/160.,(f.y+164.)/${hall.length.toFixed(1)})).rgb;
   float chip=.55*vnoise(f*9.)+.45*vnoise(f*31.),load=clamp(.10+.75*used.r+.9*used.b,0.,1.);
   float inside=1.-step(79.95,abs(f.x));
   diffuseColor.a=1.-inside*(.10+.85*smoothstep(1.02-.62*load,1.12-.50*load,chip+.35*load));
@@ -3843,6 +3900,8 @@ for(const [m,f] of [[slab.material,{slope:.03,rough:.10,dust:0,bevel:0}],[paint,
  [labelMat,{slope:.03,rough:.10,dust:0,bevel:0}],[casing,{slope:.09,rough:.12,tiles:5,dust:.18}],[enamel,{slope:.025,rough:.10,dust:.15}],[tyre,{slope:.22,rough:.12,tiles:6,dust:.45}],[stripeMat,{slope:.05,rough:.12}]])finishOf.set(m,f)
 finishes({traffic,noise:noiseGLSL,slab:slab.material,steel,paperMat,timber,palletWood,casing,binMat,paint,tyre})
 const inventory=new Stock.Inventory()
+// Before the yard is drawn: it adds the tractor units and side guards to these two lorries.
+openDock(75,-1,false,'S18');openDock(85,-1,false,'S19')
 //@step 66 Palettenlager
 enter(north)
 const nightlights=buildNightlights({texture,scene})
@@ -3851,7 +3910,7 @@ const wing=buildWing(inventory,{rigs,nightlights,goods,texture,telescope,stackMa
 enter(scene)
 //@step 78 Leitstand
 enter(loft)
-const room=buildControlRoom({T,scene:loft,daylight,box,tube,glow,group,plane,sign,solid,shadow,employee,texture,round,cube,cyl,paint,timber,K,D,W,S,Y,red,boards:control.boards,dashboards,sides,rand})
+const room=buildControlRoom({T,scene:loft,daylight,box,tube,glow,group,plane,sign,solid,shadow,employee,texture,round,cube,cyl,paint,timber,K,D,W,S,Y,red,boards:control.boards,dashboards,annexScreen,sides,rand})
 enter(scene)
 //@step 86 Aussenbereich
 // The west windows are dressed from outside; after dark the hall shines through them.
@@ -3908,20 +3967,32 @@ const pocketSorter=buildCarrier({scene,box,tube,glow,group,sign,logoPlate,line,s
 const service=buildService({scene,box,tube,glow,group,sign,line,solid,shadow,range:v=>range=v,round,cube,cyl,paint,labelMat,finishOf,employee:(p,i)=>{const z=zone;zone=0;const r=employee(p,i,undefined,true);zone=z;return r},machine,daylight,texture,plane,K,D,W,S,Y})
 landscape.outdoors.push(...extras.outdoors)
 buildWear({T,scene,daylight,texture,rand,NORTH})
+//@step 92 Anbau Süd
+buildSouth({box,tube,glow,group,sign,logoPlate,line,solid,shadow,post,texture,plane,range:v=>range=v,still:v=>cast=!v,round,K,D,W,S,Y,B,red})
+const autoStore=buildAutoStore({T,scene,box,tube,glow,group,sign,line,solid,shadow,pallet,tote,range:v=>range=v,round,cube,crate,paint,binMat,paperMat,labelMat,employee,texture,plane,K,D,W,S,Y})
+openDock(75,1,false,'E75',true);openDock(85,1,false,'E85',true)
+const putWall=buildPutWall({T,scene,rigs,dockParts,store:autoStore.store,box,tube,glow,group,sign,solid,shadow,line,range:v=>range=v,round,cube,paint,emit,paperMat,palletWood,employee,texture,plane,finish:m=>{daylight(m);return m},K,D,W,S,Y,red})
+const toteLine=buildTotes({T,scene,belt:putWall.belt,box,tube,glow,group,sign,solid,shadow,line,fence,glass,range:v=>range=v,round,cube,paint,emit,paperMat,palletWood,texture,plane,finish:m=>{daylight(m);return m},daylight,K,D,W,S,Y,red})
+openDock(95,1,false,'E95',true)
+const tourLanes=buildTours({T,scene,line:toteLine.line,belt:putWall.belt,box,tube,glow,group,sign,solid,shadow,floorLine:line,fence,glass,range:v=>range=v,round,cube,paint,paperMat,palletWood,texture,plane,finish:m=>{daylight(m);return m},employee,rigs,dockParts,stackers:t=>buildStackers({daylight,box,tube,glow,group,shadow,range:v=>range=v,round,texture,plane,K,D,S,Y},t),K,D,W,S,Y,red})
+const casePick=buildDepal({T,scene,line:toteLine.line,crates:toteLine.crates,colours:tourColours,belt:putWall.belt,box,tube,glow,group,sign,solid,shadow,floorLine:line,fence,glass,range:v=>range=v,round,cube,paperMat,palletWood,texture,plane,finish:m=>{daylight(m);return m},daylight,merged,rigs,dockParts,K,D,W,S,Y,red})
 //@step 94 Zusammenbau
 guides();transferUnits()
 assemble();goods.gather(scene)
+// Only with a real renderer. The tests look at the cells themselves.
+const gather=r.getContext?createGather({T,r,scene,sun,statics}):null
 const governor=new Governor(firstLevel(r.getContext?.()),handheld()?2:4),modeLabel=document.querySelector('#mode')
-const label=text=>document.body.classList.contains('touch')===true?text.replace(/^(F\d|[A-Z↵<.])\s+/,''):text
+const label=text=>document.body.classList.contains('touch')===true?text.replace(/^⇧?(F\d|[A-Z↵<.])\s+/,''):text
 let deck=false,bridge=null,keys={},yaw,pitch,steps=0,drag=false
 const spots=[
  [-5.6,-13.6,.03,.05], [6.85,5.2,1.15,.06], [3.79,22.034,.40,-.19],
  [-62.5,-28.6,1.2,.05],[71.5,28.4,-1.10,.0],
- [31,45.6,.05,.06],[-48.6,10.7,2.96,-.223],[3,15,-2.75,.02],
+ [31,45.6,.05,.06],[-48.6,10,2.96,-.215],[3,15,-2.75,.02],
  [28,9.22,1.166,-.195],[-21,37.45,-.914,.139],
  [31,70.5+NORTH,1.75,.08],[36.5,121.8+NORTH,1.05,-.05],[56.684,110.11+NORTH,-1.856,-.117],[-99.22,66.51+NORTH,-1.195,-.491],
  [26,-26.6,1.78,-.1],[59.3,-11.5,-.42,-.09],[-45.8,37.2,-2.3,-.05],[70.1,13.9,3.02,-.02],
- [48.8,3.4,1.91,.08],[42.4,-1.7,-.874,-.08],[60.6,57.0,1.52,.06],[20.6,-57.8,.80,-.06],[50.05,-31.75,.03,-.16],[47.8,13.7,-2.25,-.03],[57.5,-48.1,.96,-.07],[-74.6,17.6,2.25,-.02],[22.7,28.5,2.33,-.04],[-59.3,18.7,-2.2,-.03],[-30.3,33.6,-2.80,.0],[-1.7,51.0,2.03,-.06]
+ [48.8,3.4,1.91,.08],[42.4,-1.7,-.874,-.08],[60.6,57.0,1.52,.06],[20.6,-57.8,.80,-.06],[50.05,-31.75,.03,-.16],[47.8,13.7,-2.25,-.03],[58,-48.1,.96,-.07],[-74.6,17.6,2.25,-.02],[22.7,28.5,2.33,-.04],[-59.3,18.7,-2.2,-.03],[-30.3,33.6,-2.80,.0],[-.2,51.0,2.03,-.06],
+ [-10.9,91.6,-.62,.045],[-9.9,89.3,.16,-.055],[-29.6,77.8,-2.08,-.07],[38.9,67.1,-1.82,-.10],[-20.4,93.1,-2.12,-.13],[20.5,102.6,-.75,-.05],[-47.5,88.6,-.75,.14],[-42.2,99.4,1.05,-.05]
 ]
 function ground(x,z){
  if(x< -80)return 4.61
@@ -3938,16 +4009,24 @@ function ground(x,z){
 let plan=false,helpTimer,touched=false,chilled=false
 const welcome=document.querySelector('#welcome')
 const hud=document.querySelector("#hud"),hint=document.querySelector("#hint")
-let highView=false,closeView=false
+let highView=false,closeView=false,cellView=false,gateView=false,laneView=false,depalView=false
 let logistics=false
 function visit(i){
  guideCamera(false)
  logistics=i===7&&!logistics
  closeView=i===2&&!closeView
+ cellView=i===34&&!cellView
+ gateView=i===35&&!gateView
+ laneView=i===36&&!laneView
+ depalView=i===37&&!depalView
  highView=i===8&&!highView
  let target=spots[i]
  if(i===7&&!logistics)target=[15.72,18.44,PI,.113]
  if(i===8&&!highView)target=[-52.343,10.215,-2.048,-.234]
+ if(i===34&&!cellView)target=[15.4,102.7,.52,-.02]
+ if(i===35&&!gateView)target=[68,100.2,-.9,-.02]
+ if(i===36&&!laneView)target=[-70,88.5,-1.0,-.05]
+ if(i===37&&!depalView)target=[-57.2,88.5,-2.4,0]
  if(i===2&&!closeView)target=[-18.097,24.551,.354,-.078]
  const [x,z,a,b]=target
  setPlan(false);bridge=null;deck=i===8||i===7
@@ -3969,17 +4048,118 @@ const cues={
  press:()=>ahead(mobileRacks,()=>mobileRacks.racks.now?.press!==undefined),
  flexi(){shuttleShown=orders.filter(r=>r.age<-9.4).reduce((a,b)=>b.age>a.age?b:a)},
  ship(){const m=annex.flow,near=q=>q.x>64&&q.x<77.5&&q.z>-1&&q.z<21;shipShown=[m.fork1,m.handler,m.runner2,m.loader].filter(q=>q&&near(q)).sort((a,b)=>!!b.load-!!a.load)[0]??m.fork1},
- crane:()=>busiest(false),vna:()=>busiest(true)
+ crane:()=>busiest(false),vna:()=>busiest(true),
+ pick:()=>ahead(toteLine,()=>casePick.pick.arms[0].load&&casePick.pick.places[2].state==='belegt'),
+ load:()=>ahead(toteLine,()=>{const m=tourLanes.tours.cars[1];return m.held&&m.x<63&&m.x>62.5})
 }
 const alongLane=p=>{const l=laneShown,q=Stock.cranePose(l,inventory.time);p[0]+=q[0];p[1]+=.75*Math.max(0,q[1]-.94);p[2]+=l.z+NORTH}
-const tour=buildTour({document,cam,tracks:{ship:p=>{if(p[0]<50){p[0]+=Math.min(shipShown.x,78);p[2]+=shipShown.z}else{p[0]+=.45*(Math.min(shipShown.x,74)-p[0]);p[2]+=.45*(shipShown.z-p[2])}},crane:alongLane,vna:alongLane,flexi:p=>{const q=F.totePose(shuttleShown.o,shuttleShown.age);p[0]+=q[0];p[1]+=q[1];p[2]+=q[2]},train:p=>{const q=routeTrain.at(routeTrain.m.s+p[0]),w=p[2];p[0]=q[0]+w*Math.cos(q[2]);p[2]=q[1]-w*Math.sin(q[2])},ftf:p=>{const q=amadeus.trucks[ftfShown];p[0]+=q.x;p[2]+=q.z},drone:p=>{const q=service.drone().at;for(let i=0;i<3;i++)p[i]+=q[i]}},prepare:{...cues,drone:()=>service.launch(),ftf(){ftfShown=amadeus.trucks[0].steps.length>4||amadeus.trucks[1].steps.length<5?0:1}},start(){hudWas=hud.hidden;hud.hidden=true},finish(){hud.hidden=hudWas;if(follow&&!tracked&&!freight)guideCamera(false)}})
+const tour=buildTour({document,cam,tracks:{ship:p=>{if(p[0]<50){p[0]+=Math.min(shipShown.x,78);p[2]+=shipShown.z}else{p[0]+=.45*(Math.min(shipShown.x,74)-p[0]);p[2]+=.45*(shipShown.z-p[2])}},crane:alongLane,vna:alongLane,flexi:p=>{const q=F.totePose(shuttleShown.o,shuttleShown.age);p[0]+=q[0];p[1]+=q[1];p[2]+=q[2]},train:p=>{const q=routeTrain.at(routeTrain.m.s+p[0]),w=p[2];p[0]=q[0]+w*Math.cos(q[2]);p[2]=q[1]-w*Math.sin(q[2])},ftf:p=>{const q=amadeus.trucks[ftfShown];p[0]+=q.x;p[2]+=q.z},drone:p=>{const q=service.drone().at;for(let i=0;i<3;i++)p[i]+=q[i]}},prepare:{...cues,cage(){const G=autoStore.store,S=putWall.sorter.sorter;for(let k=0;k<8000&&!(S.loader.cage&&S.docks[1].state==='Verladung'&&S.loader.x<77);k++)G.step(.05,null)},drone:()=>service.launch(),ftf(){ftfShown=amadeus.trucks[0].steps.length>4||amadeus.trucks[1].steps.length<5?0:1}},start(){hudWas=hud.hidden;hud.hidden=true},finish(){hud.hidden=hudWas;if(follow&&!tracked&&!freight)guideCamera(false)}})
+// Following one article through the south annex, from the channel store to the lorry.
+const journeyMark=(()=>{const g=group(),m=new T.MeshBasicMaterial({color:0xffda00}),c=new T.Mesh(new T.ConeGeometry(.13,.26,4),m);c.rotation.x=Math.PI;g.add(c);g.visible=false;return g})()
+const parcelWay=new Parcel(autoStore.store),journey=buildJourney({document,cam,marker:journeyMark,ways:[new Journey(toteLine.line,casePick.pick,tourLanes.tours),parcelWay],start(){hudWas=hud.hidden;hud.hidden=true},finish(){hud.hidden=hudWas;if(follow&&!tracked&&!freight)guideCamera(false)},go(){paused=false}})
+function follow1(k=0){
+ if(desk.on)openDesk(false)
+ if(journey.on)return journey.end()
+ duty.end(false);for(const f of cockpit.active)cockpit.repair(f.key,cockpit.clocks.grid,'Leitstand')
+ if(tour.on)tour.end();if(tracked||freight)stopWatch()
+ welcome.hidden=true;setPlan(false);document.body.classList.remove('menu');guideCamera(true)
+ // Without a staffed port there would be no order to follow.
+ if(k===1){for(const {p} of autoStore.stands)p.open=true;cockpit.hold()}
+ if(!journey.begin(k)){guideCamera(false);none()}
+}
+document.querySelector('#journeyStart').onclick=()=>follow1()
+document.querySelector('#parcelStart').onclick=()=>follow1(1)
+// ---- Control room of the annex, F9. A red lamp turns above every machine with a fault.
+const cockpit=new Cockpit({grid:autoStore.store,line:toteLine.line,pick:casePick.pick,tours:tourLanes.tours})
+let wallDue=0
+const duty=new Shift(cockpit),bestKey='ssi-schicht'
+const desk=buildCockpit({document,cockpit,shift:duty,visit:j=>visit(j),store:{get(){try{return localStorage.getItem(bestKey)}catch{return 0}},set(v){try{localStorage.setItem(bestKey,v)}catch{}}},now:()=>cockpit.clocks.grid,extra(d){autoStore.store.step(d,null);toteLine.line.advance(d,{x:0,z:0,dx:0,dz:1,away:true})}})
+function openDesk(on=!desk.on){if(on){if(tour.on)tour.end();if(journey.on)journey.end();if(tracked||freight)stopWatch();welcome.hidden=true;setPlan(false);document.body.classList.remove('menu');keys={};if(document.pointerLockElement)document.exitPointerLock()}desk.toggle(on)}
+document.querySelector('#cockpitOpen').onclick=()=>openDesk()
+const troubles={robots:[autoStore.at[0]-14,7.6,autoStore.at[1],...autoStore.panel],pack:[-24.8,2.7,83.6,...putWall.belt.panel],ring:[putWall.sorter.at[0],4.6,putWall.sorter.at[1],...putWall.sorter.panel],lift:[-42,3.0,88,...casePick.panel],arm:[-50.8,4.3,95,...casePick.panel],film:[25.45,3.6,96.9,...tourLanes.panel]}
+const lamps=cockpit.faults.map(f=>{const [x,y,z]=troubles[f.key],g=group(x,y,z),red=new T.MeshBasicMaterial({color:0xff2a1f}),halo=new T.Sprite(new T.SpriteMaterial({map:texture(64,64,(u,w,h)=>{const c=u.createRadialGradient(32,32,2,32,32,32);c.addColorStop(0,'rgba(255,60,40,1)');c.addColorStop(1,'rgba(255,60,40,0)');u.fillStyle=c;u.fillRect(0,0,64,64)}),transparent:true,depthWrite:false}));g.add(new T.Mesh(new T.SphereGeometry(.17,16,12),red),halo);g.visible=false;return {f,g,halo}})
+function blink(t){for(const {f,g,halo} of lamps){g.visible=f.on;if(f.on){if(f.key==='lift')g.position.z=casePick.store.car.z;const s=.7+1.9*Math.abs(Math.sin(t*4));halo.scale.set(s,s,1)}}}
 function flyTour(){
+ if(desk.on)openDesk(false)
  if(tour.on)return tour.end()
+ if(journey.on)journey.end()
  if(tracked||freight)stopWatch()
  welcome.hidden=true;setPlan(false);document.body.classList.remove('menu');guideCamera(true);tour.begin()
 }
+// ---- Trade-fair mode, links and photographs, see show.js.
+const fairNote=document.querySelector('#fairNote'),fairAct=(begin,running,end)=>({begin(){if(tour.on)tour.end();if(journey.on)journey.end();if(desk.on)openDesk(false);duty.end(false);paused=false;rate=1;before=0;begin()},running,end})
+const fair=new Fair([
+ fairAct(()=>flyTour(),()=>tour.on,()=>tour.end()),
+ fairAct(()=>follow1(1),()=>journey.on,()=>journey.end()),
+ fairAct(()=>{openDesk(true);desk.fast=10},()=>desk.on&&fair.age<40,()=>openDesk(false)),
+ fairAct(()=>follow1(0),()=>journey.on,()=>journey.end())
+],()=>moodTo((wanted??hour)+1))
+let awake=null
+const stayAwake=()=>globalThis.navigator?.wakeLock?.request?.('screen').then(l=>{if(fair.armed)awake=l;else l.release()},()=>{})
+// The browser gives the lock back whenever the page is hidden.
+document.addEventListener?.('visibilitychange',()=>{if(fair.armed&&!document.hidden)stayAwake()})
+function showFair(){if(fairNote)fairNote.hidden=!fair.on;document.body.classList[fair.on?'add':'remove']('fair')}
+function toggleFair(){
+ welcome.hidden=true
+ if(fair.armed){fair.disarm();awake?.release?.();awake=null;toast('Vorführung beendet.')}
+ else{fair.arm();stayAwake()}
+ showFair()
+}
+// Input of a visitor. True: it only ended the show and does nothing else.
+function visitorInput(){const was=fair.on;fair.input();if(was){showFair();toast('Du steuerst. Nach 90 Sekunden ohne Eingabe geht die Vorführung weiter.')}return was}
+for(const k of ['pointerdown','wheel'])document.addEventListener?.(k,()=>visitorInput(),{capture:true,passive:true})
+const placeNames=(name=English.german)=>spots.map((_,i)=>name(document.querySelector('#dest'+i)??{textContent:''}).replace(planKeys[i],'').trim())
+function openLink(hash){
+ const q=readLink(hash,placeNames(),times.map(t=>t.name));if(q.place===undefined&&English.on)q.place=readLink(hash,placeNames(e=>e.textContent),[]).place
+ if(q.light!==undefined)moodTo(q.light);if(q.place===undefined&&!q.view&&!q.start)return
+ if(tour.on)tour.end();if(journey.on)journey.end();if(desk.on)openDesk(false);if(tracked||freight)stopWatch();welcome.hidden=true
+ if(q.place!==undefined)visit(q.place)
+ if(q.view){
+  const [x,y,z,a,b]=q.view;guideCamera(false);setPlan(false);const p=cam.position,back=[deck,bridge,...p.toArray()];bridge=null;deck=y>ground(8.7,0)+5&&Math.abs(x)<55
+  // What is free depends on where one stands: ask from the yard for places there, otherwise from far away.
+  p.set(x<-80?x:999,1.67,x<-80?z:999);let to=null;for(let d=0;d<3&&!to;d+=.3)for(let k=0;k<(d?16:1)&&!to;k++){const X=x+d*Math.cos(k*Math.PI/8),Z=z+d*Math.sin(k*Math.PI/8);if(free(X,Z))to=[X,Z]}
+  if(to){p.set(to[0],ground(...to)+1.67,to[1]);yaw=a;pitch=Math.max(-1.4,Math.min(1.4,b))}else{[deck,bridge]=back;p.set(...back.slice(2));toast('Diese Stelle ist nicht zugänglich.')}
+ }
+ if(q.start==='rundflug')flyTour();else if(q.start==='auftrag')toggleWatch();else if(q.start==='paket')follow1(1);else if(q.start==='palette')follow1(0);else if(q.start==='leitstand')openDesk(true)
+ else if(q.start==='schicht'){openDesk(true);document.querySelector('#cockpitPlay').onclick()}else if(q.start==='messe'&&!fair.armed)toggleFair()
+}
+function copyLink(turn){
+ // While the camera is guided the link starts the same thing again, otherwise it leads to the visitor's view.
+ const [what,said]=tour.on?['rundflug','zum Rundflug']:journey.on?journey.journey===parcelWay?['paket','zur Paketverfolgung']:['palette','zur Palettenverfolgung']:desk.on?['leitstand','zum Leitstand']:follow&&!freight?['auftrag','zur Auftragsverfolgung']:['',follow?'zu deinem Standort':'zu diesem Blick']
+ const light=hour?times[hour].name:'',at=follow?previousView:{eye:cam.position,yaw,pitch},hash=what?'#start='+what+(light?'&licht='+slug(light):''):writeLink(at.eye.x,at.eye.y,at.eye.z,at.yaw,at.pitch,light),done=()=>toast('Link '+said+' kopiert.'),url=String(location.href).split('#')[0]+hash
+ try{history.replaceState(null,'',hash)}catch{}
+ if(turn===true){location.href=English.other(hash);return}
+ const old=()=>{const t=document.createElement('textarea');t.value=url;document.body.append(t);t.select();const ok=document.execCommand('copy');t.remove();ok?done():toast('Der Link steht in der Adresszeile.')}
+ if(navigator.clipboard?.writeText)navigator.clipboard.writeText(url).then(done,old);else old()
+}
+let shooting=false
+function takePhoto(){
+ if(shooting)return;shooting=true;toast('Foto wird berechnet …');document.body.classList.remove('menu')
+ // Two pauses: the notice is on the screen before the work starts.
+ setTimeout(()=>setTimeout(()=>{
+  const [w,h]=photoSize(cam.aspect,r.capabilities.maxTextureSize,touched),level=levels[touched?2:4],mark=journeyMark.visible
+  try{
+   journeyMark.visible=false;r.setPixelRatio(1);r.setSize(w,h,false);post3d.resize(w,h,level,w,h);r.shadowMap.needsUpdate=true
+   // Standing still, so that the temporal filter collects every detail.
+   for(let k=0;k<24;k++){animate(fleetTime);draw(1/60)}
+   el.toBlob(b=>{shooting=false;if(!b)return toast('Das Foto liess sich nicht speichern.');const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='SSI-Logistikzentrum-'+new Date().toISOString().slice(0,19).replace(/[:T]/g,'-')+'.png';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),20000);toast('Foto gespeichert: '+w+' × '+h+' Pixel')},'image/png')
+  }catch{shooting=false;toast('Das Foto liess sich nicht speichern.')}finally{journeyMark.visible=mark;onresize();last=performance.now()}
+ },60),30)
+}
+for(const [id,f] of [['photo',takePhoto],['linkCopy',copyLink],['fairStart',toggleFair],['language',()=>copyLink(true)]])document.querySelector('#'+id).onclick=()=>f()
 const el=r.domElement,map=document.querySelector('#map').getContext('2d')
 let large=false
+const mapScale=504/(hall.length+6)
+// Names of the keys on the plan: each beside its place, pushed apart until none covers another.
+const planKeys=['1','2','3','4','5','6','7','8','9','0','X','C','U','F3','F6','F7','F8','F9',',','-','F10','#','+','Ü','Ä','´','§',"'",'Pos1','Ende','Bild↑','Bild↓','Entf','F1','⌫','⇧F1','⇧F2','⇧F3'],planSets={}
+function planLabels(F){
+ return planSets[F]??=(()=>{
+  const l=spots.map(([x,z],i)=>{const t=planKeys[i],w=F*(.36+.62*t.length),h=F*1.02;return {t,px:x,pz:z,w,h,x:Math.max(-79+w/2,Math.min(79-w/2,x+w/2+1)),z,font:'bold '+F*.86+'px Arial'}}).filter((l,i)=>i!==13)
+  for(let n=0;n<400;n++){let moved=false;for(let i=0;i<l.length;i++)for(let j=i+1;j<l.length;j++){const a=l[i],b=l[j],dx=b.x-a.x,dz=b.z-a.z,ox=(a.w+b.w)/2+.4-Math.abs(dx),oz=(a.h+b.h)/2+.4-Math.abs(dz);if(ox<=0||oz<=0)continue;moved=true;if(oz<ox*1.4){const s=(dz||j-i)>0?1:-1;a.z-=s*oz/2;b.z+=s*oz/2}else{const s=(dx||1)>0?1:-1;a.x-=s*ox/2;b.x+=s*ox/2}}
+   for(const q of l){q.x=Math.max(-79+q.w/2,Math.min(79-q.w/2,q.x));q.z=Math.max(hall.from+q.h/2,Math.min(hall.from+hall.length-q.h/2,q.z))}if(!moved)break}
+  for(const q of l)q.far=Math.abs(q.px-q.x)>q.w/2+1.4||Math.abs(q.pz-q.z)>q.h/2+.6
+  const west=spots[13];l.push({t:planKeys[13],px:west[0],pz:west[1],w:F*1.6,h:F*1.02,x:west[0]-F,z:west[1],font:'bold '+F*.86+'px Arial'});return l})()
+}
 function setPlan(show){
  plan=show;keys={};drag=false
  document.querySelector('#planButton').textContent=show?'Schliessen':'Plan'
@@ -4022,6 +4202,40 @@ const sound=hallSound(document.querySelector('#sound'),e=>{
  {const g=longGoods.goods,k=g.truck;if(!g.halt&&k.v>.02)out.push(['loader',g.now?.lift!==undefined||g.now?.reach!==undefined?'ram':'motor',k.x,.8,k.z,.34,.8]);if(!g.halt&&g.saw.phase==='cut')out.push(['saw','motor',longGoods.sawAt[0],1,longGoods.sawAt[1],.62,2.6]);else if(g.saw.phase==='feed')out.push(['feed','line',longGoods.sawAt[0],.9,longGoods.sawAt[1]-2,.2,1.1])}
  if(['presst','hebt'].includes(baler.baler.phase)&&!baler.baler.halt)out.push(['baler','ram',baler.at[0],1.6,baler.at[1],.5,.7])
  {const w=washer.washer,m=w.robot;if(w.running)out.push(['washer','motor',washer.at[0],.9,washer.at[1],.42,.85]);if(Math.abs(m.v)>.02)out.push(['carrier','motor',m.x,.2,m.z,.10+.14*Math.abs(m.v),1.2+.5*Math.abs(m.v)])}
+ if(e.z>56&&!putWall.wall.line.halt){
+  // Rollers beside the listener, the closer while a carton passes, the arm of the erector.
+  const l=putWall.wall.line,[x,z]=putWall.belt.at;if(Math.hypot(e.x+17,e.z-77)<24)out.push(['packroll','line',e.x>-17?-14.2:-20,.7,Math.max(67,Math.min(87,e.z)),.16,1.15])
+  if(l.parcels.some(c=>Math.abs(c.s-closerS)<.5))out.push(['closer','motor',x,1,z,.30,1.9]);if(l.forming&&l.forming.u<.5)out.push(['erector','ram',-24.8,1.1,83.6,.26,1.5])
+ }
+ {// The ring beside the listener, the belts of the carriers and the wheels of a moved cage.
+  const q=putWall.sorter,m=q.sorter,v=m.v/1.4;if(e.z>60&&e.x>24&&v>.02){const x=Math.max(36,Math.min(68,e.x));out.push(['ring','line',x,1.5,e.z<74?70.5:77.5,.30*v,.7+.7*v]);const c=m.chutes.find(c=>c.queue.some(p=>p.phase==='out'));if(c)out.push(['throw','carrier',c.x,1.5,74+c.side*3.8,.26,2.1])}
+  for(const r of [m.runner,m.loader])if(e.z>60&&r.cage&&Math.hypot(r.x-r.x0,r.z-r.z0)>.01)out.push(['cagewheels'+r.id,'line',r.x,.2,r.z,.22,1.7])
+  if(e.z>60&&e.x>30)for(const d of m.docks){if(d.door>.01&&d.door<.99)out.push(['doorE'+d.z,'motor',79,3,d.z,.5,1.1]);if(d.d>.001&&d.d<.999)out.push(['lorryE'+d.z,'diesel',84+31.6*d.d,.4,d.z,.7,.9])}}
+ if(e.z>62&&e.x>-45&&e.x<45&&toteLine.line.rate>.02){
+  // Rollers beside the listener, the car on its track, the gripper and the robot.
+  const m=toteLine.line,x=Math.max(-25,Math.min(9,e.x)),a=m.arm;out.push(['toterolls','line',x,.7,96.9,.18*m.rate,1.3])
+  for(const q of m.moves.slice(0,2))out.push(['toteshove'+q.b.side,'ram',q.b.x,.7,96.9,.16*m.rate,1.9]);if(Math.abs(m.grip.y-m.grip.y0)>.002)out.push(['toteslift','ram',4.5,2,96.9,.22,1.6])
+  if(Math.hypot(a.x-a.x0,a.z-a.z0,a.h-a.h0)>.004)out.push(['totearm','motor',11.8,1.4,96.9,.26,1.15])
+ }
+ if(e.z>60&&e.x<-20&&toteLine.line.rate>.02){
+  // Both picking robots, the machine in the aisle, the rollers beside the listener and the doors in the west.
+  const q=casePick.pick,c=casePick.store,m=c.car,k=toteLine.line.rate;for(const a of q.arms)if(Math.hypot(a.x-a.x0,a.z-a.z0,a.h-a.h0)>.004)out.push(['depal'+a.k,'motor',a.k?-45.4:-50.8,1.4,95,.22*k,1.25])
+  if(Math.abs(m.v)>.02||m.y!==m.y0)out.push(['liftrun',m.y!==m.y0?'ram':'motor',m.x??-42,1.2,m.z,.14+.10*Math.abs(m.v),.75+.2*Math.abs(m.v)]);if(m.orb!==m.orb0)out.push(['orbiter','carrier',-42+m.orb,m.y,m.z,.24,1.3])
+  if(q.totes.some(t=>t.v>.02))out.push(['emptyrolls','line',Math.max(-55,Math.min(-28,e.x)),.7,96.9,.15*k,1.35]);if([...c.main,...c.docks.flatMap(d=>d.list)].some(p=>p.v>.02))out.push(['infeed','line',Math.max(-76,Math.min(-46,e.x)),.4,85,.24*k,.8])
+  for(const d of c.docks){if(d.door>.01&&d.door<.99)out.push(['door'+(18+d.j),'motor',-79,3,d.z,.5,1.1]);if(d.d>.001&&d.d<.999)out.push(['lorry'+(18+d.j),'diesel',-88-8.5*d.d,.4,d.z,.7,.9])}
+ }
+ if(e.z>60&&e.x>8&&toteLine.line.rate>.02){
+  // The ring with its film roll, the rollers of the lanes, both stackers.
+  const q=tourLanes.tours,w=q.wrapper,k=toteLine.line.rate;if(w.state==='Wickelt')out.push(['wrapring','motor',25.45,1.4,96.9,.30*k,1.35])
+  if(q.lanes.some(l=>l.pallets.some(p=>p.v>.02)))out.push(['tourrolls','line',Math.max(34,Math.min(60,e.x)),.4,96,.22*k,.9])
+  for(const m of q.cars){const v=Math.abs(m.v)+.5*Math.abs(m.spin);if(m.now&&(v>.02||m.key==='lift'))out.push(['stacker'+m.n,m.key==='lift'?'ram':'motor',m.x,.6,m.z,m.key==='lift'?.40:.12+.20*v,m.key==='lift'?.95:.80+.3*v])}
+  if(q.dock.door>.01&&q.dock.door<.99)out.push(['door16','motor',79,3,95,.5,1.1]);if(q.dock.d>.001&&q.dock.d<.999)out.push(['lorry16','diesel',88+31.6*q.dock.d,.4,95,.7,.9])
+ }
+ if(e.z>40&&!autoStore.store.halt){
+  // The two robots nearest to the ear, driving or with the hoist at work.
+  const near=autoStore.store.robots.filter(r=>r.x!==r.x0||r.z!==r.z0||r.hook!==r.hook0).map(r=>[Math.hypot(r.x-e.x,r.z-e.z),r]).sort((a,b)=>a[0]-b[0]).slice(0,2)
+  for(const [,r] of near){const lift=r.hook!==r.hook0;out.push(['grid'+r.id,lift?'motor':'carrier',r.x,6.3,r.z,lift?.26:.34,lift?1.7:1.35])}
+ }
  {const c=pickCell.cell,[a,b]=pickCell.at;out.push(['arm',c.now?.dur>.4&&c.phase!=='sehen'?'ram':'motor',a,1.2,b,c.now?.dur>.4?.16:.04,1.5])}
  {const f=service.drone();if(f.busy)out.push(['drone','motor',f.at[0],f.at[1],f.at[2],.34,2.35+.2*Math.sin(fleetTime*3)])}
  if(e.x<-80)out.push(['sweeper','diesel',service.m.x,-.4,service.m.z,.95,1.25],['broom',day.snow.value?'line':'rain',service.m.x,-1,service.m.z,.5,.8])
@@ -4029,14 +4243,16 @@ const sound=hallSound(document.querySelector('#sound'),e=>{
  return out
 })
 // Live figures above the stations.
-const insight=buildInsight({document,T,cam,visit,anchors:stationFigures({F,inventory,transit,annex,amadeus,racks:Object.assign(mobileRacks.racks,{places:66}),racksAt:mobileRacks.at,cell:pickCell.cell,cellAt:pickCell.at,washer:washer.washer,washerAt:washer.at,baler:baler.baler,balerAt:baler.at,goods:longGoods.goods,goodsAt:longGoods.at,freezer:freezer.store,freezerAt:freezer.at,lift:heavyLift.lift,liftAt:heavyLift.at,practice:training.practice,practiceAt:training.at,north:NORTH})})
+const faultOf={'AutoStore':'robots','Packlinie 5':'pack','Quergurtsorter':'ring','Paletten-Kanallager':'lift','Case Picking':'arm','Tourenpuffer · WA 16':'film'}
+const insight=buildInsight({document,T,cam,visit,anchors:stationFigures({pick:casePick.pick,pickAt:casePick.at,channels:casePick.store,channelsAt:casePick.storeAt,tours:tourLanes.tours,toursAt:tourLanes.at,totes:toteLine.line,totesAt:toteLine.at,sort:putWall.sorter.sorter,sortAt:putWall.sorter.at,pack:putWall.wall.line,packAt:putWall.belt.at,put:putWall.wall,putAt:putWall.at,grid:autoStore.store,gridAt:autoStore.at,F,inventory,transit,annex,amadeus,racks:Object.assign(mobileRacks.racks,{places:66}),racksAt:mobileRacks.at,cell:pickCell.cell,cellAt:pickCell.at,washer:washer.washer,washerAt:washer.at,baler:baler.baler,balerAt:baler.at,goods:longGoods.goods,goodsAt:longGoods.at,freezer:freezer.store,freezerAt:freezer.at,lift:heavyLift.lift,liftAt:heavyLift.at,practice:training.practice,practiceAt:training.at,north:NORTH}).map(a=>{const f=cockpit.faults.find(f=>f.key===faultOf[a.name]);return f?{...a,state:()=>f.on?['warn','Störung · '+f.phase]:a.state()}:a})})
 function figures(){const on=insight.toggle();toast(on?'Kennzahlen eingeblendet. Ein Klick auf ein Schild führt zur Station.':'Kennzahlen ausgeblendet.')}
 document.querySelector('#figures').onclick=e=>{figures();e.currentTarget?.blur?.()}
 ride=buildRide({cam,free,toast,vehicles:[
  {name:'Routenzug',reach:2.6,eye:[.0,2.25,1.35],pose:()=>[routeTrain.m.x,routeTrain.m.z,routeTrain.m.a]},
  {name:'Schubmaststapler',reach:2.6,eye:[.8,2.85,1.95],step:.6,pose:()=>[reachTruck.m.x,reachTruck.m.z,reachTruck.m.a+PI]},
  {name:'Seitenstapler',reach:2.7,eye:[-.25,2.15,2.05],step:.7,pose:()=>[longGoods.goods.truck.x,longGoods.goods.truck.z,PI/2]},
- ...amadeus.trucks.map(m=>({name:'FTF 0'+(m.n+1),reach:2.4,step:1.5,eye:[0,2.75,1.75],pose:()=>[m.x,m.z,m.a]}))]})
+ ...amadeus.trucks.map(m=>({name:'FTF 0'+(m.n+1),reach:2.4,step:1.5,eye:[0,2.75,1.75],pose:()=>[m.x,m.z,m.a]})),
+ ...tourLanes.tours.cars.map(m=>({name:m.n?'FTF 03':'Hochhubwagen',reach:2.4,step:1.5,eye:[0,2.75,1.75],pose:()=>[m.x,m.z,m.a]}))]})
 // What visitors may operate themselves. Whatever they stopped is released once they have left.
 const operate=buildOperate({document,cam,toast:s=>toast(s),stations(){
  if(ride.on)return ride.controls()
@@ -4050,31 +4266,51 @@ const operate=buildOperate({document,cam,toast:s=>toast(s),stations(){
  out.push({x:cx+.3,z:cz+.85,r:2.4,text:c.halt?'Not-Halt entriegeln':'Not-Halt drücken',act(){c.halt=!c.halt;return c.halt?'Der Roboter steht.':'Der Roboter arbeitet weiter.'}})
  {const g=longGoods.goods;out.push({x:longGoods.panel[0],z:longGoods.panel[1],r:2.2,text:g.halt?'Säge und Stapler einschalten':'Säge und Stapler anhalten',act(){g.halt=!g.halt;return g.halt?'Säge und Seitenstapler stehen.':'Das Langgutlager läuft wieder.'}})}
  {const b=baler.baler;out.push({x:baler.panel[0],z:baler.panel[1],r:2.2,text:b.halt?'Presse einschalten':'Presse anhalten',act(){b.halt=!b.halt;return b.halt?'Die Presse steht.':'Die Presse läuft wieder.'}})}
+ {const g=autoStore.store,[x,z]=autoStore.panel;out.push({x,z,r:2.2,text:g.halt?'Raster freigeben':'Raster anhalten',act(){g.halt=!g.halt;return g.halt?'Alle Roboter bremsen und bleiben stehen.':'Die Roboter fahren wieder.'}})
+  for(const {p,board:[x,z]} of autoStore.stands)out.push({x,z,r:1.7,text:'Port '+p.id+(p.open?' schliessen':' öffnen'),act(){p.open=!p.open;cockpit.shut.delete(p);return p.open?'Port '+p.id+' nimmt wieder Behälter an.':'Port '+p.id+' ist gesperrt. Was unterwegs ist, wird noch fertig bearbeitet.'}})}
+ {const l=putWall.wall.line,[x,z]=putWall.belt.panel;out.push({x,z,r:2,text:l.halt?'Packlinie 5 starten':'Packlinie 5 anhalten',act(){l.halt=!l.halt;return l.halt?'Bänder und Kartonaufrichter stehen. Die Packer warten, bis wieder Platz ist.':'Die Packlinie läuft wieder an.'}})}
+ {const m=putWall.sorter.sorter,[x,z]=putWall.sorter.panel;out.push({x,z,r:2.2,text:m.halt?'Sorter starten':'Sorter anhalten',act(){m.halt=!m.halt;return m.halt?'Der Ring läuft aus. Neue Pakete warten auf dem Band über der Halle.':'Der Sorter läuft wieder an.'}})}
+ for(const [x,z] of toteLine.panels){const m=toteLine.line;out.push({x,z,r:2.2,text:m.halt?'Behältertechnik starten':'Behältertechnik anhalten',act(){m.halt=!m.halt;return m.halt?'Bänder, Riemen und Roboter bremsen und bleiben stehen.':'Die Behältertechnik läuft wieder an.'}})}
+ for(const f of cockpit.active){const [,,,x,z]=troubles[f.key];out.unshift({x,z,r:2.8,text:'Störung beheben: '+f.name,act(){cockpit.repair(f.key,cockpit.clocks.grid,'vor Ort');return 'Störung behoben. Die Anlage läuft wieder an.'}})}
+ out.push({x:putWall.panel[0],z:putWall.panel[1],r:2,text:putWall.wall.test>0?null:'Lampentest',act(){putWall.wall.test=5;return 'Alle 168 Fächer leuchten: vorne gelb, hinten grün.'}})
  {const w=washer.washer,m=w.robot;out.push({x:washer.panel[0],z:washer.panel[1]+.3,r:2.2,text:w.halt?'Anlage einschalten':'Anlage anhalten',act(){w.halt=!w.halt;return w.halt?'Die Waschanlage steht.':'Die Waschanlage läuft wieder.'}},{x:m.x,z:m.z,r:1.9,text:Math.abs(m.z-washer.store.z)<2.2?null:m.halt?'Roboter freigeben':'Roboter anhalten',act(){m.halt=!m.halt;return m.halt?'Der Transportroboter steht.':'Der Transportroboter fährt weiter.'}})}
- for(const m of amadeus.trucks)out.push({x:m.x-.9*Math.sin(m.a),z:m.z-.9*Math.cos(m.a),r:2.3,text:'FTF 0'+(m.n+1)+(m.halt?' freigeben':' anhalten'),act(){m.halt=!m.halt;return 'FTF 0'+(m.n+1)+(m.halt?' steht.':' fährt weiter.')}})
+ {const m=toteLine.line,[x,z]=tourLanes.panel;out.push({x,z,r:2,text:m.halt?'Förderstrecke starten':'Förderstrecke anhalten',act(){m.halt=!m.halt;return m.halt?'Behältertechnik, Folienwickler und Tourenpuffer bleiben stehen.':'Die Förderstrecke läuft wieder an.'}})}
+ {const m=toteLine.line,[x,z]=casePick.panel;out.push({x,z,r:2.2,text:m.halt?'Case Picking starten':'Case Picking anhalten',act(){m.halt=!m.halt;return m.halt?'Roboter, Kanallager und Behältertechnik bremsen und bleiben stehen.':'Case Picking läuft wieder an.'}})}
+ for(const m of [...amadeus.trucks,tourLanes.tours.cars[0]])out.push({x:m.x-.9*Math.sin(m.a),z:m.z-.9*Math.cos(m.a),r:2.3,text:'FTF 0'+(m.n+1)+(m.halt?' freigeben':' anhalten'),act(){m.halt=!m.halt;return 'FTF 0'+(m.n+1)+(m.halt?' steht.':' fährt weiter.')}})
  return out
 },release(){
  const far=(x,z)=>Math.hypot(cam.position.x-x,cam.position.z-z)>24
  if(pickCell.cell.halt&&far(...pickCell.at))pickCell.cell.halt=false
  if(far(...longGoods.at))longGoods.goods.halt=false
  if(far(...baler.at))baler.baler.halt=false
+ // The grid is large: the platform beside it counts as being there.
+ if(cam.position.z<fireWall.z-4||Math.hypot(cam.position.x-autoStore.at[0],cam.position.z-autoStore.at[1])>44){autoStore.store.halt=putWall.wall.line.halt=false;for(const {p} of autoStore.stands)p.open=true}
+ if(cam.position.z<fireWall.z-4||Math.hypot(cam.position.x-putWall.sorter.at[0],cam.position.z-putWall.sorter.at[1])>40)putWall.sorter.sorter.halt=false
+ if(cam.position.z<fireWall.z-4||Math.hypot(cam.position.x-toteLine.at[0],cam.position.z-toteLine.at[1])>38&&far(...tourLanes.wrapAt)&&far(...casePick.at))toteLine.line.halt=false
  {const w=washer.washer;if(far(...washer.at))w.halt=w.robot.halt=false}
- for(const m of amadeus.trucks)if(m.halt&&far(m.x,m.z))m.halt=false
+ for(const m of [...amadeus.trucks,tourLanes.tours.cars[0]])if(m.halt&&far(m.x,m.z))m.halt=false
 }})
 // Commands go by the letter on the key (Y and Z differ between layouts), walking by its place.
 const letter=e=>/^[a-z]$/i.test(e.key||'')?'Key'+e.key.toUpperCase():e.code
 onkeydown=e=>{
  if(e.ctrlKey||e.metaKey||e.altKey)return
  if((e.code==='Space'||e.code==='Enter')&&e.target?.closest?.('button'))return
+ if(visitorInput()&&letter(e)!=='KeyZ'&&!(e.shiftKey&&letter(e)==='KeyM'))return
  keys[e.code]=true
  if(e.repeat)return
  if(!['Tab','Enter','Space','ShiftLeft','ShiftRight'].includes(e.code))welcome.hidden=true
  const c=letter(e)
- if(e.code==='Enter'){flyTour();return}
- if(tour.on){
-  if(e.code==='ArrowRight')tour.skip(1);else if(e.code==='ArrowLeft')tour.skip(-1);else if(!['Space','KeyV','KeyZ','KeyQ','KeyF','Period','IntlBackslash'].includes(e.code)){tour.end();if(e.code==='Escape')return}
+ if(e.shiftKey&&['KeyM','KeyF','KeyL','KeyE'].includes(c)){keys[e.code]=false;(c==='KeyM'?toggleFair:c==='KeyF'?takePhoto:c==='KeyE'?()=>copyLink(true):copyLink)();return}
+ if(e.code==='F9'&&e.shiftKey){e.preventDefault?.();openDesk();return}
+ if(desk.on&&e.code!=='Space'&&c!=='KeyV'&&c!=='KeyZ'){if(e.code==='Escape'){openDesk(false);return}if(!['ShiftLeft','ShiftRight','Tab','KeyW','KeyA','KeyS','KeyD'].includes(e.code))openDesk(false);else return}
+ if(e.code==='Enter'){if(e.shiftKey||journey.on)follow1();else flyTour();return}
+ if(journey.on){
+  if(e.code==='ArrowRight'){journey.next();return}if(!['Space','ShiftLeft','ShiftRight','KeyV','KeyZ','KeyQ','KeyF','Period','IntlBackslash'].includes(e.code)){journey.end();if(e.code==='Escape')return}
  }
- if(c==='KeyT')toggleWatch()
+ if(tour.on){
+  if(e.code==='ArrowRight')tour.skip(1);else if(e.code==='ArrowLeft')tour.skip(-1);else if(!['Space','ShiftLeft','ShiftRight','KeyV','KeyZ','KeyQ','KeyF','Period','IntlBackslash'].includes(e.code)){tour.end();if(e.code==='Escape')return}
+ }
+ if(c==='KeyT'){if(e.shiftKey)follow1(1);else toggleWatch()}
  if(c==='KeyP')watch(3)
  if(c==='KeyR')watch(4)
  if(c==='KeyL')watch(5)
@@ -4091,6 +4327,11 @@ onkeydown=e=>{
  if(e.code==='Minus')visit(27)
  if(e.code==='End'){e.preventDefault();visit(29)}
  if(e.code==='Home'){e.preventDefault();visit(28)}
+ if(e.code==='PageUp'){e.preventDefault();visit(30)}
+ if(e.code==='PageDown'){e.preventDefault();visit(31)}
+ if(e.code==='Delete'){e.preventDefault();visit(32)}
+ if(e.code==='F1'){e.preventDefault?.();visit(e.shiftKey?35:33)}
+ if(e.code==='Backspace'){e.preventDefault?.();visit(34)}
  if(e.code==='Semicolon')operate.press()
  if(e.code==='F10'){e.preventDefault?.();visit(20)}
  if(c==='KeyU')visit(12)
@@ -4102,7 +4343,8 @@ onkeydown=e=>{
  if(c==='KeyO')observeFreight('order')
  if(c==='KeyE')observeFreight('truck')
  if(c==='KeyY')observeFreight('wrap')
- if(e.code==='F2'||e.code==='F3'){e.preventDefault();if(e.code==='F2')observeFreight('yard');else visit(13)}
+ if((e.code==='F2'||e.code==='F3')&&e.shiftKey){e.preventDefault();visit(e.code==='F2'?36:37)}
+ if((e.code==='F2'||e.code==='F3')&&!e.shiftKey){e.preventDefault();if(e.code==='F2')observeFreight('yard');else visit(13)}
  if(/^F[6789]$/.test(e.code)){e.preventDefault();visit(8+ +e.code[1])}
  if(e.code==='F4'&&!e.altKey){e.preventDefault();observeFreight('shipping')}
  if(e.code==='Period')changeMood()
@@ -4207,16 +4449,22 @@ if(!globalThis.studioImage){
  welcome.hidden=false
  document.querySelector('#welcomeFlight').onclick=()=>flyTour()
  document.querySelector('#welcomeTour').onclick=()=>{welcome.hidden=true;toggleWatch()}
+ document.querySelector('#welcomeJourney').onclick=()=>follow1(1)
+ document.querySelector('#welcomeShift').onclick=()=>{openDesk(true);document.querySelector('#cockpitPlay').onclick()}
  document.querySelector('#welcomeWalk').onclick=()=>{welcome.hidden=true}
+ document.querySelector('#welcomeLanguage').onclick=()=>{location.href=English.other()}
  document.querySelector('#welcomeTour').focus?.()
 }
+let opening=globalThis.studioImage?'':String(globalThis.location?.hash??'')
+globalThis.addEventListener?.('hashchange',()=>{const h=String(location.hash);if(h.length>1)opening=h})
 el.addEventListener?.('webglcontextlost',()=>globalThis.grafikverlust?.())
 // The plan is also a menu: a click near a number goes there.
 document.querySelector('#map').onclick=e=>{
  if(!plan)return
- const b=e.target.getBoundingClientRect(),x=((e.clientX-b.left)/b.width*640-320)/2.125,z=((e.clientY-b.top)/b.height*504-252)/2.125+hall.mid
- const [i,far]=spots.map(([a,c],i)=>[i,Math.hypot(a+3-x,c-1.5-z)]).sort((a,b)=>a[1]-b[1])[0]
- if(far<640/2.125/b.width*30)visit(i)
+ const b=e.target.getBoundingClientRect(),x=((e.clientX-b.left)/b.width*640-320)/mapScale,z=((e.clientY-b.top)/b.height*504-252)/mapScale+hall.mid
+ // A label counts as a whole, a place by its distance.
+ const [i,far]=planLabels(large?9:5).map(l=>[planKeys.indexOf(l.t),Math.min(Math.hypot(l.px-x,l.pz-z),Math.hypot(Math.max(0,Math.abs(l.x-x)-l.w/2),Math.max(0,Math.abs(l.z-z)-l.h/2)))]).sort((a,b)=>a[1]-b[1])[0]
+ if(far<640/mapScale/b.width*30)visit(i)
 }
 document.onpointerlockerror=dragHelp
 document.onpointerlockchange=()=>{
@@ -4227,7 +4475,7 @@ document.onpointerlockchange=()=>{
  if(active)helpTimer=setTimeout(()=>document.body.classList.add('play'),3600)
 }
 onmousemove=e=>{
- if(pull>=0&&follow&&(pull+=Math.hypot(e.movementX,e.movementY))>14){pull=-1;const flown=tour.on;guideCamera(false);toast(flown?'Rundflug beendet. Enter: nochmals starten':'Kamera gelöst. G: wieder folgen');grab()}
+ if(pull>=0&&follow&&(pull+=Math.hypot(e.movementX,e.movementY))>14){pull=-1;const flown=tour.on,went=journey.on;guideCamera(false);toast(went?'Verfolgung beendet. Umschalt + Enter: nochmals starten':flown?'Rundflug beendet. Enter: nochmals starten':'Kamera gelöst. G: wieder folgen');grab()}
  if(!plan&&(document.pointerLockElement||drag)){yaw-=e.movementX*.002;pitch-=e.movementY*.002}}
 onresize=()=>{
  const page=document.documentElement,wide=page?.clientWidth||innerWidth,tall=page?.clientHeight||innerHeight
@@ -4264,9 +4512,11 @@ function free(x,z){
  if(!bridge&&freezer.blocked(x,z)&&!freezer.blocked(cam.position.x,cam.position.z))return false
  if(!bridge&&longGoods.blocked(x,z)&&!longGoods.blocked(cam.position.x,cam.position.z))return false
  if(!bridge&&baler.blocked(x,z)&&!baler.blocked(cam.position.x,cam.position.z))return false
+ if(!bridge&&putWall.blocked(x,z)&&!putWall.blocked(cam.position.x,cam.position.z))return false
  if(!bridge&&washer.blocked(x,z)&&!washer.blocked(cam.position.x,cam.position.z))return false
  if(!bridge&&mobileRacks.blocked(x,z)&&!mobileRacks.blocked(cam.position.x,cam.position.z))return false
  if(!bridge&&amadeus.blocked(x,z)&&!amadeus.blocked(cam.position.x,cam.position.z))return false
+ if(!bridge&&tourLanes.blocked(x,z)&&!tourLanes.blocked(cam.position.x,cam.position.z))return false
  if(!bridge&&reachTruck.blocked(x,z)&&!reachTruck.blocked(cam.position.x,cam.position.z))return false
  // A bot may have stopped at the stored camera position during a follow
  // shot. In that case, allow steps away from it but never towards it.
@@ -4277,7 +4527,7 @@ function free(x,z){
  return !blocks.some(([a,b,w,d])=>Math.abs(x-a)<w/2+.21&&Math.abs(z-b)<d/2+.21)
 }
 function move(dt){
- if(plan||follow)keys={}
+ if(plan||follow||desk.on)keys={}
  if(ride.on&&(keys.KeyW||keys.KeyS||keys.KeyA||keys.KeyD||stick.a||stick.b)){const said=ride.leave();if(said)toast(said);keys={}}
  let a=+!!keys.KeyD-!!keys.KeyA+stick.a,b=+!!keys.KeyW-!!keys.KeyS+stick.b
  yaw+=dt*1.55*(+!!keys.ArrowLeft-!!keys.ArrowRight)
@@ -4316,23 +4566,34 @@ function move(dt){
  if(p.y<2.05&&p.x>9.5&&p.x<24&&p.z>26.5&&p.z<45.5)id=26
  if(p.y<2.05&&p.x>-57.3&&p.x<-46.8&&p.z>17.8&&p.z<30.8)id=27
  if(p.y<2.05&&p.x>-32.2&&p.x<-23&&p.z>33&&p.z<48)id=28
- if(p.y<2.05&&p.x>-16.8&&p.x<-1.2&&p.z>49.4&&p.z<57.3)id=29
+ if(p.y<2.05&&p.x>-16.8&&p.x<.4&&p.z>49.4&&p.z<57.3)id=29
+ if(p.x>=-80&&p.z>fireWall.z)id=p.x>-17&&p.x<(p.z<90?-9.3:-17)?31:p.x>-30.5&&p.x<=-17&&p.z<90?32:p.x>31.9&&p.z<89?33:p.x>-14&&p.x<32.5&&p.z<92.2?30:p.x>-28.5&&p.x<19&&p.z>90.4?34:p.x>=19&&p.z>=88.6?35:p.x<-28.5&&p.z>90.2?37:p.x<=-30.5?36:38
  {const cold=freezer.inside(p.x,p.z)&&p.y<2.05;if(cold!==chilled){chilled=cold;document.body.classList.toggle('cold',cold);if(cold)toast('−24 °C. Bitte nicht zu lange bleiben.')}}
- document.querySelector('#zone').textContent=id===13?'Aussenbereich':'Halle A    /    Zone '+num(id+1)
- document.querySelector('#place').textContent=['SSI Flexi','FastBots','Pick Station','Wareneingang','Versand','Palettierung','Ladestationen','Leitstand','Besuchergalerie','Sortierung','SSI Exyz','Schmalganglager','Versand · WA 03','Westhof · Steg','Kleinteile und Leergut','Versandpuffer','Packmittel','Tourenrutschen','Taschensorter','Routenzug','Reserveregal','Qualitätsprüfung mit FTF','Piece Picking · Dauertest','Verschieberegal','Behälterwaschanlage','Ballenpresse','Langgutlager','Tiefkühllager','Schwerteile','Staplerschulung'][id]
- map.clearRect(0,0,640,504);map.save();map.translate(320,252);map.scale(2.125,2.125);map.translate(0,-hall.mid)
+ document.querySelector('#zone').textContent=id===13?'Aussenbereich':(id<30?'Halle A':'Anbau Süd')+'    /    Zone '+num(id+1)
+ document.querySelector('#place').textContent=['SSI Flexi','FastBots','Pick Station','Wareneingang','Versand','Palettierung','Ladestationen','Leitstand','Besuchergalerie','Sortierung','SSI Exyz','Schmalganglager','Versand · WA 03','Westhof · Steg','Kleinteile und Leergut','Versandpuffer','Packmittel','Tourenrutschen','Taschensorter','Routenzug','Reserveregal','Qualitätsprüfung mit FTF','Piece Picking · Dauertest','Verschieberegal','Behälterwaschanlage','Ballenpresse','Langgutlager','Tiefkühllager','Schwerteile','Staplerschulung','AutoStore','Put-to-Light-Wand','Packlinie 5','Quergurtsorter','Behältertechnik','Tourenpuffer · WA 16','Paletten-Kanallager','Case Picking','Anbau Süd'][id]
+ // The small map is painted at a quarter of the picture rate, that is still 15 times a second.
+ if(!large&&!plan&&frames&3&&!globalThis.studioImage)return
+ if(map.canvas&&map.canvas.width!==1280){map.canvas.width=1280;map.canvas.height=1008}
+ map.save();map.scale(2,2);map.clearRect(0,0,640,504);map.translate(320,252);map.scale(mapScale,mapScale);map.translate(0,-hall.mid)
  map.fillStyle='#63717e'
  for(let [x,z,w,d] of blocks)map.fillRect(x-w/2,z-d/2,w,d)
  map.strokeStyle='#acc4d4';map.lineWidth=.6;map.strokeRect(-80,hall.from,160,hall.length)
+ map.fillStyle='#acc4d4';{let x=-80;for(const [a,b] of [...fireWall.gates,[80,80]]){map.fillRect(x,fireWall.z-.4,a-x,.8);x=b}}
  map.fillStyle='#bfc9ce';map.fillRect(-54,8.46,stairFoot+54,2.28)
  map.font='3.6px Arial';map.fillStyle='#8fb0c4';map.textAlign='center'
- if(!large)for(const [t,x,z] of [['PALETTENLAGER',-12,-157.5],['KLEINTEILE',29,-58.5],['LEERGUT',34,-16],['VERSANDPUFFER',69,-59],['PACKMITTEL',-39,33.5],['WERKSTATT',14.6,50],['PAUSE',25,-8],['KONFEKTIONIERUNG',44,-3],['TOURENRUTSCHEN',60,9.4],['VERSAND',70,30.5],['WARENEINGANG',-66,-44]])map.fillText(t,x,z)
+ if(!large)for(const [t,x,z] of [['PALETTENLAGER',-12,-157.5],['KLEINTEILE',29,-58.5],['LEERGUT',34,-16],['VERSANDPUFFER',69,-59],['PACKMITTEL',-39,33.5],['WERKSTATT',14.6,50],['PAUSE',25,-8],['KONFEKTIONIERUNG',44,-3],['TOURENRUTSCHEN',60,9.4],['VERSAND',70,30.5],['WARENEINGANG',-66,-44],['AUTOSTORE',10,77],['LINIE 5',-21,77],['SORTER',52,75.2],['BEHÄLTERTECHNIK',-4,98.2],['TOURENPUFFER',47,96.6],['KANALLAGER',-42,76.5],['CASE PICKING',-46,95.4]])map.fillText(t,x,z)
  map.textAlign='left'
- map.fillStyle='#fff';map.font=large?'bold 10px Arial':'bold 5px Arial'
- spots.forEach(([x,z],i)=>map.fillText(['1','2','3','4','5','6','7','8','9','0','X','C','U','F3','F6','F7','F8','F9',',','-','F10','#','+','Ü','Ä','´','§',"'",'Pos1','Ende'][i],x+1,z))
+ if(plan)for(const l of planLabels(large?9:5)){map.fillStyle='#ffda00';map.beginPath();map.arc(l.px,l.pz,large?1.6:.9,0,7);map.fill();if(l.far){map.strokeStyle='#ffda0099';map.lineWidth=.45;map.beginPath();map.moveTo(l.px,l.pz);map.lineTo(l.x+(l.px<l.x?-l.w/2:l.px>l.x+l.w/2?l.w/2:l.px-l.x),l.z+(l.pz<l.z?-l.h/2:l.pz>l.z?l.h/2:0));map.stroke()}
+  map.fillStyle='#0c151ed9';map.fillRect(l.x-l.w/2,l.z-l.h/2,l.w,l.h);map.fillStyle='#fff';map.font=l.font;map.textAlign='center';map.fillText(l.t,l.x,l.z+l.h*.31)}
+ map.textAlign='left'
  // Loads, trucks and people of the supporting areas.
  map.fillStyle='#d9b400';for(const l of annex.flow.loads)map.fillRect(l.x-.6,l.z-.6,1.2,1.2)
  for(const m of annex.flow.movers){map.fillStyle=m.kind==='fork'?'#ff9a2e':m.kind==='bot'?'#62e6bc':'#ffffff';map.beginPath();map.arc(m.x,m.z,m.kind==='fork'?1.5:1,0,7);map.fill()}
+ // The annex at work: robots on the grid, parcels on the ring, totes, pallets, vehicles and people, faults.
+ {const q=(l,c,w)=>{map.fillStyle=c;for(const o of l)if(o)map.fillRect(o.x-w/2,o.z-w/2,w,w)},R=toteLine.line,P=casePick.pick,C=casePick.store,V=tourLanes.tours,B=putWall.sorter.sorter
+  q(autoStore.store.robots,'#ff6b5e',1);q(B.load.map((p,k)=>p&&B.place(p,1,k)),'#e0ad72',.9);q([...R.totes,...P.totes],'#5fd08a',.8);q([...R.pallets,...V.pallets,...P.pallets,...C.main,...C.docks.flatMap(d=>d.d?[]:d.list),C.car.held],'#d9b400',1.1)
+  for(const m of [...V.cars,C.car]){map.fillStyle='#ff9a2e';map.beginPath();map.arc(m.x,m.z,1.4,0,7);map.fill()}for(const m of B.people){map.fillStyle='#fff';map.beginPath();map.arc(m.x,m.z,.8,0,7);map.fill()}
+  if(time%1<.6)for(const f of cockpit.active){const [x,,z]=troubles[f.key];map.strokeStyle='#ff3b30';map.lineWidth=1.2;map.beginPath();map.arc(x,z,4,0,7);map.stroke()}}
  flowMap()
  map.translate(p.x,p.z);map.rotate(-yaw);map.fillStyle='#ffea00';map.beginPath();map.moveTo(0,-4.52);map.lineTo(3.08,3.12);map.lineTo(0,1.85);map.lineTo(-3.08,3.12);map.fill();map.restore()
 }
@@ -4343,18 +4604,22 @@ function frame(now){
  if(++frames%Math.max(2,governor.every)===1)r.shadowMap.needsUpdate=true
  let dt=Math.min(.08,(now-last)/1000);last=now;time+=dt
  const visitor=!away()&&cam.position.z>-7&&cam.position.z<15?cam.position:null
- inventory.advance(paused?0:dt*rate);landscape.sway(time);weather.follow(cam.position,time);room.update(time);wing.update();insight.update(dt,innerWidth,innerHeight,touched,hud.hidden||tour.on||follow);operate.update(!follow&&!tour.on&&!deck&&!bridge&&!plan);control.update(inventory)
- advanceFleet(paused?0:dt*rate,visitor);updateOrders(fleetTime)
+ inventory.advance(paused?0:dt*rate);landscape.sway(time);weather.follow(cam.position,time);room.update(time);wing.update();insight.update(dt,innerWidth,innerHeight,touched,hud.hidden||tour.on||journey.on||follow||desk.on);operate.update(!follow&&!desk.on&&!tour.on&&!deck&&!bridge&&!plan);control.update(inventory)
+ cockpit.hold();advanceFleet(paused?0:dt*rate,visitor);if(!paused){const ran=Math.min(dt*rate,.1);cockpit.advance(ran,cockpit.clocks.grid);duty.step(ran)}desk.step(dt,paused);blink(time);if(time>wallDue&&cam.position.y>5&&cam.position.z>10&&cam.position.z<64){wallDue=time+2;paintWall(annexScreen.image,cockpit);annexScreen.needsUpdate=true}updateOrders(fleetTime)
  // Say so before the whole plant waits for somebody standing in the lane.
  inLane=visitor&&!paused&&transit.vehicles.some(v=>v.blocked&&Math.hypot(v.x-visitor.x,v.z-visitor.z)<1.8)?inLane+dt:Math.max(0,inLane-dt*.25);if(inLane>6){inLane=-40;toast('Du stehst im Fahrweg der FastBots. Bitte einen Schritt zur Seite gehen.')}
  move(dt)
  if(tracked)focusLoad()
  if(freight)focusFreight()
  if(tour.on){if(!follow||tracked||freight)tour.end();else tour.step(dt)}
+ if(journey.on){if(!follow||tracked||freight)journey.end();else journey.step(dt,paused)}
+ if(fair.armed){fair.step(dt,!paused&&(tour.on||journey.on||duty.on&&desk.on||follow&&!ended));showFair()}
+ if(opening&&frames>3){const h=opening;opening='';openLink(h)}
  animate(fleetTime)
  if(!probed&&scene.environment&&(texturesReady()||frames>200)){probed=1;captureProbes()}
  else if(duePhotos.length&&(turning||frames%8===0))captureProbe(duePhotos.shift())
- cardClock.start();draw(dt);cardClock.stop();showProgress()
+ // Behind the panel of the control room every fourth picture is enough while the annex runs ahead.
+ if(!desk.on||!desk.busy||frames%4===0){cardClock.start();draw(dt);cardClock.stop()}showProgress()
  sound.frame(cam,bots,transit,inventory,fleetTime,steps,paused,follow,!!(keys.KeyW||keys.KeyA||keys.KeyS||keys.KeyD))
  requestAnimationFrame(frame)
 }
@@ -4375,12 +4640,14 @@ prune(scene)
  // refresh() has already done the work and the second look costs nothing.
  const index=new Map(loose.list.map((o,i)=>[o,i]))
  for(const d of dynamic){
+  d.mesh.geometry.boundingSphere||d.mesh.geometry.computeBoundingSphere()
   const n=d.runs.length,total=d.runs.reduce((a,b)=>a+b.n,0)
-  const flat={slot:new Int32Array(n),size:new Int32Array(n),first:new Int32Array(n),at:new Int32Array(n).fill(-1),seen:new Int32Array(n).fill(-1),local:new Float32Array(total*16),color:new Float32Array(total*3)}
+  const flat={slot:new Int32Array(n),size:new Int32Array(n),first:new Int32Array(n),at:new Int32Array(n).fill(-1),seen:new Int32Array(n).fill(-1),reach:new Float32Array(n),local:new Float32Array(total*16),color:new Float32Array(total*3)}
   let first=0
   d.runs.forEach((run,i)=>{
    if(!index.has(run.parent)){index.set(run.parent,loose.list.length);loose.list.push(run.parent)}
    flat.slot[i]=index.get(run.parent);flat.size[i]=run.n;flat.first[i]=first
+   for(let j=0,a=run.local;j<a.length;j+=16)flat.reach[i]=Math.max(flat.reach[i],Math.hypot(a[j+12],a[j+13],a[j+14])+.87*Math.hypot(a[j],a[j+1],a[j+2],a[j+4],a[j+5],a[j+6],a[j+8],a[j+9],a[j+10])*Math.max(1,d.mesh.geometry.boundingSphere?.radius||1)+.3)
    flat.local.set(run.local,first*16);flat.color.set(run.color,first*3);first+=run.n
   })
   d.runs=flat

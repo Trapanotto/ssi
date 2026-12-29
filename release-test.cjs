@@ -19,6 +19,9 @@ const dom=new Map(Array.from(ids,k=>[k,{hidden:false,style:{},classList:dummy}])
 dom.set('map',c2d.createCanvas(640,504))
 function element(){
  const c=c2d.createCanvas(2,2)
+ // Enough of an element for the panels, whose contents are not looked at here.
+ for(const k of ['append','setAttribute','removeAttribute','addEventListener','remove','click','focus','replaceChildren'])c[k]??=()=>{}
+ c.style??={};c.classList??=dummy;c.dataset??={};c.querySelector??=()=>null;c.querySelectorAll??=()=>[]
  Object.defineProperty(c,'data',{get:()=>new Uint8Array(c.getContext('2d').getImageData(0,0,c.width,c.height).data.buffer)})
  return c
 }
@@ -54,5 +57,11 @@ for(const code of ['Digit8','Digit8','F2','F3','F4','KeyT','KeyY','KeyT','KeyE',
  if(code==='KeyE')assert.match(dom.get('place').textContent,/Entladung|Exyz/)
  if(process.env.SAVE&&['F4','Digit2','Digit8'].includes(code))fs.writeFileSync('flowRelease'+code+'.png',canvas.toBuffer('image/png'))
 }
+// The south annex: its stations, both journeys, the control room and the show.
+for(const [code,shiftKey,name] of [['PageUp',false,/AutoStore/],['F1',false,/Quergurt/],['Backspace',false,/Behälter/],['F1',true,/Tourenpuffer/],['F2',true,/Kanallager/],['F3',true,/Case Picking/],['Enter',true],['Enter',true],['KeyT',true],['Escape',false],['F9',true],['Escape',false],['KeyM',true],['KeyW',false],['KeyM',true],['Digit2',false,/FastBots/]]){
+ const event={code,key:/^Key/.test(code)?code[3]:code,shiftKey,preventDefault(){}};onkeydown(event);onkeyup(event);for(let k=0;k<3;k++)scheduled(now+=21)
+ assert.equal(gl.getError(),0,code);if(name)assert.match(dom.get('place').textContent,name)
+}
+console.log('Annex, journeys, control room and show OK')
 console.log('Bundled HTML, controls, map and GPU OK')
 })().catch(e=>{console.error(e);process.exit(1)})

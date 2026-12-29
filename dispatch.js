@@ -1,5 +1,5 @@
 import {finishOf} from './lighting.js'
-import {shell,court} from './plan.js'
+import {shell,court,NORTH} from './plan.js'
 import {gate,dockX} from './outbound.js'
 import {machine} from './machines.js'
 import {surface} from './surfaces.js'
@@ -41,7 +41,7 @@ export function buildDispatch(stock,api,z){
    if(Math.abs(a-z)<2.82)continue
  }
  // The same cladding as on the west side: trapezoidal sheet, dark ribbon glazing, flashings.
- const doors=[89,101,121,133,145,z,227,237,247,257,267],slate=0x374956
+ const doors=[89,101,121,133,145,z,227,237,247,257,267,75-NORTH,85-NORTH,95-NORTH],slate=0x374956
  for(const [y,h] of [[16.87,6.42],[7.193,5.297]]){
    const m=new T.Mesh(new T.PlaneGeometry(shell.length,h),trapezoid(api,h))
    m.rotation.y=pi/2;m.position.set(80.262,y,shell.mid);m.receiveShadow=true;scene.add(m)

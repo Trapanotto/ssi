@@ -1,0 +1,36 @@
+// The control room of the annex: figures match the plant, every fault has its effect and ends, staff and demand count.
+const assert=require('node:assert/strict')
+const load=()=>{const module={exports:{}};eval(require('esbuild').buildSync({stdin:{contents:`export * from './cockpit.js';export {AutoStore} from './autostore.js';export {CasePick} from './depal.js';export {Tours} from './tours.js';export {ToteLine} from './totes.js'`,resolveDir:__dirname},bundle:true,platform:'node',format:'cjs',write:false,logLevel:'error'}).outputFiles[0].text);return module.exports}
+const {Cockpit,Shift,hour,ranks,curve,every,windowS,W,H,AutoStore,ToteLine,CasePick,Tours}=load(),dt=.05
+function plant(which,seed){const grid=new AutoStore(),line=new ToteLine(dt,1150),tours=new Tours(line),pick=new CasePick(line),c=new Cockpit({grid,line,pick,tours,seed});let t=0
+ return {grid,line,c,get t(){return t},run(s,f){for(let n=Math.round(s/dt);n--;){t+=dt;c.hold();if(which!=='line')grid.step(dt,null);if(which!=='grid')line.step();c.advance(dt,t);f?.(t)}}}}
+const parts={
+ // Mean and curve are nothing but the counts of the plant; the picture stays inside its frame.
+ figures(){const p=plant('all'),n=p.c.sources.map(s=>s.count());p.run(1500);const end=p.c.sources.map(s=>s.count())
+  p.c.sources.forEach((s,k)=>{const f=p.c.figures(s);assert.equal(f.sum,end[k]-n[k]);assert(f.now>=0&&f.peak>=f.now);const a=s.list.at(-1),b=s.list.findLast(q=>a.t-q.t>=windowS-1e-6);assert(Math.abs(a.r-(a.n-b.n)*3600/(a.t-b.t))<1e-6);assert(s.list.every((q,i,l)=>!i||q.t>l[i-1].t&&q.n>=l[i-1].n-1e-9),'curve runs backwards '+s.key)
+   const c=curve(s,p.c.clocks[s.clock]);assert(c.path&&c.list.every(q=>c.x(q.t)>=-1e-6&&c.x(q.t)<=W+1e-6&&c.y(q.r)>=0&&c.y(q.r)<=H),'curve outside its frame');const [,v,most]=s.load();assert(v>=0&&(!most||v<=most),s.key+' '+v)})
+  // The tote line may run ahead on its own, its curves go on without a gap.
+  const s=p.c.source('totes'),l=s.list.length;for(let k=0;k<200/dt;k++)p.line.step();p.c.advance(dt,p.t);assert(s.list.length>=l+6&&s.list.every((q,i,l)=>!i||q.t-l[i-1].t<every+1));console.log('Cockpit figures OK: '+p.c.sources.map((s,k)=>s.name+' '+Math.round(p.c.figures(s).mean)).join(', '))},
+ // Staff and demand: fewer ports pick less, closed ports stay closed.
+ staff(){const a=plant('grid'),b=plant('grid');b.c.staff(2,0);assert.equal(b.c.staffed,2);b.run(600);for(const p of b.c.picks)p.open=true;b.c.hold();assert.equal(b.c.picks.filter(p=>p.open).length,2);a.run(600);const [x,y]=[a,b].map(p=>{const n=p.c.source('store').count();p.run(1500);return p.c.source('store').count()-n})
+  assert(y<.55*x&&y>.15*x,[x,y].join());b.c.staff(6,1);assert(b.c.picks.every(p=>p.open));const n=b.c.source('store').count();b.run(1500);assert(b.c.source('store').count()-n>.8*x,'does not recover');console.log('Cockpit staff OK: '+x+' pieces with six ports, '+y+' with two')},
+ demand(){const r=[0,2].map(k=>{const p=plant('grid');p.c.demand(k,0);assert.equal(p.c.load,k);p.run(1800);const n=p.grid.stats.orders;p.run(3600);return p.grid.stats.orders-n});assert(r[1]>1.25*r[0],r.join());console.log('Cockpit demand OK: '+r.join(' or ')+' orders in an hour')},
+ // One hour as shift leader: the books balance, acting pays, it ends by itself and leaves the plant as before.
+ shift(){const r=[0,1].map(act=>{const p=plant('all'),G=new Shift(p.c);p.run(120);G.start(11);assert(G.on&&p.c.random);let n=0,most=0;p.run(hour+5,()=>{G.step(dt);if(!act||n++%100)return;p.c.staff(4,0);for(const f of p.c.active)if(f.age>10&&p.c.repair(f.key,0))G.quick++})
+   assert(!G.on&&G.result&&!p.c.random&&p.c.load===1);const i=G.result.items;assert.equal(G.result.points,Math.round(i.reduce((s,q)=>s+q[2],0)));assert(Math.abs(i[3][1]-(act?4:6))<.05,'port hours '+i[3][1]);return G.result})
+  assert(r[1].points>r[0].points+60&&r[1].stars>=2&&r[0].stars<=1,r.map(q=>q.points).join());assert(ranks[2][0]<r[1].points+25);console.log('Cockpit shift OK: '+r.map(q=>q.points+' points').join(' without, ')+' with interventions')},
+ // Nothing happens by itself unless wanted. Then faults come and go, never more than two at a time.
+ random(){const p=plant('line');p.run(1200);assert.equal(p.c.log.length,0);p.c.random=true;p.c.due=30;let most=0,n=0,was=0;p.run(7200,()=>{const a=p.c.active.length;most=Math.max(most,a);if(a>was)n++;was=a});assert(n>=5&&most<=2,[n,most].join());assert(p.c.log.some(l=>l.text.startsWith('Behoben (Technik)')));console.log('Cockpit random OK: '+n+' faults in two hours')}
+}
+// Every fault: the curve of its station falls, the repair comes by itself and the plant recovers.
+const count=c=>({robots:()=>c.grid.robots.filter(r=>!r.fault).reduce((n,r)=>n,0),pack:()=>c.source('pack').count(),ring:()=>c.source('ring').count(),lift:()=>c.source('rack').count(),arm:()=>c.source('arms').count(),film:()=>c.tours.stats.wrapped})
+for(const [key,side] of [['robots','grid'],['pack','grid'],['ring','grid'],['lift','line'],['arm','line'],['film','line']])parts['fault_'+key]=()=>{
+ const p=plant(side,17),{c}=p;p.run(side==='grid'?2400:600); // the first wave of orders is not a normal level
+ const n=key==='robots'?()=>c.source('store').count():count(c)[key],a0=n();p.run(900);const normal=n()-a0,f=c.faults.find(f=>f.key===key)
+ assert(c.break_(key,p.t)&&!c.break_(key,p.t));p.run(60);const down=key==='robots'?p.grid.robots.filter(r=>r.fault):null;if(down)assert.equal(down.length,6);const still=down?.map(r=>[r.x,r.z]),b=n(),t=p.t,seen=new Set();while(f.on&&p.t-t<900)p.run(1,()=>seen.add(f.phase))
+ const during=(n()-b)/(p.t-t)*900;assert(!f.on,'no end');assert.deepEqual([...seen].filter(Boolean),['Technik unterwegs','Reparatur läuft']);if(down){assert(down.every((r,k)=>r.x!==undefined&&still[k]));assert(p.grid.robots.every(r=>!r.fault))}else assert(during<.12*normal,'fault without effect '+[during,normal].join())
+ const s=c.source(f.near);assert(s.marks.length===1&&s.marks[0].to>s.marks[0].from);p.run(500);const d=n();p.run(900);assert(n()-d>.7*normal,'does not recover '+[n()-d,normal].join());assert.equal(c.log.length,2)
+ // By hand it is over at once.
+ c.break_(key,p.t);p.run(20);assert(c.repair(key,p.t,'vor Ort')&&!f.on&&!c.repair(key,p.t));console.log('Cockpit fault OK: '+f.name+', '+Math.round(during)+' instead of '+normal+' in a quarter of an hour')}
+if(process.argv[2])for(const k of process.argv[2].split(','))parts[k]()
+else{const {spawn}=require('child_process'),jobs=Object.keys(parts);const next=()=>{const k=jobs.shift();if(k)spawn(process.execPath,[__filename,k],{stdio:'inherit'}).on('exit',c=>{if(c)process.exitCode=1;next()})};for(let i=0;i<5;i++)next()}

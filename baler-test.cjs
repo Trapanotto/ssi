@@ -23,3 +23,6 @@ for(let t=0;t<10800;t+=dt){
 console.log(b.rounds,b.made,b.cycles)
 assert(b.rounds>36&&b.made>8,'rounds '+b.rounds+' bales '+b.made)
 console.log(`Cardboard loop OK: ${b.fed} sheets in 3 h, ${b.rounds} trolleys, ${b.made-2} bales, peak ${top.toFixed(2)} m/s`)
+// Somebody stays: a full bale store is emptied all the same.
+for(const d of [10,40]){const b=new M.Baler();let fed=0,still=0,worst=0,most=0;for(let t=0;t<18000;t+=.05){b.step(.05,null);if(b.due(d))b.collect();most=Math.max(most,b.bales.length);if(b.fed!==fed){fed=b.fed;still=0}else worst=Math.max(worst,still+=.05)}assert(b.made>8&&worst<(d>22?900:1500),`visitor at ${d} m: stands ${Math.round(worst)} s, ${b.made} bales`)}
+console.log('Cardboard loop with a visitor who stays OK')

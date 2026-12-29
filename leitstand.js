@@ -3,7 +3,7 @@ import {finishOf} from './lighting.js'
 // Control room: eight operator desks, video wall, sideboards and staff.
 import {mobilePose} from './crew.js'
 export function buildControlRoom(api){
- const {T,scene,daylight,box,tube,glow,group,plane,sign,solid,shadow,employee,texture,round,cube,cyl,paint,timber,K,D,W,S,Y,red,boards,dashboards,sides,rand}=api
+ const {T,scene,daylight,box,tube,glow,group,plane,sign,solid,shadow,employee,texture,round,cube,cyl,paint,timber,K,D,W,S,Y,red,boards,dashboards,annexScreen,sides,rand}=api
  const PI=Math.PI,cloth=0x2b3238,felt=0x53626b,oak=0xc7a679
  const put=(x,y,z,w,h,d,c,r=round,ry=0,rx=0)=>box(x,y,z,w,h,d,c,scene,0,r,paint,rx,ry)
  // Carpet tiles, 50 cm, laid quarter-turned.
@@ -36,7 +36,8 @@ export function buildControlRoom(api){
  box(0,2.36,62.80,39.6,3.0,.07,0x2b353c)
  for(let x=-19.8;x<=19.8;x+=2.2)box(x,2.36,62.755,.02,3.0,.02,0x1b2227)
  for(let x=-18;x<=18;x+=4.5){
-  if(!x)continue
+  // The annex has the place above the door.
+  if(!x){put(0,3.03,62.70,3.08,1.72,.10,K,cube);plane(annexScreen,0,3.03,62.643,3.0,1.65,scene,PI);continue}
   put(x,2.31,62.70,4.24,2.37,.10,K,cube)
   plane(x>0?boards[x/4.5-1]:dashboards[Math.abs(x/4.5)%4],x,2.31,62.643,4.16,2.29,scene,PI)
   for(let i=0;i<3;i++){
@@ -50,9 +51,10 @@ export function buildControlRoom(api){
   if(Math.round(x/4.5)%3===1){put(x+1.1,.95,62.42,.52,.30,.44,0x3a4146);put(x+1.1,1.11,62.42,.46,.03,.36,0x23282c);box(x+1.1,.90,62.19,.3,.02,.1,W)}
  }
  // Wall clock and door in the free centre bay.
- tube(0,3.42,62.74,.62,.05,.62,K,scene,0,PI/2);tube(0,3.42,62.705,.56,.02,.56,W,scene,0,PI/2)
- for(let i=0;i<12;i++){const a=i*PI/6;box(-.235*Math.sin(a),3.42+.235*Math.cos(a),62.69,.012,.05,.006,K,scene,a)}
- const hands=[[.13,.024],[.21,.015]].map(([l,w],i)=>{const g=group(0,3.42,62.686-i*.004);box(0,l/2-.02,0,w,l+.04,.004,K,g);return g});tube(0,3.42,62.68,.035,.012,.035,K,scene,0,PI/2)
+ const late=-1.84
+ tube(late,3.42,62.74,.62,.05,.62,K,scene,0,PI/2);tube(late,3.42,62.705,.56,.02,.56,W,scene,0,PI/2)
+ for(let i=0;i<12;i++){const a=i*PI/6;box(late-.235*Math.sin(a),3.42+.235*Math.cos(a),62.69,.012,.05,.006,K,scene,a)}
+ const hands=[[.13,.024],[.21,.015]].map(([l,w],i)=>{const g=group(late,3.42,62.686-i*.004);box(0,l/2-.02,0,w,l+.04,.004,K,g);return g});tube(late,3.42,62.68,.035,.012,.035,K,scene,0,PI/2)
  box(0,1.09,62.76,1.06,2.18,.09,0x8d989d);box(0,1.07,62.70,.94,2.08,.05,oak,scene,0,cube,timber)
  tube(-.36,1.05,62.65,.022,.14,.022,S,scene,PI/2);sign('KEIN DURCHGANG',0,1.55,62.665,.46,.10,scene,PI,'#f2f2ee','#b5201a')
  const people=[]

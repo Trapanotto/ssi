@@ -315,7 +315,7 @@ export function createPost({r,scene,cam,dynamic,groups,apertures,unpack,fog,calm
    }
   })
  }
- const pastBones=new WeakMap(),at=new T.Vector3()
+ const pastBones=new WeakMap(),at=new T.Vector3(),seen=new T.Frustum(),sight=new T.Matrix4(),body=new T.Sphere(new T.Vector3(),1.5)
  const shown=o=>{for(let p=o;p;p=p.parent)if(!p.visible)return false;return true}
  // Affine product of one parent, starting at k, with n local matrices.
  function multiply(a,k,b,i,out,o,n){
@@ -352,7 +352,7 @@ export function createPost({r,scene,cam,dynamic,groups,apertures,unpack,fog,calm
     const jump=Math.abs(at.x-e.was.elements[12])+Math.abs(at.y-e.was.elements[13])+Math.abs(at.z-e.was.elements[14])
     if(jump<2&&at.distanceToSquared(eye)<reach&&shown(o)){
      if(!e.twin){
-      const twin=e.twin=new T.Mesh(o.geometry,rigid);twin.matrixAutoUpdate=false;twin.frustumCulled=false
+      const twin=e.twin=new T.Mesh(o.geometry,rigid);twin.matrixAutoUpdate=false;twin.frustumCulled=o.frustumCulled
       twin.before=M();twin.onBeforeRender=()=>{rigid.uniforms.previous.value.copy(twin.before);rigid.uniformsNeedUpdate=true};stage.add(twin)
      }
      e.twin.visible=true;e.twin.geometry=o.geometry;e.twin.matrixWorld.copy(o.matrixWorld);e.twin.before.copy(e.was);any++
@@ -360,8 +360,10 @@ export function createPost({r,scene,cam,dynamic,groups,apertures,unpack,fog,calm
    }
    e.next=true
   }
+  seen.setFromProjectionMatrix(sight.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse))
   for(const {o,twin,s} of people){
    twin.visible=o.visible&&!!s.boneTexture&&at.setFromMatrixPosition(o.matrixWorld).distanceToSquared(eye)<2000&&shown(o)
+   if(twin.visible){body.center.copy(at);body.center.y+=.9;twin.visible=seen.intersectsSphere(body)}
    if(!twin.visible)continue
    const old=pastBones.get(s)
    if(!old){twin.visible=false;continue}

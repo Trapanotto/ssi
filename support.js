@@ -2,6 +2,7 @@
 // slow movers, empties, battery charging, workshop, packaging store. Fixtures only; the loads,
 // trucks and people that work here are in annex.js.
 import {finishOf} from './lighting.js'
+import {hall} from './plan.js'
 
 export function buildSupport(api){
  const {T,daylight,scene,box,tube,glow,group,plane,sign,logoPlate,solid,shadow,line,post,fence,pallet,carton,tote,truck,robot,employee,texture,range,round,cube,cyl,paint,timber,paperMat,labelMat,binMat,K,D,W,S,Y,B,red,sides,rand}=api
@@ -214,11 +215,11 @@ export function buildSupport(api){
  const beside=(s,z,room)=>{for(let k=0;k<20;k++)for(const e of sides){const at=z+e*k*.25;if(!api.gates(s).some(g=>Math.abs(g-at)<room))return at}return z}
  for(const s of sides){
   const wx=s*79.62
-  for(const e of sides)box(wx-s*(.19+e*.17),5.75,-50,.03,.09,224,zinc)
-  range(90);for(let z=-160;z<62;z+=1.2)box(wx-s*.19,5.72,z,.34,.02,.05,zinc);range(300)
-  for(const [k,c] of [[.08,K],[.15,0x3b4247],[.22,K],[.29,0x8a4a20]])box(wx-s*k,5.755,-50,.045,.045,223,c)
-  tube(wx-s*.12,6.12,-50,.07,223,.07,0x2f78b0,scene,0,PI/2)
-  for(let v=-158;v<62;v+=20){
+  for(const e of sides)box(wx-s*(.19+e*.17),5.75,hall.mid,.03,.09,hall.length-4,zinc)
+  range(90);for(let z=hall.from+4;z<hall.to-2;z+=1.2)box(wx-s*.19,5.72,z,.34,.02,.05,zinc);range(300)
+  for(const [k,c] of [[.08,K],[.15,0x3b4247],[.22,K],[.29,0x8a4a20]])box(wx-s*k,5.755,hall.mid,.045,.045,hall.length-5,c)
+  tube(wx-s*.12,6.12,hall.mid,.07,hall.length-5,.07,0x2f78b0,scene,0,PI/2)
+  for(let v=hall.from+6;v<hall.to-2;v+=20){
    const z=beside(s,v,2.75)
    box(wx-s*.09,9.9,z,.16,19.6,.16,0xd4d8d8)
    for(const e of [.5,7,14])box(wx-s*.09,e+.6,z,.2,.05,.2,zinc)

@@ -21,3 +21,6 @@ for(let t=0;t<10800;t+=dt){
 }
 assert(b.barsDone>120&&b.swaps>12,`bars ${b.barsDone}, trolleys ${b.swaps}`)
 console.log(`Long goods OK: ${b.barsDone} bars, ${b.cuts} lengths, ${b.taken} layers, ${b.swaps} trolleys in 3 h, peak ${top.toFixed(2)} m/s`)
+// Somebody stays for three hours, close by or some way off: the station still gets its material.
+for(const d of [10,40]){const b=new M.LongGoods();let done=0,still=0,worst=0;for(let t=0;t<10800;t+=dt){b.step(dt,null);if(b.due(d))b.collect();if(b.placed!==done){done=b.placed;still=0}else worst=Math.max(worst,still+=dt)}assert(b.collected>=2&&worst<(d>22?300:900),`visitor at ${d} m: stands ${Math.round(worst)} s, ${b.collected} collections`)}
+console.log('Long goods with a visitor who stays OK')

@@ -61,7 +61,12 @@ export function dockParts({box,tube,glow,group,rigs,range,round,K,D,S,Y,red}){
   })
   return tip=>booms.forEach((b,k)=>{b.position.x=s*(76.72+(k+1)/4*(tip-76.72));b.position.y=-.007*(k+1)})
  }
- return {show,shutter,drive,rollerFloor,slide,nested}
+ // Rear doors of a lorry, shut as soon as the door of the hall is down. Only the closed ones are drawn.
+ function rear(key){
+  const g=group(-80.03,0,0,rigs.get(key)[0]);for(const e of sides){box(0,1.79,e*.62,.05,3.36,1.22,0xc3c8c9,g);for(const q of [.18,.98]){tube(.05,1.79,e*q,.03,3.3,.03,S,g);box(.06,1.05,e*q,.03,.05,.16,K,g)}box(.03,.28,e*.62,.012,.10,1.16,red,g)}
+  return on=>show(g,on)
+ }
+ return {show,shutter,drive,rollerFloor,slide,nested,rear}
 }
 export function buildDocks(api){
  const {F,T,scene,box,group,pallet,carcass,article,employee,range,cube,paperMat,labelMat,W}=api,sides=[-1,1],{show,shutter,drive,rollerFloor,slide,nested}=dockParts(api)
