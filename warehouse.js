@@ -771,6 +771,8 @@ slab.position.z=hall.mid;slab.rotation.x=-PI/2;slab.position.y=.002;slab.receive
 const marking=paint.clone()
 Object.assign(marking,{roughness:.74,metalness:0,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1})
 function line(x,z,w,d,c=Y){box(x,c===W?.009:c===Y?.007:.005,z,w,.003,d,c,scene,0,cube,marking)}
+// The marks are painted in the order they are built. The two walkways come first, crossings lie on top of them.
+for(const s of sides)line(s*59.3,0,2.26,122,0x477774)
 function fence(x,z,w,h=2.4,p=scene,base=0){
  const n=Math.ceil(w/2)
  for(let j=0;j<=n;j++)box(x-w/2+j*w/n,base+h/2,z,.058,h,.06,S,p)
@@ -1408,10 +1410,11 @@ for(const s of sides)for(const z of [-1.7,9.7]){
 }
 // Crossover bridges: the walkway passes above the pallet lines with full load
 // clearance. The stairs can be climbed in the walk-through. One spans the line at
-// z=35, two the merging line of the pallet hall, which would cut off the dock side.
+// z=35. The others climb over the merging lines of the pallet hall, which cut its floor
+// into strips: the middle one leads from the main hall to SSI Exyz.
 const crossovers=[
  {x:59.3,z:35,alongX:false,top:2.85,half:1.15,run:2.95},
- ...[100.62,128.58].map(z=>({x:60,z:z+NORTH,alongX:true,top:3.3,half:1.0,run:3.4})),
+ ...[100.62,108.1,128.58].map(z=>({x:60,z:z+NORTH,alongX:true,top:3.3,half:1.0,run:3.4})),
  // Viewing platform beside the grid of the AutoStore, a little below the robots.
  {x:27.66,z:75.6,alongX:false,top:5.6,half:1.9,run:7.2}
 ]
@@ -1448,16 +1451,16 @@ for(const {x:X,z:Z,alongX,top,half,run} of crossovers){
  }
  for(const e of sides){for(const h of [.55,1.08])put(e*.53,top+h,0,.045,.045,half*2,Y);put(e*.53,top+.07,0,.02,.14,half*2,Y)}
 }
-// Pedestrian crossings where forklifts cut across the green walkway.
-for(const [s,z] of [[1,25],[1,45],[-1,-15],[-1,-25],[-1,-35]]){
+// Pedestrian crossings where forklifts and roll cages cut across the green walkways: the hubs of ancillary.js.
+const truckCrossings=[[1,-15.6],[1,-21.2],[-1,48.7]]
+for(const [s,z] of truckCrossings){
  for(let k=-3;k<=3;k++)line(s*59.3+k*.30,z,.16,2.6,W)
  for(const e of sides){line(s*59.3,z+e*1.62,2.26,.12,Y);sign('◄  STAPLERVERKEHR  ►',s*59.3,.0135,z+e*2.05,1.7,.26,scene,0,'#ffd400','#15191f',-PI/2)}
 }
 for(let x=-54;x<55;x+=2.8)for(let z of [0,4,8])line(x,z,.06,.06,D)
 for(let s of sides){
- line(s*59.3,0,2.26,122,0x477774)
  for(let k of sides)line(s*59.3+k*1.13,0,.091,122,W)
- for(let j=-55;j<60;j+=9)sign('↑',s*59.3,.012,j,.85,.89,scene,0,'transparent','#ffffff',-PI/2)
+ for(let j=-55;j<60;j+=9)if(!truckCrossings.some(([e,z])=>e===s&&Math.abs(z-j)<2.6))sign('↑',s*59.3,.012,j,.85,.89,scene,0,'transparent','#ffffff',-PI/2)
 }
 for(let i=0;i<11;i++){
  const x=-54.6+i*1.049
@@ -1791,7 +1794,7 @@ for(let s of sides){
   }
  }
  for(let z=-59;z<=58;z+=3.1)line(s*71.572,z,.106,1.4,W)
- for(let z of [-32,-1,19,47]){
+ for(let z of s<0?[-32,-1,19]:[-32,-1,19,47]){
   for(let k=-3;k<=3;k++)line(s*59.3,z+k*.386,2.109,.184,W)
  }
 }
@@ -3465,6 +3468,7 @@ function observeFreight(mode){
  let dock=mode==='truck'||mode==='container'||mode==='wrap'||mode==='yard'?mode:null
  const manual=dock==='container'
  if(dock)mode='pallet'
+ if(dock==='yard')inventory.yard.call(t)
  const pool=Array.from(inventory.units).filter(u=>dock?u.l.manual===manual&&!u.returned&&(dock!=='truck'||!u.rma):mode==='pallet'?!u.l.manual&&!u.delivered:mode==='case'?u.l.manual&&!u.delivered:!!u.order&&!u.delivered)
  const cost=u=>{
    if(dock==='wrap')return u.out===undefined?u.state==='get'?120:300:t-u.out<Stock.wrapCut?Math.abs(t-u.out-Stock.wrapStart-6):250
@@ -4025,7 +4029,7 @@ function visit(i){
  if(i===8&&!highView)target=[-52.343,10.215,-2.048,-.234]
  if(i===34&&!cellView)target=[15.4,102.7,.52,-.02]
  if(i===35&&!gateView)target=[68,100.2,-.9,-.02]
- if(i===36&&!laneView)target=[-70,88.5,-1.0,-.05]
+ if(i===36&&!laneView)target=[-70,88.5,.93,-.02]
  if(i===37&&!depalView)target=[-57.2,88.5,-2.4,0]
  if(i===2&&!closeView)target=[-18.097,24.551,.354,-.078]
  const [x,z,a,b]=target
@@ -4072,6 +4076,11 @@ document.querySelector('#parcelStart').onclick=()=>follow1(1)
 // ---- Control room of the annex, F9. A red lamp turns above every machine with a fault.
 const cockpit=new Cockpit({grid:autoStore.store,line:toteLine.line,pick:casePick.pick,tours:tourLanes.tours})
 let wallDue=0
+// Rows of the shift supervisor's tablet.
+function shiftReport(){
+ const l=inventory.lanes.flatMap(l=>l.slots),taken=l.filter(q=>q.u||q.blocked).length/l.length,f=inventory.shipping.active,bad=cockpit.active.length
+ return [['Umschlagplätze belegt',Math.round(100*taken)+' %',taken],['Entnahme APS',Math.round(100*transit.share)+' %',transit.share],['Versand WA 03',f.loaded+' / '+f.booked,f.loaded/Math.max(1,f.booked)],['Offene Störungen',String(bad),Math.min(1,bad/6),bad>0]]
+}
 const duty=new Shift(cockpit),bestKey='ssi-schicht'
 const desk=buildCockpit({document,cockpit,shift:duty,visit:j=>visit(j),store:{get(){try{return localStorage.getItem(bestKey)}catch{return 0}},set(v){try{localStorage.setItem(bestKey,v)}catch{}}},now:()=>cockpit.clocks.grid,extra(d){autoStore.store.step(d,null);toteLine.line.advance(d,{x:0,z:0,dx:0,dz:1,away:true})}})
 function openDesk(on=!desk.on){if(on){if(tour.on)tour.end();if(journey.on)journey.end();if(tracked||freight)stopWatch();welcome.hidden=true;setPlan(false);document.body.classList.remove('menu');keys={};if(document.pointerLockElement)document.exitPointerLock()}desk.toggle(on)}
@@ -4605,7 +4614,7 @@ function frame(now){
  let dt=Math.min(.08,(now-last)/1000);last=now;time+=dt
  const visitor=!away()&&cam.position.z>-7&&cam.position.z<15?cam.position:null
  inventory.advance(paused?0:dt*rate);landscape.sway(time);weather.follow(cam.position,time);room.update(time);wing.update();insight.update(dt,innerWidth,innerHeight,touched,hud.hidden||tour.on||journey.on||follow||desk.on);operate.update(!follow&&!desk.on&&!tour.on&&!deck&&!bridge&&!plan);control.update(inventory)
- cockpit.hold();advanceFleet(paused?0:dt*rate,visitor);if(!paused){const ran=Math.min(dt*rate,.1);cockpit.advance(ran,cockpit.clocks.grid);duty.step(ran)}desk.step(dt,paused);blink(time);if(time>wallDue&&cam.position.y>5&&cam.position.z>10&&cam.position.z<64){wallDue=time+2;paintWall(annexScreen.image,cockpit);annexScreen.needsUpdate=true}updateOrders(fleetTime)
+ cockpit.hold();advanceFleet(paused?0:dt*rate,visitor);if(!paused){const ran=Math.min(dt*rate,.1);cockpit.advance(ran,cockpit.clocks.grid);duty.step(ran)}desk.step(dt,paused);blink(time);if(time>wallDue&&cam.position.y>5&&cam.position.z>10&&cam.position.z<64){wallDue=time+2;paintWall(annexScreen.image,cockpit);annexScreen.needsUpdate=true;room.tell(shiftReport())}updateOrders(fleetTime)
  // Say so before the whole plant waits for somebody standing in the lane.
  inLane=visitor&&!paused&&transit.vehicles.some(v=>v.blocked&&Math.hypot(v.x-visitor.x,v.z-visitor.z)<1.8)?inLane+dt:Math.max(0,inLane-dt*.25);if(inLane>6){inLane=-40;toast('Du stehst im Fahrweg der FastBots. Bitte einen Schritt zur Seite gehen.')}
  move(dt)

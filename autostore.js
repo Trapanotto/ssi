@@ -354,11 +354,10 @@ export class AutoStore{
   for(const r of idle.slice().sort((a,b)=>a.battery-b.battery))if(plugs.length&&(r.battery<.25||r.battery<.55&&idle.length>8)){r.job={charger:plugs.shift()};idle=idle.filter(q=>q!==r)}
   // Then finished bins, otherwise the port comes to a stop.
   for(const p of this.ports)while(p.pickup.length<!!p.done+!!p.work+!!p.arrived){const r=take(...p.out,{port:p});if(!r)break;p.pickup.push(r)}
-  // New bins go to the port with the least work.
+  // New bins go to the port with the least work. If it finds nothing that fits, the next one gets its turn.
   for(const kind of ['pick','fill'])for(;;){
-   const p=this.ports.filter(p=>p.kind===kind&&p.open&&p.tasks.length<(kind==='pick'?7:3)).sort((a,b)=>a.tasks.length-b.tasks.length||a.served-b.served)[0]
-   if(!p)break
-   const n=p.tasks.length;this.assign(p);if(p.tasks.length===n)break
+   const list=this.ports.filter(p=>p.kind===kind&&p.open&&p.tasks.length<(kind==='pick'?7:3)).sort((a,b)=>a.tasks.length-b.tasks.length||a.served-b.served)
+   if(!list.some(p=>{const n=p.tasks.length;this.assign(p);return p.tasks.length>n}))break
   }
   const open=this.ports.map(p=>({p,todo:p.tasks.filter(t=>!t.robot),run:p.tasks.filter(t=>t.robot).length}))
   while(idle.length){

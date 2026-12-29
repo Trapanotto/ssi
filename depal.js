@@ -1,5 +1,5 @@
 // Case picking: two robots take cartons from the pallets of the channel store and put two of them into each
-// tote. Empty totes come from the washing plant of the main hall, above the vehicles, down a lift, past both
+// tote. Empty totes that the shops sent back come out of the fire wall, above the vehicles, down a lift, past both
 // robots, up again and over the aisle into the lift of the tote conveyor (totes.js).
 //
 // Every stack of four totes holds one tote of each class, the heavy articles at the bottom. So the four
@@ -27,10 +27,13 @@ export const pairs=[[-.29,.18],[.29,.18],[-.29,-.18],[.29,-.18]],pair={w:.35,d:.
 export const layerOf=left=>Math.ceil(left/4)-1,spotOf=left=>pairs[(units-left)%4]
 // The gripper hangs .46 m below the wrist. 'size' is the height it is set to, smaller cartons hang higher.
 export const size=.22,rise=.46+size,carry=1.95
+// Seconds between two totes at the hatch at normal demand: base and random share. What a full belt held back is
+// made up for, but no more than half an hour of it.
+export const beat=[5.5,3],owed=1800
 
 export class CasePick{
  constructor(line,seed=11){
-  this.line=line;this.store=new ChannelStore();this.seed=seed;this.dt=line.tick;this.time=0;this.number=0;this.due=0
+  this.line=line;this.store=new ChannelStore();this.seed=seed;this.dt=line.tick;this.time=0;this.number=0;this.due=0;this.pace=1
   this.stats={totes:0,cartons:0,pallets:0,empties:0};this.totes=[];this.last=1
   this.places=places.map((p,k)=>({...p,pallet:null,left:0,called:false,state:'belegt'}));this.belt=[];this.moving=this.going=null;this.empties=5;this.age=0
   this.places.forEach((p,k)=>{const q=this.store.pallet(articles.filter(a=>a.kind===k)[k*2].i);Object.assign(q,{x:p.x,y:base,z:p.z,left:(6*k+line.open.filter(g=>g.ranks.some(r=>r.rank===k)).length+units-1)%units+1});this.store.settle(q);p.pallet=q;p.left=q.left})
@@ -61,8 +64,8 @@ export class CasePick{
   return {id:++this.number,group:g,rank:r.rank,kg:r.kg,robot:r.rank%2,full:false,taken:false,s:0,v:0,a:0}
  }
  flow(){
-  this.due-=this.dt;const l=this.totes
-  if(this.due<=0&&(!l.length||l.at(-1).s>.75)){const t=this.issue();if(t){Object.assign(t,where(0));this.settle(t);l.push(t);this.due=5.5+3*this.rand();this.stats.totes++}}
+  this.due-=this.dt/this.pace;const l=this.totes
+  if(this.due<=0&&(!l.length||l.at(-1).s>.75)){const t=this.issue();if(t){Object.assign(t,where(0));this.settle(t);l.push(t);this.due=Math.max(this.due,-owed)+beat[0]+beat[1]*this.rand();this.stats.totes++}}
   // One belt after the other. A tote stops at its robot until two cartons are in it.
   let ahead=null;for(const t of l){
    let to=t.full||t.s>stopS[t.robot]+.02?total:stopS[t.robot];if(ahead)to=Math.min(to,ahead.s-gap(t,ahead));const d=to-t.s,top=t.s<start[1]?.9:t.s<start[2]?.7:.8
@@ -118,6 +121,8 @@ export class CasePick{
  }
  get pallets(){return [...this.places.map(p=>p.pallet),...this.belt,this.moving,this.going].filter((p,i,l)=>p&&l.indexOf(p)===i)}
  get waits(){return this.places.filter(p=>p.state!=='belegt').length}
+ // Totes that should have started by now.
+ get late(){return Math.floor(Math.max(0,Math.min(owed,-this.due))/(beat[0]+beat[1]/2))}
  step(){
   const dt=this.dt=this.line.dt;this.time+=dt;for(const t of this.totes)this.settle(t);for(const p of this.pallets)this.store.settle(p);this.keep();for(const m of this.arms)if(m.load)for(const k of ['x','y','z','a'])m.load[k+'0']=m.load[k]
   this.store.step(dt);if(dt<1e-9)return;this.flow();this.lives.forEach((l,k)=>{if(!this.arms[k]?.fault)l.next()});this.carry_()
@@ -139,7 +144,7 @@ export function buildDepal(api){
  // ---- Empty totes: hatch in the fire wall, way above the vehicles, lift down.
  {
   const x=wayX,y=over;box(x,y+.20,63.80,1.0,.95,.10,violet);box(x,y+.20,63.74,.74,.62,.012,K);box(x,10.9,63.42,.92,11.4,.76,pale);box(x,5.12,63.42,.98,.16,.82,violet)
-  sign('LEERBEHÄLTER AUS DER WASCHANLAGE',x,6.7,63.03,.86,.10,undefined,PI,label,'#ffffff');for(const s of sides)box(x+s*.46,y+.20,64.20,.10,.95,.12,violet);for(const s of sides)box(x,y+.20+s*.47,64.20,1.02,.10,.12,violet);box(x,y+.20,64.158,.82,.84,.012,K)
+  sign('LEERBEHÄLTER AUS DEN FILIALEN',x,6.7,63.03,.86,.10,undefined,PI,label,'#ffffff');for(const s of sides)box(x+s*.46,y+.20,64.20,.10,.95,.12,violet);for(const s of sides)box(x,y+.20+s*.47,64.20,1.02,.10,.12,violet);box(x,y+.20,64.158,.82,.84,.012,K)
   run(true,x,64.24,mid-.36,.245,y,{high:true});for(const z of [66,71.2,76.4,81.6,87.6,93.6]){for(const s of sides)post(x+s*.42,z,y-.10);box(x,y-.19,z,.94,.09,.09,grey)}
   const w=1.0;for(const s of sides)for(const e of sides){box(x+s*w/2,3.05,mid+e*w/2,.09,6.1,.09,violet);box(x+s*w/2,.012,mid+e*w/2,.24,.024,.24,D)}for(const h of [.35,2.0,3.9,6.05])for(const s of sides){if(h!==.35||s<0)box(x+s*w/2,h,mid,.07,.07,w,violet);box(x,h,mid+s*w/2,w,.07,.07,violet)}
   box(x,3.2,mid+w/2,w-.1,5.6,.008,0xa9c2cc,undefined,0,cube,api.glass);box(x-w/2,3.2,mid,.008,5.6,w-.1,0xa9c2cc,undefined,0,cube,api.glass);box(x+w/2,3.55,mid,.008,4.9,w-.1,0xa9c2cc,undefined,0,cube,api.glass)

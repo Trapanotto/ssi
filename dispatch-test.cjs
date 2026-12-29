@@ -59,3 +59,8 @@ for(let n=0;n<50000;n++){
 }
 console.log({checks,tours,locked,minGap,peak,orders:requests.size,loaded:stored.size,retained,containers,queueSamples:aborted})
 assert(tours>=10&&locked>1000&&retained>6000&&containers<32&&stored.size>100&&aborted>0)
+// The six aisles share one way to the dock. Each load gets a time slot at the junction, so with orders waiting in
+// every aisle more than two a minute get through.
+{const full=new S.Inventory(),run=h=>{for(let i=0;i<h*72000;i++){for(const l of full.lanes)l.next=Math.min(l.next,full.time);full.advance(.05)}}
+ run(1);const before=full.stats.shipped;run(1.5);const rate=(full.stats.shipped-before)/1.5
+ assert(rate>120,'only '+rate+' shipments an hour');console.log('Dock limit OK',rate.toFixed(0),'shipments an hour')}

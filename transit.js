@@ -44,7 +44,7 @@ function crossings(){
 const bounds=crossings()
 export class Transit {
  constructor(t){
-  this.vehicles=Array.from({length:lanes*3},(_,id)=>({id,offset:offset(id),peers:[]}))
+  this.vehicles=Array.from({length:lanes*3},(_,id)=>({id,offset:offset(id),peers:[]}));this.minute=[]
   for(const a of this.vehicles)for(const b of this.vehicles){
     const di=Math.floor(b.id/3)-Math.floor(a.id/3)
     const table=bounds.get(di*8+(b.id%3)-(a.id%3))
@@ -64,13 +64,21 @@ export class Transit {
   return Math.min(t,Math.max(transferIn,s+1.15*Math.max(0,s-transferOut)))
  }
  step(dt,person){
+  const from=this.time,asked=dt
   while(dt>1e-9){
     const h=Math.min(dtMax,dt)
     this.tick(h,person)
     dt-=h
   }
+  this.note(asked,this.time-from)
   return this.time
  }
+ // The last minute in parts of a second: how long the plant should have run and how long it has.
+ note(asked,ran){
+  const l=this.minute;if(l.length&&l.at(-1)[0]<1){l.at(-1)[0]+=asked;l.at(-1)[1]+=ran}else l.push([asked,ran])
+  if(l.length>60)l.shift()
+ }
+ get share(){const sum=k=>this.minute.reduce((n,q)=>n+q[k],0);return sum(0)?sum(1)/sum(0):1}
  tick(h,person){
   let limit=Infinity
   for(const a of this.vehicles){

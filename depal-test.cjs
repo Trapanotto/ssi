@@ -48,15 +48,19 @@ const parts={
  long(){const {S,e,d}=run(3,null,true);assert(S.stock>560&&S.stock<760,'stock '+S.stock);for(let k=0;k<4;k++)assert(C.articles.filter(a=>a.kind===k).some(a=>S.count(a.i)>3));assert(e.lorries>=4);console.log(`Channel store long OK: ${e.stored} in, ${e.retrieved} out, stock ${S.stock}, ${e.lorries} lorries, ${d.pallets} pallets emptied`)}
 }
 // Half a day each with other orders, a visitor who stands and looks, and a wrapper that fails now and then: the chain
-// never comes to rest, no pile grows, pallets behind the palletizer keep their distance.
+// never comes to rest, no pile grows, pallets behind the palletizer keep their distance. Lorries stand at the gates
+// while they are unloaded, and the pallets of the first hour leave the store before those that came later.
 const views=[null,[16.5,97.5,1,0],[-54,90.5,-.3,1],[-42,92,-1,.2]]
 for(const [k,hours] of [[0,12],[1,6],[2,6],[3,6]])parts['days'+k]=()=>{
- const line=new T.ToteLine(dt,1150);if(k)line.seed=2027+k*7919;const tours=new Tours(line),q=new D.CasePick(line,k?11+k*104729:11),v=views[k%4];let last=q.stats.cartons,sorted=line.stats.sorted,least=1e9,high=0,film=0
+ const line=new T.ToteLine(dt,1150);if(k)line.seed=2027+k*7919;const tours=new Tours(line),q=new D.CasePick(line,k?11+k*104729:11),v=views[k%4];let last=q.stats.cartons,sorted=line.stats.sorted,least=1e9,high=0,film=0,gate=0,looks=0
+ const S=q.store,first=new Set(S.cells.flatMap(c=>c.pallets))
  for(let i=1;i<=hours*3600/dt;i++){
   if(v)line.eye={x:v[0],z:v[1],dx:v[2],dz:v[3]};if(k>2)tours.wrapper.fault=i*dt%5000>4300;line.step()
-  if(i%20===0){high=Math.max(high,q.empties);for(const s of line.sides){const l=[...s.exit,tours.start].filter(p=>p&&Math.abs(p.z-s.z)<.5).sort((a,b)=>a.x-b.x);l.forEach((p,n)=>{if(n)assert(p.x-l[n-1].x>1.2,'pallets in each other behind the palletizer '+[p.x,l[n-1].x])})}film=Math.max(film,line.sides.reduce((n,s)=>n+s.exit.length,0))}
+  if(i%20===0){high=Math.max(high,q.empties);for(const s of line.sides){const l=[...s.exit,tours.start].filter(p=>p&&Math.abs(p.z-s.z)<.5).sort((a,b)=>a.x-b.x);l.forEach((p,n)=>{if(n)assert(p.x-l[n-1].x>1.2,'pallets in each other behind the palletizer '+[p.x,l[n-1].x])})}film=Math.max(film,line.sides.reduce((n,s)=>n+s.exit.length,0));for(const d of S.docks){looks++;if(d.d===0&&d.list.some(p=>p.s<0))gate++}}
   if(i%(1200/dt)===0){const n=q.stats.cartons-last;least=Math.min(least,n);assert(n>(k>2?0:120),'stands still after '+(i*dt/3600).toFixed(1)+' h: '+q.places.map(p=>p.state+' '+p.pallet?.left)+', belt '+q.belt.map(p=>p.kind)+', robots '+q.arms.map(m=>m.state)+', magazines '+line.sides.map(s=>s.n));last=q.stats.cartons}
  }
- assert(high<=D.stackMax,'stack of empty pallets '+high);console.log(`Case picking days OK: ${hours} h, ${Math.round((line.stats.sorted-sorted)/hours)} totes/h, at least ${least} cartons in 20 min, up to ${high} empty pallets`)}
+ const rate=Math.round((line.stats.sorted-sorted)/hours),old=S.cells.reduce((n,c)=>n+c.pallets.filter(p=>first.has(p)).length,0)
+ assert(high<=D.stackMax,'stack of empty pallets '+high);assert(rate>=500,'only '+rate+' totes/h');assert(gate>.35*looks,'lorry at the gate '+gate/looks);assert(old<(hours>6?520:590),old+' of the first '+first.size+' pallets are still there')
+ console.log(`Case picking days OK: ${hours} h, ${rate} totes/h, at least ${least} cartons in 20 min, up to ${high} empty pallets, a lorry at each gate ${Math.round(100*gate/looks)} % of the time, ${old} of ${first.size} first pallets left`)}
 if(process.argv[2])parts[process.argv[2]]()
 else{const {spawn}=require('child_process');for(const p of Object.keys(parts))spawn(process.execPath,[__filename,p],{stdio:'inherit'}).on('exit',c=>{if(c)process.exitCode=1})}

@@ -38,6 +38,8 @@ for(const d of doors){
  const g=d.gate(d.back+L.shut+1);assert(g.door===0&&d.tip(d.back)<79,'door closes on the belt')
  console.log('Door',d.z,d.count,'cartons per lorry, longest queue',most,'turn',turn.toFixed(1))
 }
+// Line 3 serves both doors in turn: the lorries leave with the same load, 23 walls of cartons and next to full.
+assert(doors[0].count===doors[1].count&&doors[0].count>.97*23*L.perWall&&doors[0].count<=23*L.perWall,doors.map(d=>d.count).join(' and ')+' cartons per lorry')
 // Pallets out: distance on the line, no movement of the trailer while one is on the way.
 const P=F.palletDoor();let near=9,top=0
 {const rows=[];for(let b=0;b<9;b++)for(let k=0;k<3;k++)rows.push([k,P.opened+P.starts[k]-P.opened+96*b])

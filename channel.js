@@ -1,7 +1,8 @@
 // Channel store for pallets, modelled on SSI Lift&Run: a carriage on two floor rails with twin masts and no
 // rail above. Its lifting platform carries an Orbiter, a flat shuttle that drives below the pallets of a
 // channel, lifts one and brings it out. 16 channels on either side of the aisle, four levels, eight pallets
-// deep. A channel holds one article, last in, first out.
+// deep. A channel holds one article, last in, first out. The one filled first is emptied first and down to its
+// last pallet, so that none of them stays for ever.
 // Lorries with a roller floor deliver at WE 18 and WE 19. Their pallets lie across the way of travel, a
 // turntable puts them lengthwise for the channels. depal.js calls pallets, they leave on the other side.
 //
@@ -23,7 +24,7 @@ const PI=Math.PI,ease=u=>u*u*u*(u*(u*6-15)+10)
 export class ChannelStore{
  constructor(seed=7){
   this.seed=seed;this.dt=.05;this.time=0;this.number=0;this.stats={stored:0,retrieved:0,lorries:0}
-  this.cells=[];for(const side of [-1,1])for(let l=0;l<levels;l++)for(let i=0;i<rows;i++)this.cells.push({k:this.cells.length,side,l,i,z:chanZ(i),y:levelY(l),article:null,pallets:[],booked:0})
+  this.cells=[];for(const side of [-1,1])for(let l=0;l<levels;l++)for(let i=0;i<rows;i++)this.cells.push({k:this.cells.length,side,l,i,z:chanZ(i),y:levelY(l),article:null,pallets:[],booked:0,since:0,closed:false})
   this.version=0;this.target=720
   // Four channels per article, filled to a different degree, some of them empty.
   const order=this.cells.map(c=>c.k);for(let i=order.length-1;i>0;i--){const j=Math.floor(this.rand()*(i+1));[order[i],order[j]]=[order[j],order[i]]}
@@ -62,7 +63,8 @@ export class ChannelStore{
   for(;;){
    while(q.list.some(p=>p.s<.55))yield
    q.state='Tor schliesst';yield* this.over(3,u=>{q.bridge=1-u});yield* this.over(5,u=>{q.door=1-u});q.state='Lastwagen fährt ab';yield* this.over(12,u=>{q.d=u});this.stats.lorries++;q.state='Tor geschlossen';yield* this.wait(25)
-   while(q.list.length>3||this.main.length>16)yield
+   // The next one docks as soon as its line has room. It then stands there and is unloaded bit by bit.
+   while(q.list.length>6)yield
    this.fill(q,perLorry);q.state='Lastwagen dockt an';yield* this.over(14,u=>{q.d=1-u});q.state='Tor öffnet';yield* this.over(5,u=>{q.door=u});yield* this.over(3,u=>{q.bridge=u});q.state='Entladung'
   }
  }
@@ -107,20 +109,25 @@ export class ChannelStore{
  settleAt(p,x,m){p.x=x;p.z=m.z;p.y=m.y}
  // A call for a pallet of one class: the article with the largest stock, out of its emptiest channel.
  call(kind){const all=articles.filter(a=>a.kind===kind).map(a=>a.i),near=this.calls.map(c=>c.article);const a=all.filter(a=>!near.includes(a)).sort((p,q)=>this.count(q)-this.count(p))[0]??all[0];const o={kind,article:a};this.calls.push(o);return o}
- room(a){const c=this.cells.filter(c=>c.article===a&&c.pallets.length+c.booked<deep).sort((p,q)=>q.pallets.length-p.pallets.length)[0];return c||this.cells.filter(c=>!c.pallets.length&&!c.booked).sort((p,q)=>Math.abs(p.z-crossZ)+3*p.l-Math.abs(q.z-crossZ)-3*q.l)[0]}
+ // New pallets join the youngest channel of their article until it has been full once. After that it only gives,
+ // unless there is no empty channel left.
+ room(a){
+  const l=this.cells.filter(c=>c.article===a&&c.pallets.length+c.booked<deep).sort((p,q)=>q.since-p.since)
+  return l.find(c=>!c.closed)??this.cells.filter(c=>!c.pallets.length&&!c.booked).sort((p,q)=>Math.abs(p.z-crossZ)+3*p.l-Math.abs(q.z-crossZ)-3*q.l)[0]??l[0]
+ }
  *driving(m){
   const low=base
   for(;;){
    const o=this.calls[0];if(o&&!this.cells.some(c=>c.article===o.article&&c.pallets.length))o.article=articles.filter(a=>a.kind===o.kind).sort((p,q)=>this.count(q.i)-this.count(p.i))[0].i
-   const c=o&&this.cells.filter(c=>c.article===o.article&&c.pallets.length).sort((p,q)=>p.pallets.length-q.pallets.length)[0],p=this.entry,q=p?.there&&this.stock<this.target?this.room(p.article):null
+   const c=o&&this.cells.filter(c=>c.article===o.article&&c.pallets.length).sort((p,q)=>p.since-q.since||p.pallets.length-q.pallets.length)[0],p=this.entry,q=p?.there&&this.stock<this.target?this.room(p.article):null
    if(q&&(!o||!this.last)){// Store
     this.last='in';q.article=p.article;q.booked++;m.state='Fährt zur Übernahme';yield* this.travel(m,crossZ,low);m.state='Übernimmt '+articles[p.article].name;yield* this.take(m,inX,()=>{p.there=false;return p});this.entry=null
-    m.state='Lagert ein: Kanal '+this.label(q);yield* this.travel(m,q.z,q.y);yield* this.put(m,cellX(q.side,deep-1-q.pallets.length),p=>{p.a=0;q.pallets.push(p);q.booked--;this.version++;this.stats.stored++})
+    m.state='Lagert ein: Kanal '+this.label(q);yield* this.travel(m,q.z,q.y);yield* this.put(m,cellX(q.side,deep-1-q.pallets.length),p=>{p.a=0;if(!q.pallets.length)q.since=this.time;q.pallets.push(p);q.booked--;if(q.pallets.length===deep)q.closed=true;this.version++;this.stats.stored++})
    }else if(c){// Retrieve
-    this.last=null;m.state='Lagert aus: Kanal '+this.label(c);yield* this.travel(m,c.z,c.y);const n=c.pallets.length;yield* this.take(m,cellX(c.side,deep-n),()=>{const p=c.pallets.pop();this.version++;if(!c.pallets.length&&!c.booked)c.article=null;return p})
+    this.last=null;m.state='Lagert aus: Kanal '+this.label(c);yield* this.travel(m,c.z,c.y);const n=c.pallets.length;yield* this.take(m,cellX(c.side,deep-n),()=>{const p=c.pallets.pop();this.version++;c.closed=true;if(!c.pallets.length&&!c.booked){c.article=null;c.closed=false}return p})
     m.state='Fährt zur Abgabe';yield* this.travel(m,crossZ,low);while(this.leaving)yield
     m.state='Gibt ab';yield* this.put(m,outX,p=>{this.leaving=p;p.kind=o.kind;p.ready=true;this.calls.shift();this.stats.retrieved++})
-   }else{this.last=null;m.state=this.stock>=this.target?'Lager voll':'Bereit';yield}
+   }else{this.last=null;m.state=this.stock>=this.target?'Sollbestand erreicht':'Bereit';yield}
   }
  }
  label(c){return (c.side<0?'L':'R')+String(c.i+1).padStart(2,'0')+'-'+(c.l+1)}

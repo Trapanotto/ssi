@@ -25,7 +25,7 @@ for(const [x,z] of [[-67.75,63.15],[-67.75,70.75],[-64,70.75],[-70,116.75],[60,7
 }
 let stops=0
 for(let j=0;j<14400;j++){
- inventory.advance(.05)
+ inventory.yard.call(inventory.time);inventory.advance(.05)
  moving[0](inventory.time)
  for(const p of placed){
    const r=p.roller.position.y,y=p.chain.position.y

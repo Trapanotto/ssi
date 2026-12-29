@@ -4,6 +4,7 @@ const load=()=>{const module={exports:{}};eval(require('esbuild').buildSync({std
 const {Cockpit,Shift,hour,ranks,curve,every,windowS,W,H,AutoStore,ToteLine,CasePick,Tours}=load(),dt=.05
 function plant(which,seed){const grid=new AutoStore(),line=new ToteLine(dt,1150),tours=new Tours(line),pick=new CasePick(line),c=new Cockpit({grid,line,pick,tours,seed});let t=0
  return {grid,line,c,get t(){return t},run(s,f){for(let n=Math.round(s/dt);n--;){t+=dt;c.hold();if(which!=='line')grid.step(dt,null);if(which!=='grid')line.step();c.advance(dt,t);f?.(t)}}}}
+const totesIn=(p,s)=>{const n=p.line.stats.sorted;p.run(s);return p.line.stats.sorted-n}
 const parts={
  // Mean and curve are nothing but the counts of the plant; the picture stays inside its frame.
  figures(){const p=plant('all'),n=p.c.sources.map(s=>s.count());p.run(1500);const end=p.c.sources.map(s=>s.count())
@@ -13,8 +14,11 @@ const parts={
   const s=p.c.source('totes'),l=s.list.length;for(let k=0;k<200/dt;k++)p.line.step();p.c.advance(dt,p.t);assert(s.list.length>=l+6&&s.list.every((q,i,l)=>!i||q.t-l[i-1].t<every+1));console.log('Cockpit figures OK: '+p.c.sources.map((s,k)=>s.name+' '+Math.round(p.c.figures(s).mean)).join(', '))},
  // Staff and demand: fewer ports pick less, closed ports stay closed.
  staff(){const a=plant('grid'),b=plant('grid');b.c.staff(2,0);assert.equal(b.c.staffed,2);b.run(600);for(const p of b.c.picks)p.open=true;b.c.hold();assert.equal(b.c.picks.filter(p=>p.open).length,2);a.run(600);const [x,y]=[a,b].map(p=>{const n=p.c.source('store').count();p.run(1500);return p.c.source('store').count()-n})
-  assert(y<.55*x&&y>.15*x,[x,y].join());b.c.staff(6,1);assert(b.c.picks.every(p=>p.open));const n=b.c.source('store').count();b.run(1500);assert(b.c.source('store').count()-n>.8*x,'does not recover');console.log('Cockpit staff OK: '+x+' pieces with six ports, '+y+' with two')},
+  assert(y<.62*x&&y>.15*x,[x,y].join());b.c.staff(6,1);assert(b.c.picks.every(p=>p.open));const n=b.c.source('store').count();b.run(1500);assert(b.c.source('store').count()-n>.8*x,'does not recover');console.log('Cockpit staff OK: '+x+' pieces with six ports, '+y+' with two')},
  demand(){const r=[0,2].map(k=>{const p=plant('grid');p.c.demand(k,0);assert.equal(p.c.load,k);p.run(1800);const n=p.grid.stats.orders;p.run(3600);return p.grid.stats.orders-n});assert(r[1]>1.25*r[0],r.join());console.log('Cockpit demand OK: '+r.join(' or ')+' orders in an hour')},
+ // Demand counts for the shops too. What the robots cannot do any more is shown as a backlog and worked off later.
+ pallets(){const [a,b]=[0,2].map(k=>{const p=plant('line');p.c.demand(k,0);p.run(900);return {p,n:totesIn(p,3600)}}),behind=p=>p.c.behind(p.c.source('arms'));assert(b.n>1.5*a.n&&a.n>310&&a.n<370,[a.n,b.n].join());assert.equal(behind(a.p),'');b.p.run(1800);const most=b.p.c.pick.late;assert(most>15&&behind(b.p)==='Rückstand '+most+' Behälter',behind(b.p)+' '+most)
+  b.p.c.demand(0,0);assert.equal(b.p.c.pick.late,most);b.p.run(2400);assert.equal(b.p.c.pick.late,0);console.log('Cockpit pallets OK: '+a.n+' or '+b.n+' totes in an hour, backlog of '+most+' worked off')},
  // One hour as shift leader: the books balance, acting pays, it ends by itself and leaves the plant as before.
  shift(){const r=[0,1].map(act=>{const p=plant('all'),G=new Shift(p.c);p.run(120);G.start(11);assert(G.on&&p.c.random);let n=0,most=0;p.run(hour+5,()=>{G.step(dt);if(!act||n++%100)return;p.c.staff(4,0);for(const f of p.c.active)if(f.age>10&&p.c.repair(f.key,0))G.quick++})
    assert(!G.on&&G.result&&!p.c.random&&p.c.load===1);const i=G.result.items;assert.equal(G.result.points,Math.round(i.reduce((s,q)=>s+q[2],0)));assert(Math.abs(i[3][1]-(act?4:6))<.05,'port hours '+i[3][1]);return G.result})

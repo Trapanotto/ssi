@@ -30,7 +30,8 @@ export function stroll(pts,s){
 // ---- Cartons
 export const size=[.55,.264,.379],perRow=6,rows=7,perWall=perRow*rows
 const rowPitch=.386,wallPitch=.556,firstWall=93.07,ground=.092
-export const boxPeriod=4320,pause=192,cycle=3.8,placed=2.55
+// One lorry in 58 patterns of 96 seconds: an even number, because line 3 changes the door with every pattern.
+export const boxPeriod=58*96,pause=192,cycle=3.8,placed=2.55
 export const beltHome=78.1,beltGap=.62
 // Resting place of carton c in the trailer: rows from the floor up, in turns from both sides.
 export function berth(c){

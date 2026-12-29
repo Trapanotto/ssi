@@ -1,9 +1,12 @@
-// Control room for the south annex: the throughput of every station over the last two hours, and what the
-// person on duty can do about it: how many ports are staffed, how many orders come in, faults and
-// their repair. All figures are counted in the running plant, all faults stop the real machine.
+// Control room for the south annex: the throughput of every station over the last two hours, what it is behind
+// with, and what the person on duty can do about it: how many ports are staffed, how many orders come in, faults
+// and their repair. All figures are counted in the running plant, all faults stop the real machine.
 import {CLOCK} from './plan.js'
 import {buildStudy} from './whatif.js'
-export const every=30,windowS=600,keep=240,loads=[['Ruhig',320],['Normal',640],['Spitze',1200]]
+import {beat} from './depal.js'
+// Demand: order lines per hour for the AutoStore and the time between two totes for the shops, compared with normal.
+export const every=30,windowS=600,keep=240,loads=[['Ruhig',320,1.5],['Normal',640,1],['Spitze',1200,.8]]
+const totesPerHour=k=>Math.round(3600/loads[k][2]/(beat[0]+beat[1]/2)/10)*10
 const num=n=>Math.round(n).toLocaleString('de-CH'),stamp=t=>{const m=Math.floor((CLOCK+t)/60)%1440;return String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0')}
 
 export class Cockpit{
@@ -12,14 +15,15 @@ export class Cockpit{
   Object.assign(this,{grid,line,pick,tours,seed});const wall=grid.wall,pack=wall.line,sort=wall.sorter,S=pick.store
   this.clocks={grid:0,line:0};this.from=line.clock;this.since=grid.clock;this.log=[];this.shut=new Set();this.random=false;this.due=900;this.pause=null;this.version=0
   this.picks=grid.ports.filter(p=>p.kind==='pick')
-  const src=(key,name,unit,clock,count,load,to)=>({key,name,unit,clock,count,load,to,list:[{t:0,n:count(),r:null}],marks:[],n0:count()})
+  // late: what should have been started by now and waits, with its unit. Less than ten is the usual up and down.
+  const src=(key,name,unit,clock,count,load,to,late)=>({key,name,unit,clock,count,load,to,late,list:[{t:0,n:count(),r:null}],marks:[],n0:count()})
   this.sources=[
-   src('store','AutoStore','Stück','grid',()=>grid.stats.units,()=>['Ports besetzt',this.picks.filter(p=>p.open).length,this.picks.length],30),
+   src('store','AutoStore','Stück','grid',()=>grid.stats.units,()=>['Ports besetzt',this.picks.filter(p=>p.open).length,this.picks.length],30,()=>[grid.due,'Aufträge']),
    src('pack','Packlinie 5','Pakete','grid',()=>pack.stats.parcels,()=>['Aufträge zum Packen',grid.orders.filter(o=>!o.open&&!o.packer).length,null],32),
    src('ring','Quergurtsorter','Pakete','grid',()=>sort.stats.sorted,()=>['Volle Rutschen',sort.full,sort.chutes.length],33),
    src('cages','Verladung WA 14/15','Rollbehälter','grid',()=>sort.stats.shipped+sort.docks.reduce((n,q)=>n+q.cages.filter(c=>c.n).length,0),()=>['Warten vor den Toren',sort.docks.reduce((n,q)=>n+q.places.filter(p=>p.n!==null).length,0),16],33),
-   src('rack','Kanallager','Paletten','line',()=>S.stats.stored+S.stats.retrieved,()=>['Plätze belegt',S.stock,1024],36),
-   src('arms','Case Picking','Kartons','line',()=>pick.stats.cartons,()=>['Behälter unterwegs',pick.totes.length,null],37),
+   src('rack','Kanallager','Bewegungen','line',()=>S.stats.stored+S.stats.retrieved,()=>['Plätze belegt',S.stock,1024],36),
+   src('arms','Case Picking','Kartons','line',()=>pick.stats.cartons,()=>['Behälter unterwegs',pick.totes.length,null],37,()=>[pick.late,'Behälter']),
    src('totes','Behältersorter','Behälter','line',()=>line.stats.sorted,()=>['Sequenzpuffer',line.stored,20],34),
    src('tours','Tourenpuffer','Paletten','line',()=>tours.stats.stored,()=>['Paletten in den Bahnen',tours.lanes.reduce((n,l)=>n+l.pallets.length,0),tours.lanes.length*18],35)]
   const fault=(key,name,at,near,what,set)=>({key,name,at,near,what,set,on:false,phase:'',left:0,since:0})
@@ -34,11 +38,12 @@ export class Cockpit{
  }
  rand(){this.seed=this.seed*16807%2147483647;return this.seed/2147483647}
  source(key){return this.sources.find(s=>s.key===key)}
+ behind(s){const [n,what]=s.late?.()??[0];return n<10?'':'Rückstand '+num(n)+' '+what}
  say(now,text,tone='ok'){this.log.unshift({t:now,text,tone});this.log.length=Math.min(this.log.length,30);this.version++}
  get staffed(){return this.picks.length-this.shut.size}
  staff(n,now=0){n=Math.max(1,Math.min(this.picks.length,n));if(n===this.staffed)return;while(this.staffed>n){const p=this.picks.findLast(p=>!this.shut.has(p));this.shut.add(p);p.open=false}while(this.staffed<n){const p=this.picks.find(p=>this.shut.has(p));this.shut.delete(p);p.open=true}this.say(now,n+' von '+this.picks.length+' Ports besetzt')}
  get load(){return loads.findIndex(l=>l[1]===this.grid.lines)}
- demand(k,now=0){if(loads[k][1]===this.grid.lines)return;this.grid.lines=loads[k][1];this.say(now,'Auftragslage: '+loads[k][0]+', '+loads[k][1]+' Positionen je Stunde')}
+ demand(k,now=0){if(loads[k][1]===this.grid.lines)return;this.grid.lines=loads[k][1];this.pick.pace=loads[k][2];this.say(now,'Auftragslage: '+loads[k][0]+', '+loads[k][1]+' Positionen und '+totesPerHour(k)+' Behälter je Stunde')}
  // ---- Faults: reported, somebody is sent, the repair takes its time.
  break_(key,now=0){
   const f=this.faults.find(f=>f.key===key);if(!f||f.on)return false
@@ -88,11 +93,11 @@ export function buildCockpit({document,cockpit:M,shift:G,visit,now,extra,store})
   q.big.textContent=pin?num(pin.r):f.now===null?'–':num(f.now);q.unit.textContent=s.unit+' je Stunde'+(pin?' um '+stamp(pin.t+shift):'')
   const bands=s.marks.map(m=>{const a=Math.max(0,c.x(m.from)),b=Math.min(W,c.x(m.to??t));return b>0?'<rect class="down" x="'+a.toFixed(1)+'" y="0" width="'+Math.max(1.5,b-a).toFixed(1)+'" height="'+H+'"/>':''}).join('')
   q.plot.innerHTML='<svg viewBox="0 0 '+W+' '+H+'" preserveAspectRatio="none" role="img" aria-label="'+esc(s.name)+': Verlauf der letzten '+Math.round(c.span/60)+' Minuten"><line class="grid" x1="0" x2="'+W+'" y1="'+c.y(c.top)+'" y2="'+c.y(c.top)+'"/><line class="grid" x1="0" x2="'+W+'" y1="'+c.y(c.top/2)+'" y2="'+c.y(c.top/2)+'"/>'+bands+'<path class="area" d="'+c.area+'"/><path class="curve" d="'+c.path+'"/><line class="base" x1="0" x2="'+W+'" y1="'+H+'" y2="'+H+'"/>'+(pin?'<line class="pin" x1="'+c.x(pin.t)+'" x2="'+c.x(pin.t)+'" y1="0" y2="'+H+'"/>':'')+'</svg><i>'+num(c.top)+'</i>'+(c.path?'':'<em>Erste Werte nach zwei Minuten</em>')+'<u>−'+Math.round(c.span/60)+' min</u><u class="r">jetzt</u>'
-  q.foot.innerHTML='<span>'+label+'<b>'+num(n)+(most?' / '+num(most):'')+'</b></span>'+(bad.length?'<strong>⚠ '+esc(bad[0].phase)+'</strong>':'')
+  const late=M.behind(s);q.foot.innerHTML='<span>'+label+'<b>'+num(n)+(most?' / '+num(most):'')+'</b></span>'+(late?'<strong>'+late+'</strong>':'')+(bad.length?'<strong>⚠ '+esc(bad[0].phase)+'</strong>':'')
   q.e.className=bad.length?'bad':''
  }
  function list(){
-  const n=v=>v===null?'–':num(v);return '<table><thead><tr><th>Station</th><th>Einheit</th><th>jetzt /h</th><th>Mittel /h</th><th>Spitze /h</th><th>Summe</th><th>Bestand</th></tr></thead><tbody>'+M.sources.map(s=>{const f=M.figures(s),[l,a,b]=s.load();return '<tr><th>'+esc(s.name)+'</th><td>'+s.unit+'</td><td>'+n(f.now)+'</td><td>'+n(f.mean)+'</td><td>'+n(f.peak)+'</td><td>'+n(f.sum)+'</td><td>'+l+' '+num(a)+(b?' / '+num(b):'')+'</td></tr>'}).join('')+'</tbody></table>'
+  const n=v=>v===null?'–':num(v);return '<table><thead><tr><th>Station</th><th>Einheit</th><th>jetzt /h</th><th>Mittel /h</th><th>Spitze /h</th><th>Summe</th><th>Bestand</th></tr></thead><tbody>'+M.sources.map(s=>{const f=M.figures(s),[l,a,b]=s.load(),late=M.behind(s);return '<tr><th>'+esc(s.name)+'</th><td>'+s.unit+'</td><td>'+n(f.now)+'</td><td>'+n(f.mean)+'</td><td>'+n(f.peak)+'</td><td>'+n(f.sum)+'</td><td>'+l+' '+num(a)+(b?' / '+num(b):'')+(late?' · '+late:'')+'</td></tr>'}).join('')+'</tbody></table>'
  }
  // ---- The game: a bar while it runs, a card with the result afterwards.
  const clockOf=s=>Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0'),stars=n=>'★'.repeat(n)+'☆'.repeat(3-n)
@@ -123,8 +128,8 @@ export function buildCockpit({document,cockpit:M,shift:G,visit,now,extra,store})
 }
 
 // ---- One hour as shift leader. The orders come in as planned, faults come as they like. Goods that leave count,
-// staffed ports and quick repairs cost. Points to compare: about 200 with six ports and no intervention, 275 with
-// quick repairs, 340 with four ports, 350 when the ports follow the orders with the delay of the plant.
+// staffed ports and quick repairs cost. Points to compare: about 190 with six ports and no intervention, 280 with
+// quick repairs, 325 with five ports, 350 with three or four.
 export const hour=3600,waves=[[0,1],[480,2],[1500,0],[2520,2],[3300,1]],price={parcel:1,pallet:8,cage:3,port:.8,quick:5},ranks=[[250,'Schicht im Griff'],[310,'Starke Schicht'],[340,'Schicht des Jahres']]
 export class Shift{
  constructor(M){this.M=M;this.on=false;this.result=null}
@@ -154,5 +159,5 @@ export function paintWall(canvas,M){
   u.fillStyle=bad?'#5a1f25':'#1b3546';u.fillRect(x,y,W1,H1);u.font='20px Arial';u.fillStyle='#b0cbd8';u.fillText((bad?'⚠ ':'')+s.name,x+16,y+32);u.font='bold 38px Arial';u.fillStyle='#fff';u.fillText(f.now===null?'–':num(f.now),x+16,y+74)
   u.strokeStyle='#ffffff30';u.lineWidth=1.5;u.beginPath();u.moveTo(x+16,Y(H));u.lineTo(x+W1-16,Y(H));u.stroke();if(c.list.length>1){u.strokeStyle='#ffdf00';u.lineWidth=3.5;u.lineJoin='round';u.beginPath();c.list.forEach((q,i)=>u[i?'lineTo':'moveTo'](X(c.x(q.t)),Y(c.y(q.r))));u.stroke()}
  })
- const l=M.active,y=h-90;u.fillStyle=l.length?'#b3261e':'#148577';u.fillRect(26,y,w-52,64);u.fillStyle='#fff';u.font='bold 28px Arial';u.fillText(l.length?'⚠ '+l.map(f=>f.name+': '+f.phase).join('   ·   '):'Keine Störung   ·   '+M.staffed+' von '+M.picks.length+' Ports besetzt',46,y+42,w-92)
+ const l=M.active,late=M.sources.map(s=>M.behind(s)).filter(Boolean),y=h-90;u.fillStyle=l.length?'#b3261e':'#148577';u.fillRect(26,y,w-52,64);u.fillStyle='#fff';u.font='bold 28px Arial';u.fillText(l.length?'⚠ '+l.map(f=>f.name+': '+f.phase).join('   ·   '):[...(late.length?[]:['Keine Störung']),M.staffed+' von '+M.picks.length+' Ports besetzt',...late].join('   ·   '),46,y+42,w-92)
 }

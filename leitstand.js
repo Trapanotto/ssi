@@ -125,12 +125,15 @@ export function buildControlRoom(api){
  const leader=mobilePose(employee(chief,2,'office'),false)
  const tablet=group(0,1.12,-.375,chief);tablet.rotation.x=.72
  box(0,0,0,.255,.012,.185,K,tablet,0,round);
- const report=texture(512,352,(u,w,h)=>{
+ const report=texture(512,352,()=>{})
+ // Rows of the running plant: name, figure, length of the bar, true for a warning.
+ const tell=rows=>{
+  const u=report.image.getContext('2d'),w=512,h=352
   u.fillStyle='#0c1c2b';u.fillRect(0,0,w,h);u.fillStyle='#ffe000';u.fillRect(0,0,w,7)
   u.fillStyle='#f2f6f8';u.font='bold 30px Arial';u.fillText('WAMAS  /  Schicht',22,46)
-  const rows=[['Wareneingang','98 %',.98],['Entnahme APS','94 %',.94],['Versand WA','87 %',.87],['Offene Störungen','2',.12]]
-  rows.forEach(([n,v,f],i)=>{const y=92+i*64;u.fillStyle='#b9c8d2';u.font='22px Arial';u.fillText(n,22,y);u.fillStyle='#fff';u.fillText(v,430,y);u.fillStyle='#24394b';u.fillRect(22,y+10,468,13);u.fillStyle=i===3?'#f0a63a':'#3ccfb4';u.fillRect(22,y+10,468*f,13)})
- })
+  rows.forEach(([n,v,f,bad],i)=>{const y=92+i*64;u.fillStyle='#b9c8d2';u.font='22px Arial';u.fillText(n,22,y);u.fillStyle='#fff';u.textAlign='right';u.fillText(v,490,y);u.textAlign='left';u.fillStyle='#24394b';u.fillRect(22,y+10,468,13);u.fillStyle=bad?'#f0a63a':'#3ccfb4';u.fillRect(22,y+10,468*f,13)})
+  report.needsUpdate=true
+ }
  const face=group(0,.0072,0,tablet);face.rotation.x=-PI/2;plane(report,0,0,0,.232,.160,face,0)
  // Whiteboard and pinned layouts at the west wall, filing cabinets opposite.
  box(-20.84,1.75,55.4,.04,1.3,2.6,W);for(const e of sides){box(-20.82,1.75+e*.65,55.4,.05,.03,2.6,S);box(-20.82,1.75,55.4+e*1.3,.05,1.3,.03,S)}
@@ -150,7 +153,7 @@ export function buildControlRoom(api){
  for(const s of sides)for(let i=0;i<62;i++)box(s*(1.7+i*.31),1.42,50.972,.17,.05,.004,0xe9edee)
  const pots=[[-19.9,52.0],[19.9,61.3],[-19.9,61.4]]
  for(const [x,z] of pots){put(x,.21,z,.42,.42,.42,0x3b4448);box(x,.415,z,.36,.02,.36,0x2a1f16);solid(x,z,.44,.44)}
- return {pots:pots.map(([x,z])=>[x,z+LOFT[1]]),update(t){
+ return {pots:pots.map(([x,z])=>[x,z+LOFT[1]]),tell,update(t){
   const now=t+CLOCK+clock.shift;hands[0].rotation.z=now/43200*2*PI;hands[1].rotation.z=now/3600*2*PI
   for(const {pose,model,phase,habit} of people){
    // Everyone works at their own rhythm: typing, using the mouse, leaning back.

@@ -62,7 +62,7 @@ export function buildRouteTrain(api){
    sign(k?'LEERGUT':'NACHSCHUB',q.x,.62,q.z+out*.337,.70,.13,scene,n?PI:0,'#274f78','#ffffff');solid(q.x,q.z,2.05,.74);shadow(q.x,q.z,2.6,1.4)
   })
   const [a,b]=pair,mid=(a.x+b.x)/2,px=mid,pz=a.z
-  tube(px,1.03,pz,.06,2.06,.06,dark);box(px,.008,pz,.24,.016,.24,steel);for(const e of sides)for(const f of sides)tube(px+e*.085,.02,pz+f*.085,.022,.014,.022,dark);box(px,2.32,pz,.74,.52,.05,blue,scene,0,round);for(const s of [0,PI]){const e=s?-1:1;sign('H',px-.22*e,2.37,pz+e*.028,.22,.26,scene,s,'#ffd400','#1d2a34');sign('ROUTENZUG',px+.12*e,2.45,pz+e*.028,.40,.09,scene,s,'#274f78','#ffffff');sign(n?'Konfektionierung':'Nachschub',px+.12*e,2.33,pz+e*.028,.40,.08,scene,s,'#274f78','#ffffff');sign('Takt 2 min',px+.12*e,2.21,pz+e*.028,.40,.07,scene,s,'#274f78','#ffd400')}
+  tube(px,1.03,pz,.06,2.06,.06,dark);box(px,.008,pz,.24,.016,.24,steel);for(const e of sides)for(const f of sides)tube(px+e*.085,.02,pz+f*.085,.022,.014,.022,dark);box(px,2.32,pz,.74,.52,.05,blue,scene,0,round);for(const s of [0,PI]){const e=s?-1:1;sign('H',px-.22*e,2.37,pz+e*.028,.22,.26,scene,s,'#ffd400','#1d2a34');sign('ROUTENZUG',px+.12*e,2.45,pz+e*.028,.40,.09,scene,s,'#274f78','#ffffff');sign(n?'Konfektionierung':'Nachschub',px+.12*e,2.33,pz+e*.028,.40,.08,scene,s,'#274f78','#ffffff');sign('Takt 80 s',px+.12*e,2.21,pz+e*.028,.40,.07,scene,s,'#274f78','#ffd400')}
   // Flow rack behind the person: a tote goes in on one lane and comes out on the other.
   const rz=a.z+out*RACK,cz=rz+out*.98,cover=n?0x274f78:0x5b6670
   for(const lane of sides){range(60);for(let i=0;i<9;i++)tube(mid+lane*.47,DECK-.03,rz+out*(-.27+i*.075),.05,.70,.05,S,scene,PI/2);range(300);for(const e of sides)box(mid+lane*.47+e*.37,DECK-.02,rz+out*.45,.03,.08,1.5,steel)}

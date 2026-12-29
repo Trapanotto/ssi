@@ -1,4 +1,4 @@
-// Cardboard loop: flattened cartons slide from the repacking place into a trolley. One
+// Cardboard loop: flattened cartons that the shops sent back slide into a trolley. One
 // person swaps the trolleys, feeds the vertical baler, ties the bale and sets it aside.
 // Every sheet is counted from the chute to the bale.
 import {mobilePose,gait} from './crew.js'
@@ -134,7 +134,7 @@ export function buildBaler(api){
  range(260);const top=[-12.6,3.74],end=[chuteEnd,1.20],len=Math.hypot(top[0]-end[0],top[1]-end[1]),tilt=Math.atan2(top[1]-end[1],end[0]-top[0])
  {const g=group(cx,(top[1]+end[1])/2,(top[0]+end[0])/2);g.rotation.x=tilt;box(0,-.02,0,1.80,.03,len,0xc3c9cb,g,0,cube,metal);for(const e of [-1,0,1])box(e*.91,.11,0,.03,.27,len,e?green:0xc3c9cb,g,0,cube,e?undefined:metal);for(let i=0;i<7;i++)box(0,-.065,-len/2+.4+i*(len-.8)/6,1.84,.06,.05,grey,g)}
  for(const z of [-12.2,-10.3,-8.4]){const y=top[1]+(z-top[0])/(end[0]-top[0])*(end[1]-top[1])-.10;for(const e of sides){box(cx+e*.98,y/2,z,.07,y,.07,grey);box(cx+e*.98,.008,z,.18,.016,.18,D);solid(cx+e*.98,z,.16,.16)}box(cx,y-.03,z,2.02,.07,.06,grey);if(y>1.9)box(cx,.45,z,1.90,.05,.05,grey)}
- for(const e of sides){box(cx+e*1.06,2.35,-13.2+1.0,.05,.05,1.2,Y)}sign('KARTONAGEN  ·  WE 09',cx,3.35,-11.92,1.7,.20,undefined,0,'#ffd400','#14181b')
+ for(const e of sides){box(cx+e*1.06,2.35,-13.2+1.0,.05,.05,1.2,Y)}sign('KARTONAGEN AUS DEN FILIALEN',cx,3.35,-11.92,1.7,.20,undefined,0,'#ffd400','#14181b')
  // Diverter flap at the top of the lanes, moved by a small cylinder.
  const flap=group(cx,top[1]-.30,top[0]+.85);box(0,.02,.36,.02,.20,.74,Y,flap);tube(0,.0,0,.05,.26,.05,S,flap)
  // Places for the trolleys.

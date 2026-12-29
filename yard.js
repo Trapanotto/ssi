@@ -2,6 +2,8 @@
 // reversing lorry share the manoeuvring area under a mutual exclusion lock.
 export const RMA=63.15
 const PI=Math.PI
+// Time between two return lorries. They share the first aisle with WE 01, which would get no turn otherwise.
+export const pause=600
 // The lorry reverses 83 m at walking pace.
 export const reverseTime=66
 // Return pallet: unloaded, identified, moved to the corner, across and into the check.
@@ -56,6 +58,8 @@ export class Yard{
    this.load=u;this.mode='arrive';this.request=t
    u.yard=this;u.start=Infinity;u.ready=Infinity;u.hold=13;u.rma=true
  }
+ // Somebody wants to watch a delivery: the next lorry comes at once.
+ call(t){if(this.mode==='clear')this.next=Math.min(this.next,t)}
  get picking(){return this.mode==='unloading'}
  get safe(){return this.progress>=reverseTime&&this.open>=1&&this.bridge>=1}
  get moving(){return this.mode==='reverse'||this.mode==='depart'}
@@ -75,7 +79,7 @@ export class Yard{
        this.progress=reverseTime;this.mode='secured';this.docked=t;this.reserved=false
      }else if(this.progress<=0){
        this.progress=0;this.mode='clear';this.completed++
-       this.next=t+31;this.load=null;this.reserved=false
+       this.next=t+pause;this.load=null;this.reserved=false
      }
    }
    if(this.mode==='secured'){

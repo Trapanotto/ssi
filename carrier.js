@@ -121,7 +121,7 @@ export function buildCarrier(api){
  // Drive with motor above the last buffer lane, cabinet with screen, sign.
  box(46.9,4.95,12.6,.5,.26,.34,navy,scene,0,round);tube(47.2,4.95,12.25,.20,.36,.20,0x5b6468,scene,PI/2)
  {const x=36.4,z=6.9;box(x,.95,z,.62,1.9,.42,0xd8dbda,scene,0,round);box(x,.05,z,.60,.10,.40,K);glow(x+.2,1.97,z,.06,.12,.06,0x35d07a)
-  plane(texture(256,160,u=>{u.fillStyle='#10212f';u.fillRect(0,0,256,160);u.fillStyle='#ffe000';u.font='bold 20px Arial';u.fillText('TASCHENSORTER',14,30);u.fillStyle='#d9e6ee';u.font='16px Arial';['Umlauf        '+count+' Träger','Leistung    '+Math.round(speed/pitch*3600)+' / h','Puffer           5 Bahnen','Störungen         0'].forEach((t,i)=>u.fillText(t,14,62+i*26))}),x,1.42,z+.216,.44,.275)
+  plane(texture(256,160,u=>{u.fillStyle='#10212f';u.fillRect(0,0,256,160);u.fillStyle='#ffe000';u.font='bold 20px Arial';u.fillText('TASCHENSORTER',14,30);u.fillStyle='#d9e6ee';u.font='16px Arial';['Umlauf        '+count+' Träger','Leistung    '+Math.round(speed/pitch*3600*2/GROUP)+' / h','Puffer           5 Bahnen','Störungen         0'].forEach((t,i)=>u.fillText(t,14,62+i*26))}),x,1.42,z+.216,.44,.275)
   logoPlate(x,1.74,z+.216,.36,scene,0);solid(x,z,.7,.5);shadow(x,z,1.3,1.1)}
  for(const s of sides)sign('TASCHENSORTER',41.72,5.36,16.3+s*4.0,3.2,.42,scene,s>0?0:PI,'#fff000','#171b1f')
  for(const x of [40.3,43.1])for(const z of [12.35,20.25])box(x,5.22,z,.05,.30,.05,steel)

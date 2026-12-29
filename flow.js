@@ -71,7 +71,9 @@ export function returnPhase(o,q){
  if(q<emptyEnd(o.i))return 'Wiederbefüllen'
  return 'Wiederbefüllt · zurück zu Flexi'
 }
-export const discharge=i=>i%lines===3?35:i%2===0?25:45
+// Lines 1 and 2 have a parcel door each. Line 3 sends the cartons of one pattern here and those of the next one
+// there, so both lorries leave full. Line 4 builds pallets.
+const discharge=(i,n)=>i%lines===3?35:(i%lines===2?Math.floor(n/8)+Math.floor(i/lines)+1:i)%2?45:25
 // Small consignments of the third packing line leave the sorter over four chutes.
 export const chuteZ=[23.2,21.6,20,18.4],chuteX=62
 export const chuteOf=(i,n,slot)=>i%lines===2&&slot%4===0?mod(Math.floor(i/lines)+slot/4+Math.floor(n/8),4):-1
@@ -117,7 +119,8 @@ function planLine(k){
   if(!item.terminal)continue
   const t=4*j
   const inspect=item.count===3&&row===(k+1)%3?8:item.count===2&&item.slot===k%4?4:0
-  const wait=Math.max(0,(prev?.out??-Infinity)+4-t,byCell[row]+12-t)
+  // Only the palletising robots of line 4 need 12 seconds between two cartons.
+  const wait=Math.max(0,(prev?.out??-Infinity)+4-t,k===3?byCell[row]+12-t:0)
   const out=t+wait+inspect
   const c=Math.max(t+8,prev?.d??-Infinity)
   const b=Math.max(t+6.5,prev?.c??-Infinity)
@@ -141,9 +144,9 @@ export const packingTicket=(i,n)=>plans[i%lines].input[mod(3*n+Math.floor(i/line
 const palletDelay=i=>packingTicket(i,7).delay
 // While the trailer at one parcel door is exchanged, the sorter sends its cartons to the other.
 const sorted=(i,n)=>{const {part,count,lag}=lineItem(i,n);return arrival(i,n)+sortTime(i)+lag+packingTicket(i,n-part+count-1).delay}
-const opened={25:2400+pause,45:240+pause}
+const opened={25:240+boxPeriod/2+pause,45:240+pause}
 function doorOf(i,n){
- const door=discharge(i);if(door===35)return door
+ const door=discharge(i,n);if(door===35)return door
  return mod(sorted(i,n)+(47.8-door+24)/speed-opened[door],boxPeriod)>=boxPeriod-pause?70-door:door
 }
 const bays={}

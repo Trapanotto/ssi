@@ -3,10 +3,13 @@
 const assert=require('node:assert/strict')
 const out=(()=>{const m={exports:{}};new Function('module','exports','require',require('esbuild').buildSync({stdin:{contents:"export * from './ancillary.js'",resolveDir:process.cwd()},platform:'node',bundle:true,format:'cjs',write:false}).outputFiles[0].text)(m,m.exports,require);return m.exports})()
 // Half a day from other starting times: vehicles and people never hold each other up for good.
+// The stock of totes holds and no finished tour is left standing.
 const half=start=>{
- const b=new out.Ancillary(),since=new Map();let worst=0,lids=99
- for(let k=0;k<12*36000;k++){b.step(.1,start+k*.1);for(const m of b.movers){if(!m.blocked){since.delete(m);continue}if(!since.has(m))since.set(m,b.time);const w=b.time-since.get(m);if(w>worst)worst=w;assert(w<300,m.name+' waits for ever for '+m.blocker+' after '+(b.time/3600).toFixed(1)+' h')}lids=Math.min(lids,...b.magazine)}
- assert(lids>0,'packing line without lids');assert(b.repaired>80&&b.deliveries>60);console.log('Supporting areas half a day OK from '+start+': longest wait '+Math.round(worst)+' s, at least '+lids+' lids')
+ const b=new out.Ancillary(),since=new Map(),full=new Map(),stock=[];let worst=0,lids=99,left=0
+ for(let k=0;k<12*36000;k++){b.step(.1,start+k*.1);for(const m of b.movers){if(!m.blocked){since.delete(m);continue}if(!since.has(m))since.set(m,b.time);const w=b.time-since.get(m);if(w>worst)worst=w;assert(w<300,m.name+' waits for ever for '+m.blocker+' after '+(b.time/3600).toFixed(1)+' h')}lids=Math.min(lids,...b.magazine)
+  if(k%600===0){let n=b.pickers.reduce((s,p)=>s+p.totes,0);for(const l of b.loads)n+=l.totes;stock.push(n);for(const l of b.lanes){if(!l.ready)full.delete(l);else if(!full.has(l))full.set(l,b.time);else left=Math.max(left,b.time-full.get(l))}}}
+ const [first,last]=[stock.slice(0,60),stock.slice(-60)].map(l=>Math.max(...l));assert(last>.88*first,'totes get lost: '+first+' at first, '+last+' after half a day');assert(left<3.5*3600,'a finished tour waits for '+(left/3600).toFixed(1)+' h');assert(b.picked>12*98,'only '+Math.round(b.picked/12)+' totes per hour')
+ assert(lids>0,'packing line without lids');assert(b.repaired>80&&b.deliveries>60);console.log('Supporting areas half a day OK from '+start+': longest wait '+Math.round(worst)+' s, at least '+lids+' lids, '+Math.round(b.picked/12)+' totes per hour, stock '+first+' to '+last+', tours wait '+Math.round(left/60)+' min at most')
 }
 if(process.argv[2]){half(+process.argv[2]);process.exit()}
 if(!process.env.MINUTES&&require.main===module)for(const start of [5000,333,1000])require('node:child_process').spawn(process.execPath,[__filename,start],{stdio:'inherit'}).on('exit',code=>{if(code)process.exitCode=1})

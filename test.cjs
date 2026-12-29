@@ -174,6 +174,27 @@ yaw=-Math.PI/2
 for(let j=0;j<234;j++)move(1/60)
 assert(!deck&&cam.position.y<1.8)
 console.log('Gallery ascent and descent OK')
+// The bridges over the lines can be crossed on foot both ways.
+for(const c of crossovers.slice(0,4))for(const s of sides){
+ const off=c.half+c.run+.7,from=[c.x-(c.alongX?s*off:0),c.z-(c.alongX?0:s*off)];bridge=null;deck=false;cam.position.set(from[0],1.67,from[1]);assert(free(...from),'Foot of the bridge at '+from)
+ yaw=c.alongX?-s*Math.PI/2:s>0?Math.PI:0;keys={KeyW:true};let top=0;for(let k=0;k<60*3.6;k++){move(1/60);top=Math.max(top,cam.position.y)}
+ const way=c.alongX?cam.position.x-from[0]:cam.position.z-from[1];assert(top>c.top+1.6&&way*s>2*off-.5&&!bridge&&cam.position.y<1.8,'Bridge '+[c.x,c.z,s]+': '+[top,way,cam.position.y])
+}
+keys={};console.log('Bridges over the lines OK')
+// From the main hall everybody gets on foot to every station inside the building, over the bridges where lines
+// cut the floor. Cells of 10 cm, closed where a fixture leaves no room for a person.
+{
+ const D=.1,x0=-78.2,z0=hall.from+.6,nx=1565,nz=Math.round((hall.to-.6-z0)/D)+1,shut=new Uint8Array(nx*nz),X=i=>x0+i*D,Z=j=>z0+j*D,I=x=>Math.round((x-x0)/D),J=z=>Math.round((z-z0)/D)
+ for(let j=0;j<nz;j++)for(let i=0;i<nx;i++){const x=X(i),z=Z(j);if(Math.abs(x)>78.19||z<hall.from+.62||z>hall.to-.62||x>53&&x<stairFoot+.2&&z>8.24&&z<10.96&&!(x>stairFoot-.6&&z>=8.73&&z<=10.47))shut[j*nx+i]=1}
+ for(const [a,b,w,d] of blocks)for(let j=Math.max(0,J(b-d/2-.21));j<=Math.min(nz-1,J(b+d/2+.21));j++)for(let i=Math.max(0,I(a-w/2-.21));i<=Math.min(nx-1,I(a+w/2+.21));i++)if(Math.abs(X(i)-a)<w/2+.21&&Math.abs(Z(j)-b)<d/2+.21)shut[j*nx+i]=1
+ const near=(x,z)=>{let best=-1,far=1e9;for(let b=-6;b<=6;b++)for(let a=-6;a<=6;a++){const i=I(x)+a,j=J(z)+b;if(i>=0&&j>=0&&i<nx&&j<nz&&!shut[j*nx+i]&&a*a+b*b<far){far=a*a+b*b;best=j*nx+i}}return best}
+ const seen=new Uint8Array(nx*nz),feet=crossovers.map(c=>[-1,1].map(s=>near(c.x+(c.alongX?s*(c.half+c.run+.35):0),c.z+(c.alongX?0:s*(c.half+c.run+.35)))))
+ const flood=k=>{if(k<0||seen[k])return;const l=[k];seen[k]=1;while(l.length){const k=l.pop(),i=k%nx;for(const m of [i?k-1:-1,i<nx-1?k+1:-1,k-nx,k+nx])if(m>=0&&m<seen.length&&!shut[m]&&!seen[m]){seen[m]=1;l.push(m)}}}
+ flood(near(...spots[1]));for(let more=true;more;){more=false;for(const [a,b] of feet)for(const [p,q] of [[a,b],[b,a]])if(p>=0&&q>=0&&seen[p]&&!seen[q]){flood(q);more=true}}
+ const missed=spots.map(([x,z],i)=>[i,x,z]).filter(([i,x,z])=>Math.abs(x)<78&&!seen[near(x,z)]);assert.deepEqual(missed,[],'cannot be reached on foot')
+ let room=0,cut=0;for(let k=0;k<seen.length;k++)if(!shut[k]){room++;if(!seen[k])cut++}
+ assert(cut*D*D<1800,'islands of '+Math.round(cut*D*D)+' m²');console.log('Every station can be reached on foot, '+Math.round((1-cut/room)*100)+' % of the floor')
+}
 // Exercise the same pooled objects and the live tracking controls throughout both routes.
 for(const key of ['KeyT','KeyN']){
  const before=fleetTime
@@ -423,8 +444,11 @@ assert(workforce.length>=31)
  const fixed=blocks.filter(([x,z,w,d])=>!(Math.abs(x+47.257)<.1&&Math.abs(z-13.41)<.1)&&!(Math.abs(x-14.6)<.1&&Math.abs(z-53.9)<.1))
  // Only the fixtures near a circle are compared: cells of 4 m, each with everything that reaches within 2 m of it.
  const cells=new Map(),near=(x,z)=>{const i=Math.floor(x/4),j=Math.floor(z/4),key=i*4096+j;let l=cells.get(key);if(!l)cells.set(key,l=fixed.filter(([a,b,w,d])=>Math.abs(i*4+2-a)<=w/2+4&&Math.abs(j*4+2-b)<=d/2+4));return l}
+ // Vehicles cut across the green walkways only where the floor says so.
+ const was=new Map();let cuts=0
  for(let k=0;k<15000;k++){
   annex.step(.1,A.fleet+.1,null)
+  for(const m of A.movers){const x=was.get(m);was.set(m,m.x);if(m.kind==='walk'||x===undefined)continue;for(const s of sides)if((x-s*59.3)*(m.x-s*59.3)<0&&Math.abs(m.z)<61){cuts++;assert(truckCrossings.some(([e,z])=>e===s&&Math.abs(z-m.z)<1.3),m.name+' crosses the walkway at '+[m.x,m.z].map(v=>v.toFixed(1)))}}
   if(k%20===0)annex.view(2,cam.position)
   if(k%3===0)for(const m of A.movers)for(const [x,z,r] of m.circles())for(const [a,b,w,d] of (assert(r<2),near(x,z))){
    if(Math.abs(x-a)>w/2+r||Math.abs(z-b)>d/2+r)continue
@@ -432,7 +456,7 @@ assert(workforce.length>=31)
   }
  }
  assert.deepEqual([...hits],[])
- assert(A.shipped>0&&A.repaired>1)
+ assert(A.shipped>0&&A.repaired>1&&cuts>15,cuts+' crossings')
  console.log('Supporting areas: free ways, models for',A.loads.size,'loads OK')
 }
 require('./verify-static.cjs')(scene,F,T,assert)

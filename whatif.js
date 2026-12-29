@@ -34,7 +34,7 @@ export class Study{
 export function buildStudy({document,box,ports,blocked}){
  const M=new Study(),make=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e}
  let chosen=ports,at=null
- const head=make('div','ask'),title=make('h3','','Wie viele Roboter braucht der AutoStore?'),seg=make('div','seg'),go=make('button','go'),plot=make('div','plan'),grid=make('table'),say=make('p'),note=make('small','','Volllast, je Punkt 40 simulierte Minuten nach 10 Minuten Anlauf. Einzelne Läufe streuen um einige Prozent.')
+ const head=make('div','ask'),title=make('h3','','Wie viele Roboter braucht der AutoStore?'),seg=make('div','seg'),go=make('button','go'),plot=make('div','plan'),grid=make('table'),say=make('p'),note=make('small','','Volllast, je Punkt 40 simulierte Minuten nach 10 Minuten Anlauf. Einzelne Läufe streuen um einige Prozent. Im Dauerbetrieb sind es rund 5 % weniger, weil die Roboter zwischendurch laden.')
  const keys=Array.from({length:ports},(_,k)=>{const e=make('button','',String(k+1));e.type='button';e.setAttribute?.('aria-label',(k+1)+' besetzte Ports');e.onclick=()=>{chosen=k+1;at=null;if(M.job)M.start(chosen);draw()};seg.append?.(e);return e})
  go.type='button';go.onclick=()=>{if(M.job)M.stop();else M.start(chosen);draw()}
  head.append?.(title,make('span','','Besetzte Ports'),seg,go);box?.append?.(head,plot,say,grid,note)

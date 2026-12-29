@@ -25,8 +25,10 @@ for(const b of [59.4,78,93,108,124,140,156,178,192,202,214,230,246,262,278,284.6
 let clearance=1e4,moving=1e4,poles=1e4,distance=1e4,slip=0,wraps=0
 const seen=new Map(),scanned=new Set(),held=new Set(),back=new Set(),sent=new Set()
 let last
+// Somebody keeps asking for the next lorry, so many of them come and go within the hour.
 for(let n=0;n<64000;n++){
  const t=182+n*.05
+ y.call(t)
  s.advance(t-s.time)
  const a=Y.lorry(y.progress)
  if(y.moving)strict(y.reserved&&!y.bridge&&!y.open,'Dock not clear')
@@ -83,4 +85,7 @@ console.log({clearance,moving,poles,distance,slip,wraps,arrivals:seen.size,resto
 strict(clearance>.15&&moving>1&&poles>.09&&distance>.1&&slip<.0001)
 strict(s.stats.restored===back.size&&back.size>=6&&sent.size>=3&&y.completed>5&&y.waits>=3&&wraps>18)
 strict.equal(S.wrapper(S.wrapEnd).turns,6)
+// Left alone, the yard gives way to WE 01: both supply the first aisle all day long.
+{const q=new S.Inventory(),own=new Set(),rma=new Set();for(let k=0;k<14400;k++){q.advance(1);for(const u of q.units)if(u.l.i===0&&Number.isFinite(u.start)&&u.start>3600)(u.rma?rma:own).add(u)}
+ console.log('First aisle per hour: WE 01 '+(own.size/3).toFixed(1)+', R01 '+(rma.size/3).toFixed(1)+', shipped '+(q.stats.shipped/4).toFixed(1));strict(own.size/3>9&&rma.size/3>4,'WE 01 or R01 without a turn')}
 strict(S.wrapper(S.wrapEnd).height+.205>1.185&&S.wrapper(S.wrapStart).height-.205<.075)

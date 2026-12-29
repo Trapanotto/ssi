@@ -57,11 +57,12 @@ function run(a,hours,each){
 const report=(name,a,h,extra='')=>console.log(`AutoStore ${name} OK: ${Math.round(a.stats.delivered/h)} bins/h at the ports, ${Math.round(a.stats.digs/h)} moved aside, ${Math.round(a.stats.units/h)} pieces/h, ${a.stats.orders} orders, ${a.stats.filled} filled${extra}`)
 
 const parts={
- // Normal day: the wall never runs full, a wave of orders is ready before the next one comes.
+ // Normal day: the wall never runs full, a wave of orders is ready before the next one comes. Every port takes its
+ // share of the work, otherwise an order waits longer for its last piece.
  normal(){
   const a=new M.AutoStore();let oldest=0;run(a,2,t=>{if(Math.round(t/dt)%100===0&&a.orders.length)oldest=Math.max(oldest,...a.orders.filter(o=>o.clear===Infinity).map(o=>a.time-o.start))})
   const lead=a.stats.lead/a.stats.orders/60
-  assert(a.bins.length>18000&&a.bins.length<a.capacity*.8);assert(a.orders.length<M.wallSlots*.7&&lead<12&&oldest<2400,`${a.orders.length} ${lead} ${oldest/60}`)
+  assert(a.bins.length>18000&&a.bins.length<a.capacity*.8);assert(a.orders.length<M.wallSlots*.7&&lead<9.2&&oldest<2400,`${a.orders.length} ${lead} ${oldest/60}`)
   assert(a.stats.filled>40&&a.stats.charges>10&&a.ports.every(p=>p.served>15),JSON.stringify(a.stats))
   report('normal',a,2,`, ${lead.toFixed(1)} min per order, longest ${(oldest/60).toFixed(0)} min`)
  },

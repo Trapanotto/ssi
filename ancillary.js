@@ -5,7 +5,9 @@ import * as F from './flow.js'
 
 const PI=Math.PI,clip=(x,a=0,b=1)=>Math.max(a,Math.min(b,x))
 const wrap=a=>a-2*PI*Math.round(a/(2*PI))
-export const forkReach=1.236,standoff=1.7,perPallet=8,perCage=8,returned=16,bundle=40,bundles=10
+// Tours are filled and loaded in the order of their numbers, so none of them is left standing.
+const first=tours=>tours.sort((a,b)=>a.tour-b.tour)[0]
+export const forkReach=1.236,standoff=1.7,perPallet=16,perCage=8,returned=16,bundle=40,bundles=10
 
 // ---- Tracks: polylines with rounded corners, sampled every 10 cm.
 export function track(points,radius,rev=false){
@@ -168,7 +170,7 @@ export class Ancillary{
  stock(){
   for(const d of Object.values(this.docks))for(const s of d.slots){s.y=.09;s.dock=d}
   const amount=[4,3,3,2,4,4,2,4]
-  this.lanes.forEach((l,k)=>{for(let i=0;i<amount[k];i++)this.create(l.cages?'cage':'pallet',l.slots[i],{full:8,totes:8,tour:l.tour});l.ready=amount[k]===4})
+  this.lanes.forEach((l,k)=>{const n=l.cages?perCage:perPallet;for(let i=0;i<amount[k];i++)this.create(l.cages?'cage':'pallet',l.slots[i],{full:n,totes:n,tour:l.tour});l.ready=amount[k]===4})
   this.create('pallet',this.fill[0][0],{totes:4,full:4});this.create('pallet',this.fill[0][1])
   this.create('cage',this.fill[1][0],{totes:4,full:4});this.create('cage',this.fill[1][1])
   this.create('pallet',this.empties[0][0],{totes:12});this.create('pallet',this.empties[0][1],{totes:16})
@@ -186,7 +188,8 @@ export class Ancillary{
  }
  arrive(kind){
   const d=this.docks[kind],s=d.slots
-  if(kind==='pallets'){this.create('pallet',s[2],{totes:returned});this.create('pallet',s[0],{totes:returned});this.create('empty',s[1],{n:2})}
+  // As many totes and pallets come back as a tour takes along.
+  if(kind==='pallets')for(const p of s)this.create('pallet',p,{totes:returned})
   else if(kind==='cages'){
    // The carrier returns what there is room for: totes, empty cages or nothing.
    const free=k=>this.near.slice(k,k+4).every(p=>!p.load),totes=free(4)?0:free(0)?perCage:-1
@@ -287,7 +290,7 @@ export class Ancillary{
   const text=c?'Rollbehälter':'Palette'
   while(true){
    const done=fill.find(s=>s.load?.full>=size),gap=fill.find(s=>!s.load),bare=empties.find(s=>s.load&&!s.load.totes),room=empties.find(s=>!s.load)
-   const lane=lanes.find(l=>!l.ready&&l!==dock.lane&&l.slots.some(s=>!s.load))
+   const lane=first(lanes.filter(l=>!l.ready&&l!==dock.lane&&l.slots.some(s=>!s.load)))
    if(m.bay&&m.soc<.22){yield* this.charge(m);continue}
    if(c){
     // An occupied dock comes first: the chutes behind it keep filling.
@@ -305,7 +308,12 @@ export class Ancillary{
     const spare=c?bare??this.front():bare??(this.stack.load?.n>1?this.stack:null)
     if(spare){m.state='Leere '+(c?'Rollbehälter':'Palette')+' bereitstellen';yield* this.take(m,spare,c?undefined:1);m.load.type=type;yield* this.drop(m,gap);continue}
    }
-   if(dock.state==='open'&&!dock.lane&&!dock.slots.some(s=>s.load)){const l=c&&(this.parcel.ready||this.waiting()>26)?null:lanes.find(l=>l.ready);if(l){dock.lane=l;dock.tour=l.tour}}
+   if(dock.state==='open'&&!dock.lane&&!dock.slots.some(s=>s.load)){
+    // The lorry of a small parts tour brings empty totes back. It only leaves when the front row has room for
+    // them, unless all lanes are full and picking would come to a stop.
+    const full=c&&this.near.slice(0,4).some(s=>s.load)&&lanes.some(l=>!l.ready)
+    const l=c&&(this.parcel.ready||this.waiting()>26||full)?null:first(lanes.filter(l=>l.ready));if(l){dock.lane=l;dock.tour=l.tour}
+   }
    if(dock.state==='open'&&lanes.includes(dock.lane)){
     const from=[...dock.lane.slots].reverse().find(s=>s.load)
     if(from){

@@ -298,6 +298,7 @@ export class Inventory{
   this.yard=new Yard()
   this.shipping=new Outbound()
   this.time=0;this.seq=0;this.num=0;this.nextMerge=0;this.routes=[0,0]
+  this.waits=[]
   this.stats={arrivals:0,returns:0,restored:0,stored:0,requests:0,shipped:0,cases:0,empties:0,holds:0,delayed:0}
   this.units=new Set()
   this.lanes=rows.map((z,i)=>{
@@ -332,14 +333,19 @@ export class Inventory{
    const l=u.l,k=l.i<3?0:1,d=3.6+toCentre(l),tail=l.manual?3*spacing:0
    const ready=this.shipping.book(u,this.time)
    u.go=Math.max(this.time,this.routes[k],this.nextMerge-d,ready-d-7.72)
-   this.routes[k]=u.go+d+tail+3.96
-   this.nextMerge=this.routes[k]
+   // Both sides share the merge by time slots. The start is free again as soon as the shipment has left it, so
+   // several of them can be on their way.
+   this.nextMerge=u.go+d+tail+3.96
+   this.routes[k]=u.go+tail+3.7
    if(u.go>this.time+.2)this.stats.delayed++
+   this.waits.push(u.go-this.time);if(this.waits.length>20)this.waits.shift()
    u.sent=u.go+d+tail+runTime(targetX(u,l.manual?3:0))
    u.stops=Array.from({length:l.manual?4:1},(_,j)=>u.go+d+spacing*j+runTime(targetX(u,j)))
    u.loaded=0
    u.trip.until=u.sent
  }
+ // Seconds that the last shipments have waited for their time slot at WA 03.
+ get wait(){return this.waits.reduce((a,b)=>a+b,0)/Math.max(1,this.waits.length)}
  tick(){
    const t=this.time,y=this.yard
    y.step(t,.05)

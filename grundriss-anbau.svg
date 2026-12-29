@@ -1179,7 +1179,7 @@
 <text x="474.00" y="252.00" font-size="3.4" fill="#1a232b" text-anchor="middle" font-weight="400" stroke="#fff" stroke-width="1.1" stroke-linejoin="round" paint-order="stroke">Palettierroboter</text>
 <text x="466.32" y="290.00" font-size="3.0" fill="#1a232b" text-anchor="middle" font-weight="400" stroke="#fff" stroke-width="1.1" stroke-linejoin="round" paint-order="stroke">Leerpaletten</text>
 <text x="535.60" y="260.80" font-size="3.4" fill="#1a232b" text-anchor="middle" font-weight="400" stroke="#fff" stroke-width="1.1" stroke-linejoin="round" paint-order="stroke">Folienwickler</text>
-<text x="616.00" y="288.00" font-size="3.6" fill="#1a232b" text-anchor="middle" font-weight="400" stroke="#fff" stroke-width="1.1" stroke-linejoin="round" paint-order="stroke">Tourenpuffer: 6 Bahnen, 108 Paletten, fahrerlose Hochhubwagen</text>
+<text x="616.00" y="288.00" font-size="3.6" fill="#1a232b" text-anchor="middle" font-weight="400" stroke="#fff" stroke-width="1.1" stroke-linejoin="round" paint-order="stroke">Tourenpuffer: 6 Bahnen, 108 Paletten, fahrerloser Hochhubwagen</text>
 <text x="148.00" y="264.00" font-size="3.6" fill="#1a232b" text-anchor="middle" font-weight="400" stroke="#fff" stroke-width="1.1" stroke-linejoin="round" paint-order="stroke">Reserve: Umreifung,</text>
 <text x="148.00" y="270.80" font-size="3.6" fill="#1a232b" text-anchor="middle" font-weight="400" stroke="#fff" stroke-width="1.1" stroke-linejoin="round" paint-order="stroke">Ausbau</text>
 <rect x="116.00" y="246.00" width="64.00" height="36.00" fill="none" stroke="#9aa5ac" stroke-width="0.35" stroke-dasharray="2 1.4"/>
@@ -2707,7 +2707,7 @@
 <text x="328.00" y="371.20" font-size="3.9" fill="#1a232b" text-anchor="start" font-weight="400">33,8 × 19,2 m, Höhe 6,0 m</text>
 <text x="404.00" y="371.20" font-size="3.9" fill="#1a232b" text-anchor="start" font-weight="400">1&#x27;920 Zellen × 14 Lagen</text>
 <text x="404.00" y="376.20" font-size="3.9" fill="#1a232b" text-anchor="start" font-weight="400">25&#x27;676 Plätze (Ports und Ladeplätze frei)</text>
-<text x="404.00" y="381.20" font-size="3.9" fill="#1a232b" text-anchor="start" font-weight="400">6 Ports: rund 800 Behälter/h, simuliert</text>
+<text x="404.00" y="381.20" font-size="3.9" fill="#1a232b" text-anchor="start" font-weight="400">6 Ports: rund 740 Behälter/h, simuliert</text>
 <text x="514.00" y="371.20" font-size="3.9" fill="#1a232b" text-anchor="start" font-weight="400">Zelle 705 × 480 mm, 14 Lagen zu 425 mm: AutoStore-Angaben. Höhe 6,0 m: Drittquelle.</text>
 <text x="514.00" y="376.20" font-size="3.9" fill="#1a232b" text-anchor="start" font-weight="400">Leistung aus autostore.js, 30 Roboter. Portgrösse 2,4 × 2,2 m: Annahme.</text>
 <path d="M262 383.8H820" stroke="#b9c1c6" stroke-width=".25"/>
@@ -2744,7 +2744,7 @@
 <text x="514.00" y="451.40" font-size="3.9" fill="#1a232b" text-anchor="start" font-weight="400">nennt deren Website nicht, sie sind Annahme. Case Picking: depal.js, Tourenpuffer: tours.js.</text>
 <path d="M262 459.00000000000006H820" stroke="#b9c1c6" stroke-width=".25"/>
 <text x="262.00" y="468.00" font-size="5" fill="#1a232b" text-anchor="start" font-weight="700">Materialfluss</text>
-<text x="262.00" y="473.60" font-size="3.9" fill="#1a232b" text-anchor="start" font-weight="400">–  Paletten kommen an WE 18/19 an, liegen im Kanallager und gehen von dort zum Case Picking. Zwei Roboter füllen leere Behälter aus der Waschanlage.</text>
+<text x="262.00" y="473.60" font-size="3.9" fill="#1a232b" text-anchor="start" font-weight="400">–  Paletten kommen an WE 18/19 an, liegen im Kanallager und gehen von dort zum Case Picking. Zwei Roboter füllen leere Behälter, die aus den Filialen zurückkommen.</text>
 <text x="262.00" y="479.20" font-size="3.9" fill="#1a232b" text-anchor="start" font-weight="400">–  Die Behälter werden je Tour in Reihenfolge gebracht, auf 20 Ziele verteilt, gestapelt, palettiert, gewickelt und an WA 16 verladen.</text>
 <text x="262.00" y="484.80" font-size="3.9" fill="#1a232b" text-anchor="start" font-weight="400">–  AutoStore-Artikel (P1–P6) und angefangene Kartons aus Flexi (F1, F2) treffen sich an der Put-to-Light-Wand.</text>
 <text x="262.00" y="490.40" font-size="3.9" fill="#1a232b" text-anchor="start" font-weight="400">–  Fertige Pakete aus Packlinie 5 gehen über den Sorter zu WA 14 und 15. F1, F2 und Pakete aus der bestehenden Halle sind vorgesehen, aber nicht gebaut.</text>
