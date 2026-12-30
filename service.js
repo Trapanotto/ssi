@@ -73,7 +73,7 @@ export function buildService(api){
  // At night: light of the headlamps and of the beacon on the ground.
  const cast=(w,d,z,draw)=>{const m=new T.Mesh(new T.PlaneGeometry(w,d),new T.MeshBasicMaterial({map:texture(128,256,draw),transparent:true,depthWrite:false,blending:T.AdditiveBlending}));m.rotation.x=-PI/2;m.position.set(0,.03,z);m.renderOrder=3;m.visible=false;g.add(m);return m}
  const beam=cast(8,13,-8.2,u=>{u.fillStyle='#000';u.fillRect(0,0,128,256);u.globalCompositeOperation='lighter';for(const x of [48,80])for(let i=0;i<60;i++){const v=i/59,y=250-v*225,q=u.createRadialGradient(64+(x-64)*(.55+v*.6),y,0,64+(x-64)*(.55+v*.6),y,6+30*v);const a=.17*(1-v)**1.4*Math.min(1,v*9+.25);q.addColorStop(0,'rgba(255,238,205,'+a+')');q.addColorStop(1,'rgba(255,238,205,0)');u.fillStyle=q;u.fillRect(0,0,128,256)}})
- const turnLight=cast(9,9,-.6,u=>{const q=u.createRadialGradient(64,128,10,64,128,64);u.fillStyle='#000';u.fillRect(0,0,128,256);q.addColorStop(0,'rgba(255,140,30,.34)');q.addColorStop(1,'rgba(255,140,30,0)');u.setTransform(1,0,0,2,0,-128);u.fillStyle=q;u.fillRect(0,0,128,256);u.setTransform(1,0,0,1,0,0)})
+ const turnLight=cast(9,9,-.6,u=>{const q=u.createRadialGradient(64,128,10,64,128,64);u.fillStyle='#000';u.fillRect(0,0,128,256);q.addColorStop(0,'rgba(255,140,30,.34)');q.addColorStop(1,'rgba(255,140,30,0)');u.translate(0,-128);u.scale(1,2);u.fillStyle=q;u.fillRect(0,0,128,256);u.setTransform(1,0,0,1,0,0)})
  const seat=group(0,.58,-.92,g),column=group(0,.811,-.406,seat);column.rotation.set(-.47,PI,0,'YXZ');const wheel=machine('Steering',daylight).clone();wheel.position.set(0,0,0);column.add(wheel)
  const drive=mobilePose(employee(seat,3),true)
  // Summer gear: two plate brooms on arms and a suction mouth. Winter gear: blade and spreader.

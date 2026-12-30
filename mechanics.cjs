@@ -1,7 +1,7 @@
-// Test both rendered arms, hands and panels against the station in local metres.
+// Test both rendered arms, hands and panels against the station in local metres. The twelve stations together
+// take from all eight places in the tote and put to every place in the carton.
 module.exports=function mechanics({F,T,assert,operators}){
- const g=operators[5],{joints,update,body,stance}=g.userData
- const gaps={},V=T.Vector3
+ const gaps={},V=T.Vector3,places=new Set(),drops=new Set()
  function record(k,d,q){
    if(!gaps[k]||gaps[k].d>d)gaps[k]={d,q}
  }
@@ -14,11 +14,12 @@ module.exports=function mechanics({F,T,assert,operators}){
  const totes=[-1.1415,-.3805,.3805,1.1415].flatMap(x=>sides(x,.032,0,.694,.292,.498,.034))
  const rims=totes.filter(b=>b.max.y>.3)
  const v=new V(),rot=new T.Quaternion().setFromAxisAngle(new V(1,0,0),-F.pickAngle)
- for(const n of [40,41,42]){
-   const o=F.order(5,n)
+ for(let i=0;i<F.lanes;i++)for(const n of [40,41,42,43]){
+   const {joints,update,body,stance}=operators[i].userData,g=operators[i],fine=i===5?100:40
+   const o=F.order(i,n);places.add(o.picked);drops.add(o.offset.toFixed(3))
    let last,held
-   for(let j=0;j<=600;j++){
-    const q=24+j/100
+   for(let j=0;j<=6*fine;j++){
+    const q=24+j/fine
     update(o.at+q)
     const base=g.position.clone();base.x-=o.sx
     const pose=F.cartonPose(o,q)
@@ -39,7 +40,7 @@ module.exports=function mechanics({F,T,assert,operators}){
      }
      record(name+'reach',.588-shoulder.distanceTo(goal),q)
      record(name+'elbow below shoulder',shoulder.y-arm.position.y,q)
-     if(last)record(name+'elbow motion',.04-last[side].distanceTo(arm.position),q)
+     if(last)record(name+'elbow motion',.04-last[side].distanceTo(arm.position)*fine/100,q)
     })
     last=joints.map(a=>a.arm.position.clone())
     assert(Math.abs(body.rotation.x)<.16)
@@ -53,6 +54,10 @@ module.exports=function mechanics({F,T,assert,operators}){
         v.y-=F.pickY;v.z-=F.pickZ;v.applyQuaternion(rot)
         for(const wall of rims)record('article-tote',wall.distanceToPoint(v)-.001,q)
       }
+      // Out of the tote between the neighbours. Those behind come forward only when it is gone.
+      v.set(sku[0]-o.sx-F.sourceX,sku[1]-F.pickY,sku[2]-F.pickZ).applyQuaternion(rot)
+      const c=Math.cos(F.pickAngle-(sku[3]||0)),e=Math.sin(F.pickAngle-(sku[3]||0))
+      for(let s=o.picked+1;s<F.perTote;s++){const [a,b]=F.spot(o.picked,s,q);record('article-next article',Math.max(Math.abs(v.x-a)-.142,Math.abs(v.y-F.stockHeight)-.076-.076*c-.093*e,Math.abs(v.z-b)-.093-.093*c-.076*e),q)}
       // Both wrists keep their place on the article until it is released.
       const grip=joints.map(a=>a.goal.clone().add(g.position).sub(new V(...sku)).applyQuaternion(quat.clone().invert()))
       if(q<=F.dropTime-.03){
@@ -64,6 +69,7 @@ module.exports=function mechanics({F,T,assert,operators}){
     }
    }
  }
+ assert(places.size===F.perTote&&drops.size===5,'places '+[...places]+' drops '+[...drops])
  for(const [key,{d,q}] of Object.entries(gaps)){
    console.log(key,Math.round(d*1000),'mm remaining at',q)
  }

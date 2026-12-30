@@ -1,17 +1,20 @@
 import {crateAt,crateDrop,unloader,fetchTime,perContainer,lorryStock,lorryFront,swapTime} from './loading.js'
 import {Yard,returnPose,returnTimes,yardStatus} from './yard.js'
-import {Outbound,gate,runTime,shipment,targetX} from './outbound.js'
+import {Court,Outbound,gate,runTime,shipment,targetX} from './outbound.js'
 // Pallet operations in the extended hall. Times in seconds, coordinates in metres.
 // A reservation owns a location until the load has physically cleared its supports.
-export const rows=[73,88,103,119,134,149],mergeZ=111,railX=60,entry=-52,exit=26,desk=38
+export const rows=[73,88,103,119,134,149],gateZ=[111,121],mergeZ=gateZ[0],railX=60,entry=-52,exit=26,desk=38
 export const spacing=3.1
 export const pitch=1.78,firstBay=-46,bays=38
 const mod=(v,n)=>((v%n)+n)%n
 const smooth=u=>u*u*(3-2*u)
 const phase=(s,d)=>smooth(Math.max(0,Math.min(1,s/d)))
 const ramp=u=>u<.13?u*u/.2262:u>.87?1-(1-u)**2/.2262:(u-.065)/.87
+const unramp=v=>v<.0747?Math.sqrt(.2262*v):v>.9253?1-Math.sqrt(.2262*(1-v)):.87*v+.065
 const lerp=(a,b,t)=>a+(b-a)*t
 const emptyRun=118
+// Pallets of every article that an aisle keeps, and the seconds that the way by the other gate has to save.
+const keep=2,detour=8
 function tween(a,b,t){
  return [lerp(a[0],b[0],t),lerp(a[1],b[1],t),lerp(a[2],b[2],t),lerp(a[3]||0,b[3]||0,t)]
 }
@@ -215,13 +218,13 @@ function automatic(u,t){
  return run([wrapperX,.94,z],[56,.94,z],q-wrapCut,14)
 }
 export const stageZ=l=>l.z+(l.manual?3.98:2.25)
-const toCentre=l=>Math.abs(mergeZ-stageZ(l))/1.15+1.6
+const toCentre=(l,z)=>Math.abs(z-stageZ(l))/1.15+1.6
 function dispatch(u,t,j){
- const z=stageZ(u.l),a=[56-j*1.6,.94,z],b=[railX,.94,z],c=[railX,.94,mergeZ]
- const q=t-u.go-j*spacing,d=toCentre(u.l)
+ const z=stageZ(u.l),end=u.dock.z,a=[56-j*1.6,.94,z],b=[railX,.94,z],c=[railX,.94,end]
+ const q=t-u.go-j*spacing,d=toCentre(u.l,end)
  if(q<3.6)return run(a,b,q,3.6)
  if(q<3.6+d)return run(b,c,q-3.6,d)
- return [shipment(u,q-3.6-d,j)+(u.trip&&t>=u.trip.close?gate(u.trip,t).d:0),.94,mergeZ,0]
+ return [shipment(u,q-3.6-d,j)+(t>=u.trip.close?gate(u.trip,t).d:0),.94,end,0]
 }
 export function palletPose(u,t){
  const l=u.l
@@ -285,7 +288,7 @@ export function status(u,t){
    return (u.state==='put'?'Einlagern':'Auslagern')+' · '+(t<c.lift?'Aufnahme':t<c.arrive?'Fahr- und Hubfahrt':'Absetzen')
  }
  if(t>=u.sent)return u.l.manual?'Leerpalette im Rücklauf':'Verladen'
- if(t>=u.go)return 'Sammelstrecke → WA 03'
+ if(t>=u.go)return 'Sammelstrecke → '+u.dock.name
  if(t>=u.buffer)return 'Rückstau · Versandpuffer'
  if(!u.l.manual){
    const q=t-u.out
@@ -293,18 +296,21 @@ export function status(u,t){
  }
  return t<u.out+pickAt?'Bereitstellung am Pickplatz':t<u.out+pickAt+25?'Entnahme am Pickplatz':t<u.out+packAt?'Fahrt zur Packstation':'Kontrolle und Verpackung'
 }
+// Orders come at random, each aisle draws its own. The same seed gives the same day.
+const dice=seed=>{let s=seed%2147483646+1;const next=()=>(s=s*16807%2147483647)/2147483647;for(let i=0;i<9;i++)next();return next}
 export class Inventory{
- constructor(){
+ constructor({seed=593}={}){
   this.yard=new Yard()
-  this.shipping=new Outbound()
-  this.time=0;this.seq=0;this.num=0;this.nextMerge=0;this.routes=[0,0]
-  this.waits=[]
+  // Full pallets leave by WA 03, picked goods by WA 04.
+  const court=new Court()
+  this.docks=gateZ.map((z,k)=>new Outbound('WA 0'+(3+k),z,k===1,court));this.shipping=this.docks[0]
+  this.time=0;this.seq=0;this.num=0;this.routes=[0,0]
   this.stats={arrivals:0,returns:0,restored:0,stored:0,requests:0,shipped:0,cases:0,empties:0,holds:0,delayed:0}
   this.units=new Set()
   this.lanes=rows.map((z,i)=>{
     const manual=i>=3
     const l={i,z,manual,name:(manual?'M':'H')+'0'+(1+i%3),slots:[],park:[entry,.94,z],crane:null,incoming:null,output:null,
-       trucked:0,clearAt:0,queue:[],next:(i%3)*78+(i>2?39:0),issued:0,arrivals:0,split:-Infinity}
+       trucked:0,clearAt:0,queue:[],next:(i%3)*78+(i>2?39:0),issued:0,arrivals:0,split:-Infinity,dice:dice(seed*97+i*7907)}
     for(let k=0;k<12;k++){
       const bay=2+mod(k*11+i*5,34),lev=manual?mod(k*5+i,6):mod(k*3+i,8),side=k%2?1:-1
       const slot={id:l.name+'-'+(bay+1)+' / E'+(lev+1)+(side<0?' L':' R'),bay,lev,side,p:position(l,bay,lev,side),blocked:k===10}
@@ -314,6 +320,7 @@ export class Inventory{
         u.state='stock';u.slot=slot;slot.u=u;u.stored=-7+k
       }
     }
+    l.front=this.scarcest(l)
     return l
   })
   this.advance(182)
@@ -329,27 +336,55 @@ export class Inventory{
    u.state=put?'put':'get';u.slot=slot;slot.u=u
    l.crane={a,b,origin:l.park,start,reach,lift,arrive,seat,end:seat+1.74,u,put}
  }
+ // How long a shipment runs to a gate, and when it passes the junction of the other gate if that lies on its way.
+ way(l,d){
+   const z=stageZ(l),run=toCentre(l,d.z),other=this.docks.find(o=>o!==d),v=(other.z-z)/(d.z-z)
+   return {run:3.6+run,other,pass:v>0&&v<1?3.6+run*unramp(v):0}
+ }
+ // Every shipment gets a time slot at each junction it touches. The slots keep their order, so nobody meets anybody
+ // on the piece between the gates. The start is free again as soon as the shipment has left it.
+ start(l,d,ready){
+   const {run,other,pass}=this.way(l,d)
+   return Math.max(this.time,this.routes[l.manual?1:0],d.free-run,ready-run-7.72,pass?other.free-pass:0)
+ }
+ // The other gate takes over while the own one changes its lorry or is closed, if the goods are gone sooner that way.
+ choose(l){
+   const at=d=>d.halt?Infinity:this.start(l,d,d.ready(l.manual,this.time))+this.way(l,d).run,[a,b]=l.manual?[...this.docks].reverse():this.docks
+   return at(a)<=at(b)+detour?a:b
+ }
  reserve(u){
-   const l=u.l,k=l.i<3?0:1,d=3.6+toCentre(l),tail=l.manual?3*spacing:0
-   const ready=this.shipping.book(u,this.time)
-   u.go=Math.max(this.time,this.routes[k],this.nextMerge-d,ready-d-7.72)
-   // Both sides share the merge by time slots. The start is free again as soon as the shipment has left it, so
-   // several of them can be on their way.
-   this.nextMerge=u.go+d+tail+3.96
-   this.routes[k]=u.go+tail+3.7
+   const l=u.l,d=this.choose(l),tail=l.manual?3*spacing:0
+   if(d.halt)return
+   const {run,other,pass}=this.way(l,d)
+   u.go=this.start(l,d,d.book(u,this.time))
+   d.free=u.go+run+tail+3.96
+   if(pass)other.free=u.go+pass+tail+5.96
+   this.routes[l.manual?1:0]=u.go+tail+3.7
    if(u.go>this.time+.2)this.stats.delayed++
-   this.waits.push(u.go-this.time);if(this.waits.length>20)this.waits.shift()
-   u.sent=u.go+d+tail+runTime(targetX(u,l.manual?3:0))
-   u.stops=Array.from({length:l.manual?4:1},(_,j)=>u.go+d+spacing*j+runTime(targetX(u,j)))
+   d.waits.push(u.go-this.time);if(d.waits.length>20)d.waits.shift()
+   u.sent=u.go+run+tail+runTime(targetX(u,l.manual?3:0))
+   u.stops=Array.from({length:l.manual?4:1},(_,j)=>u.go+run+spacing*j+runTime(targetX(u,j)))
    u.loaded=0
    u.trip.until=u.sent
  }
- // Seconds that the last shipments have waited for their time slot at WA 03.
- get wait(){return this.waits.reduce((a,b)=>a+b,0)/Math.max(1,this.waits.length)}
+ // Seconds that the last shipments have waited in front of both gates.
+ get wait(){const l=this.docks.flatMap(d=>d.waits);return l.reduce((a,b)=>a+b,0)/Math.max(1,l.length)}
+ stock(l,sku){return l.slots.filter(s=>s.u?.sku===sku&&s.u.state!=='get').length+(l.incoming?.sku===sku?1:0)}
+ // Free places of an aisle beyond those that replenishment may still fill: one pallet more than it keeps of each
+ // article, counting the front one in the vehicle. Never below zero, so an aisle cannot fill up with wrong articles.
+ room(l){
+   const n=[0,1,2].map(k=>Math.max(0,keep+1-this.stock(l,k)-(k===l.front?1:0)))
+   return l.slots.filter(s=>!s.blocked&&(!s.u||s.u.state==='get')).length-(l.incoming?2:1)-n[0]-n[1]-n[2]
+ }
+ // The article that an aisle is shortest of. Between equals the one with more open orders comes first.
+ scarcest(l){
+   const need=k=>this.stock(l,k)*8-l.queue.filter(q=>q.sku===k).length
+   return [0,1,2].map(k=>mod(l.trucked+k,3)).sort((a,b)=>need(a)-need(b))[0]
+ }
  tick(){
    const t=this.time,y=this.yard
    y.step(t,.05)
-   this.shipping.update(t)
+   for(const d of this.docks)d.update(t)
    if(y.mode==='clear'&&t>=y.next){
      const l=this.lanes[0],u=this.create(l,(this.stats.returns+1)%3)
      u.restock='RMA-'+fmt(this.stats.returns+1)
@@ -358,10 +393,9 @@ export class Inventory{
    }
    for(const l of this.lanes){
      if(t>=l.next&&l.queue.length<4){
-       const sku=mod(l.issued+l.i,3)
-       l.queue.push({id:'AU-'+fmt(++this.num),sku,created:t})
+       l.queue.push({id:'AU-'+fmt(++this.num),sku:Math.floor(l.dice()*3),created:t})
        this.stats.requests++;l.issued++
-       l.next=t+(l.manual?250:235)+(l.issued%4)*2
+       l.next=t-(l.manual?253:238)*Math.log(1-l.dice())
      }
      const c=l.crane
      if(c&&t>=c.end){
@@ -396,30 +430,27 @@ export class Inventory{
        }
      }
      if(!l.incoming&&t>=l.clearAt&&(!l.crane||!l.crane.put||t>l.crane.lift+2.3)){
-       if(l.i===0&&y.mode==='ready'&&y.safe&&l.slots.some(v=>!v.u&&!v.blocked)){
+       if(l.i===0&&y.mode==='ready'&&y.safe&&this.room(l)>0){
          l.incoming=y.load;y.mode='unloading';y.clock=t
          y.load.start=t;y.load.ready=t+27.05+transferDelay(y.load)+y.load.hold
          l.arrivals++;this.stats.holds++
          continue
        }
-       for(let sku=0;sku<3;sku++){
-         const count=l.slots.filter(s=>!s.blocked&&s.u?.sku===sku&&s.u.state!=='get').length
-         if(count>=2)continue
-         const old=l.manual&&[...this.units].find(v=>v.l===l&&!v.returned&&t>=v.out+pickAt+splitTime+2.1+emptyRun)
-         if(l.manual&&!old)continue
-         // The vehicle decides the order: the front load comes first. The articles take turns in it.
-         const u=this.create(l,l.trucked%3),full=l.manual?perContainer/4:lorryStock
-         u.load=l.trucked++%full
-         if(l.trucked%full===0){l.swapAt=t+(l.manual?20:forkEnd+1);l.clearAt=l.swapAt+swapTime+(l.manual?27:2)}
-         if(old){
-           old.returned=true;u.carrier=old.carrier;this.stats.empties++
-         }else l.truckAt=t
-         u.hold=mod(l.arrivals+l.i,5)===1?13:0
-         u.ready=t+27.05+transferDelay(u)+u.hold;u.restock='NS-'+fmt(+u.id.slice(3))
-         this.stats.arrivals++;l.arrivals++
-         if(u.hold)this.stats.holds++
-         l.incoming=u;break
-       }
+       if([0,1,2].every(k=>this.stock(l,k)>=keep))continue
+       const old=l.manual&&[...this.units].find(v=>v.l===l&&!v.returned&&t>=v.out+pickAt+splitTime+2.1+emptyRun)
+       if(l.manual&&!old)continue
+       // The vehicle decides the order: the front load comes first. What stands behind it is only fixed now, by what is short.
+       const u=this.create(l,l.front),full=l.manual?perContainer/4:lorryStock
+       u.load=l.trucked++%full
+       if(l.trucked%full===0){l.swapAt=t+(l.manual?20:forkEnd+1);l.clearAt=l.swapAt+swapTime+(l.manual?27:2)}
+       if(old){
+         old.returned=true;u.carrier=old.carrier;this.stats.empties++
+       }else l.truckAt=t
+       u.hold=mod(l.arrivals+l.i,5)===1?13:0
+       u.ready=t+27.05+transferDelay(u)+u.hold;u.restock='NS-'+fmt(+u.id.slice(3))
+       this.stats.arrivals++;l.arrivals++
+       if(u.hold)this.stats.holds++
+       l.incoming=u;l.front=this.scarcest(l)
      }
    }
    for(const u of this.units)if(u.state==='output'){

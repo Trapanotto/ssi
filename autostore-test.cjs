@@ -60,21 +60,27 @@ const parts={
  // Normal day: the wall never runs full, a wave of orders is ready before the next one comes. Every port takes its
  // share of the work, otherwise an order waits longer for its last piece.
  normal(){
-  const a=new M.AutoStore();let oldest=0;run(a,2,t=>{if(Math.round(t/dt)%100===0&&a.orders.length)oldest=Math.max(oldest,...a.orders.filter(o=>o.clear===Infinity).map(o=>a.time-o.start))})
-  const lead=a.stats.lead/a.stats.orders/60
-  assert(a.bins.length>18000&&a.bins.length<a.capacity*.8);assert(a.orders.length<M.wallSlots*.7&&lead<9.2&&oldest<2400,`${a.orders.length} ${lead} ${oldest/60}`)
-  assert(a.stats.filled>40&&a.stats.charges>10&&a.ports.every(p=>p.served>15),JSON.stringify(a.stats))
-  report('normal',a,2,`, ${lead.toFixed(1)} min per order, longest ${(oldest/60).toFixed(0)} min`)
+  for(const [staff,most] of [[M.usual,11],[6,9.2]]){
+   const a=new M.AutoStore({staff});let oldest=0;run(a,2,t=>{if(Math.round(t/dt)%100===0&&a.orders.length)oldest=Math.max(oldest,...a.orders.filter(o=>o.clear===Infinity).map(o=>a.time-o.start))})
+   const lead=a.stats.lead/a.stats.orders/60,on=a.ports.filter(p=>p.on)
+   assert(a.bins.length>18000&&a.bins.length<a.capacity*.8);assert(a.orders.length<M.wallSlots*.7&&lead<most&&oldest<2400,`${a.orders.length} ${lead} ${oldest/60}`)
+   assert(a.stats.charges>10&&on.every(p=>p.served>15)&&a.ports.every(p=>p.on||!p.served),JSON.stringify(a.stats));assert.equal(on.filter(p=>p.kind==='pick').length,staff)
+   // With six ports the people for goods in are at the ports, and what runs low waits.
+   if(staff<6)assert(a.stats.filled>40&&a.refills.length<4);else assert(!a.stats.filled&&a.refills.length>20)
+   report('normal, '+staff+' ports',a,2,`, ${lead.toFixed(1)} min per order, longest ${(oldest/60).toFixed(0)} min`)
+  }
  },
  // The wall is always full: the ports set the limit.
  full(){
-  const a=new M.AutoStore({lines:Infinity});run(a,1.5);const picks=a.ports.filter(p=>p.kind==='pick').map(p=>p.served/1.5)
-  assert(Math.min(...picks)>100&&Math.max(...picks)<1.5*Math.min(...picks),picks.join(' '));report('full',a,1.5,`, ${picks.map(Math.round).join('/')} per port`)
+  for(const [staff,least] of [[6,100],[M.usual,140]]){
+   const a=new M.AutoStore({lines:Infinity,staff});run(a,1.5);const picks=a.ports.filter(p=>p.kind==='pick'&&p.open).map(p=>p.served/1.5)
+   assert.equal(picks.length,staff);assert(Math.min(...picks)>least&&Math.max(...picks)<1.5*Math.min(...picks),picks.join(' '));report('full',a,1.5,`, ${picks.map(Math.round).join('/')} per port`)
+  }
  },
  // One or two staffed ports for 30 robots, then other fleets: whoever has no job keeps away from the ports, nobody is stuck.
  few(){
-  const out=[];for(const [ports,fleet,least] of [[1,30,100],[2,30,250],[2,24,250],[3,36,380]]){
-   const a=new M.AutoStore({lines:Infinity,fleet});assert.equal(a.robots.length,fleet);a.ports.filter(p=>p.kind==='pick').forEach((p,k)=>p.open=k<ports);let n=0,low=Infinity
+  const out=[];for(const [ports,fleet,least,seed] of [[1,30,100],[1,30,100,101],[2,30,250],[2,24,250],[3,36,380]]){
+   const a=new M.AutoStore({lines:Infinity,fleet,staff:ports,seed});assert.equal(a.robots.length,fleet);let n=0,low=Infinity
    run(a,1.75,t=>{const k=Math.round(t/dt);if(!k||k%(900/dt))return;const d=4*(a.stats.delivered-n);n=a.stats.delivered;if(k>900/dt)low=Math.min(low,d)})
    assert(low>least,`${ports} ports, ${fleet} robots: only ${low} bins/h`);out.push(`${ports}/${fleet}: ${low}`)
   }
@@ -82,7 +88,7 @@ const parts={
  },
  // Somebody on the grid, a closed port and robots with a fault.
  faults(){
-  const a=new M.AutoStore(),p=a.ports[1];let stood=0,drained=0,before=0
+  const a=new M.AutoStore(),p=a.ports[2];let stood=0,drained=0,before=0
   run(a,1.5,t=>{
    a.halt=t%1500>700&&t%1500<760;if(t%1500>703&&t%1500<759){const s=a.time;if(stood)assert.equal(s,stood,'grid moves with somebody on it');stood=s}else stood=0
    // A closed port finishes what is on its way and then gets nothing new.

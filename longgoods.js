@@ -19,7 +19,7 @@ export class LongGoods{
   this.stock=rack.bays.flatMap((z,b)=>rack.levels.map((y,l)=>({b,l,z,y,kind:levelKind[l],n:1+(b*2+l*5)%3})))
   this.truck={x:truckX.table,z:crossZ,reach:0,lift:bed,load:null,v:0,axis:'z',steer:0};this.plan=[];this.now=null
   this.order={kind:1,left:1};this.taken=0
-  this.bars=[1,1,1];this.kind=1;this.shift=0;this.saw={phase:'idle',t:0,feed:0,blade:0,clamp:0,left:barLength};this.piece=null;this.cuts=0;this.barsDone=0;this.scrap=[];this.dropped=9
+  this.bars=[1,1,1];this.kind=1;this.shift=0;this.saw={phase:'idle',t:0,feed:0,at:0,blade:0,clamp:0,left:barLength};this.piece=null;this.cuts=0;this.barsDone=0;this.scrap=[];this.dropped=9
   this.trolleys=slots.map((_,i)=>({i,x:0,z:0,a:0,slot:i===4?null:i,n:0,kind:1}));for(const q of this.trolleys)if(q.slot===null){[q.x,q.z]=station;q.a=PI;q.n=4}else{[q.x,q.z]=slots[q.slot];q.a=-PI/2}
   this.trolleys[0].n=perTrolley;this.trolleys[0].kind=2;this.trolleys[1].n=perTrolley;this.trolleys[1].kind=0
   this.man={x:pickX,z:standZ,a:PI/2,v:0,step:0,stride:0,ext:0,rise:0,push:0,busy:0,held:null,aim:'table',place:0}
@@ -61,7 +61,9 @@ export class LongGoods{
   const s=this.saw,T=this;s.t+=dt;const go=p=>{s.phase=p;s.t=0}
   if(this.halt)return
   this.dropped+=dt
-  this.shift=Math.max(0,this.shift-dt*.22)
+  // After the last cut the feeder runs back empty, then the next bar moves up.
+  s.at=Math.max(s.feed,s.at-dt*Math.min(2.5,.05+2*Math.sqrt(s.at)))
+  if(s.at===s.feed)this.shift=Math.max(0,this.shift-dt*.22)
   if(s.phase==='idle'){if(this.bars.length&&!this.shift&&!this.piece&&this.truck.reach<.02){s.left=barLength;s.feed=0;s.n=0;go('feed')}}
   else if(s.phase==='feed'){const goal=.85+trim+s.n*(cut+kerf),d=goal-s.feed;s.feed+=Math.min(d,dt*Math.min(.75,Math.sqrt(1.2*d)+.02,.1+s.t*1.2));if(goal-s.feed<1e-6)go('clamp')}
   else if(s.phase==='clamp'){s.clamp=ease(clamp(s.t/.5));if(s.t>.5)go('cut')}
@@ -194,7 +196,7 @@ export function buildLongGoods(api){
    const u=i===n-1?Math.min(1,M.dropped/.9):1,f=clamp(u/.55),h=clamp((u-.55)/.45);if(!on)return
    g.position.set(u<1?(h?15.56+(at.x-15.56)*h:15.94-.38*f):at.x,u<1?(h?.72+(at.y-.72)*h*h:.95-.23*f):at.y,u<1?skip[1]+(at.z-skip[1])*h:at.z);g.rotation.y=u<1?PI/2*(1-h)*0+ry*h:ry
   })
-  feeder.position.z=t0+.05+(M.bars.length?s.feed:0)
+  feeder.position.z=t0+.05+Math.max(s.feed,s.at)
   piece.g.visible=seen&&!!M.piece;if(M.piece){show(piece,M.piece.kind);piece.g.position.set(lane,by,M.piece.z)}
   blade.position.y=.62+.225*s.blade;blade.rotation.z=s.phase==='cut'?t*41:0;clamps.position.y=1.10-.085*s.clamp;lamp.visible=!M.halt&&s.phase!=='idle';amber.visible=!!M.halt||s.phase==='idle'
   M.trolleys.forEach((q,i)=>{const {g,packs,pins}=trolleys[i];pins.visible=q.slot!==null||Math.abs(q.x-station[0])+Math.abs(q.z-station[1])>.02;g.position.set(q.x,0,q.z);g.rotation.y=q.a;packs.forEach((p,j)=>p.forEach((o,n)=>o.visible=seen&&j===q.kind&&n<q.n))})

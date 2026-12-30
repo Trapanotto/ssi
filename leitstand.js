@@ -1,5 +1,6 @@
 import {LOFT,CLOCK,clock} from './plan.js'
 import {finishOf} from './lighting.js'
+import {blank} from './surfaces.js'
 // Control room: eight operator desks, video wall, sideboards and staff.
 import {mobilePose} from './crew.js'
 export function buildControlRoom(api){
@@ -15,7 +16,9 @@ export function buildControlRoom(api){
    if((x&255)<1||(y&255)<1)v-=13
    image.data.set([v*.86,v*.97,v*1.07,255],4*(y*w+x))
   }
-  u.putImageData(image,0,0)
+  // By way of a canvas of its own: pixels put down directly ignore the measures of a smaller picture.
+  if(typeof document==='undefined')return u.putImageData(image,0,0)
+  const c=blank(w,h);c.getContext('2d').putImageData(image,0,0);u.drawImage(c,0,0)
  })
  weave.wrapS=weave.wrapT=T.RepeatWrapping;weave.repeat.set(41.6,11.8)
  const carpet=new T.MeshStandardMaterial({map:weave,roughness:.98});finishOf.set(carpet,false);daylight(carpet)

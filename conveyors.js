@@ -16,7 +16,7 @@ export function handover(zone,p,start,end){
  const side=Math.abs(dx)<.11&&(drive||Math.abs(dz)>.13)
  zone.lift=side?(Math.abs(dz)>.11?1:ease(drive)):0
  zone.speed=z
- zone.limit=zone.x===60&&zone.z!==S.mergeZ&&Math.abs(dz)<.51&&dx<=.001&&x>.0005
+ zone.limit=zone.x===60&&!S.gateZ.includes(zone.z)&&Math.abs(dz)<.51&&dx<=.001&&x>.0005
 }
 export function junctions(api,inventory,moving){
  const {box,group,tube,glow,D,W,Y,K,S:steel,solid,range}=api
@@ -79,7 +79,7 @@ export function junctions(api,inventory,moving){
      if(straps.some(p=>Math.abs(p-a)<.094))continue
      tube(a,-.045,0,.09,1.319,.09,steel,roller,0,half)
    }
-   // Narrow roller pitch in the middle supports loose cartons at WA 03.
+   // Narrow roller pitch in the middle supports loose cartons at WA 03 and WA 04.
    if(x===60)for(const a of [-.267,-.088,.088,.267])tube(a,-.026,0,.052,1.311,.052,steel,roller,0,half)
    // Split bearing rails leave the chain sprockets unobstructed.
    for(const s of [-1,1]){
@@ -89,7 +89,7 @@ export function junctions(api,inventory,moving){
        box((a+b)/2,-.067,s*.672,b-a-.092,.094,.029,steel,roller)
      }
    }
-   if(x===60&&z!==S.mergeZ){
+   if(x===60&&!S.gateZ.includes(z)){
      const stop=zone.stop=group(x+.693,h-.089,z)
      for(const k of [-1,1]){
        box(0,-.074,k*.29,.041,.149,.118,Y,stop)

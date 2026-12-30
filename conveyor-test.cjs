@@ -19,7 +19,7 @@ assert(min>0)
 const inventory=new S.Inventory(),moving=[],placed=[],groups=[]
 const api={solid(...a){assert(a.every(Number.isFinite))},group(x,y,z){const p=new T.Group();p.position.set(x,y,z);groups.push(p);return p},tube(){},box(...a){assert(a.slice(0,6).every(Number.isFinite))},glow(){},range(){}}
 const transfer=C.junctions(api,inventory,moving)
-for(const [x,z] of [[-67.75,63.15],[-67.75,70.75],[-64,70.75],[-70,116.75],[60,75.25],[60,S.mergeZ]]){
+for(const [x,z] of [[-67.75,63.15],[-67.75,70.75],[-64,70.75],[-70,116.75],[60,75.25],...S.gateZ.map(z=>[60,z])]){
  groups.length=0;transfer(x,z,.94)
  placed.push({roller:groups[0],chain:groups[1],stop:groups[4],switches:0,raised:false})
 }

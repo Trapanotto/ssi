@@ -107,13 +107,14 @@ export function createMix(ctx,around){
      if(q<.19)sources.push(['tap'+k,'clack',x,1,36,.37])
    }
    const inner=sources.length
-   if(inventory.shipping){
-     const f=inventory.shipping.active,a=gate(f,now),z=S.mergeZ
-     sources.push(['east','diesel',dockX+14.4+a.d,0,z,a.d?1.632:.24,a.d?1.15:.78])
-     if(a.d&&now<f.ready&&now%1<.32)sources.push(['reverse','alarm',dockX+a.d,.5,z,.441])
-     if(a.door>0&&a.door<1)sources.push(['door','motor',80,2.7,z,.91,.9])
-     if(a.bridge>0&&a.bridge<1)sources.push(['lock','ram',80,1.04,z,.94,.71])
-     if(a.bridge===1&&f.loaded<f.booked)sources.push(['bed','line',80,1,z,.75,.975])
+   for(const {active:f,z} of inventory.docks||[]){
+     // The next lorry may have to wait outside with its engine idling until the yard is free.
+     const a=gate(f,now),rolls=a.d&&a.state!=='Nächstes Fahrzeug erwartet'
+     sources.push(['east'+z,'diesel',dockX+14.4+a.d,0,z,rolls?1.632:.24,rolls?1.15:.78])
+     if(rolls&&now<f.ready&&now%1<.32)sources.push(['reverse'+z,'alarm',dockX+a.d,.5,z,.441])
+     if(a.door>0&&a.door<1)sources.push(['door'+z,'motor',80,2.7,z,.91,.9])
+     if(a.bridge>0&&a.bridge<1)sources.push(['lock'+z,'ram',80,1.04,z,.94,.71])
+     if(a.bridge===1&&f.loaded<f.booked)sources.push(['bed'+z,'line',80,1,z,.75,.975])
    }
    if(inventory.yard){
      const yard=inventory.yard,rig=lorry(yard.progress),[x,z]=road(yard.tug)

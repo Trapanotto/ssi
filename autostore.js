@@ -5,9 +5,10 @@
 // From published figures: cell 705 x 480 mm, 14 layers of 425 mm bins, travel 3.1 m/s, hoist
 // 1.6 m/s, acceleration 0.8 m/s2 of the R5 plus 75 per cent for the B1. All other times,
 // the energy use and the pick times are assumptions for the demo.
-import {mobilePose} from './crew.js'
-import {PutWall,colours as colour,places as wallSlots} from './putwall.js'
-export {wallSlots}
+import {later} from './parcel.js'
+import {PutWall,colours as colour,places,kept} from './putwall.js'
+// In the last wall some places are kept for orders from two stores, see combine.js.
+export const wallSlots=places-kept
 export const nx=48,nz=40,layers=14,cell=[.705,.480],corner=[-7,66],binH=.425
 export const robots=30,vmax=3.1,accel=1.4,hoist=1.6,hoistAccel=1.6,gripTime=.8,turnTime=.8,gapTime=.15
 // Columns in front of the pick ports that belong to robots with a bin.
@@ -21,13 +22,18 @@ export const top=layers*binH
 // A robot carries its bin above the rails and sets it down at a port on the height of a table.
 export const carry=top+.10,deskH=.74
 const depth=level=>carry-level*binH
+// Where the person at a place for goods in stands.
+const fillZ=corner[1]+nz*cell[1]+1.42
 // Every port has one shaft for arriving and one for leaving bins, and three places: bin
 // lowered, bin at the person, bin ready for collection.
 export const portPlan=[
  {id:'P1',kind:'pick',into:[0,2],out:[0,4]},{id:'P2',kind:'pick',into:[0,8],out:[0,10]},
  {id:'P3',kind:'pick',into:[0,14],out:[0,16]},{id:'P4',kind:'pick',into:[0,20],out:[0,22]},
  {id:'P5',kind:'pick',into:[0,26],out:[0,28]},{id:'P6',kind:'pick',into:[0,32],out:[0,34]},
- {id:'E1',kind:'fill',into:[23,39],out:[25,39]},{id:'E2',kind:'fill',into:[31,39],out:[33,39]}]
+ {id:'E1',kind:'fill',into:[23,39],out:[25,39],helps:'P5'},{id:'E2',kind:'fill',into:[31,39],out:[33,39],helps:'P2'}]
+// Which ports are staffed first: this way the ways along the put wall stay short. Four are enough on a normal day. The
+// people for the fifth and the sixth come from goods in, which rests for so long.
+export const staffing=['P3','P6','P1','P4','P5','P2'],usual=4
 export const chargers=[28,30,32,34,36,38].map(j=>[46,j])
 
 // Seconds for a run from rest to rest, and the distance covered after t seconds.
@@ -48,8 +54,8 @@ const hash=n=>{const s=Math.sin(n*91.7+5.3)*24634.6345;return s-Math.floor(s)}
 
 export class AutoStore{
  // lines: order lines per hour, released in waves of a quarter of an hour, one for each tour.
- // Infinity keeps the put wall full.
- constructor({lines=640,seed=20261,fleet=robots}={}){
+ // Infinity keeps the put wall full. staff: ports with somebody at the start.
+ constructor({lines=640,seed=20261,fleet=robots,staff=usual}={}){
   this.seed=seed;this.lines=lines;this.time=0;this.rest=0;this.real=0;this.clock=0;this.pace=1;this.halt=false
   this.stats={delivered:0,filled:0,stored:0,digs:0,orders:0,units:0,decanted:0,asides:0,charges:0,wait:0,lead:0}
   const n=nx*nz
@@ -61,9 +67,10 @@ export class AutoStore{
   for(const [i,j] of [...portPlan.flatMap(p=>[p.into,p.out]),...chargers])for(const k of [i-1,i+1])if(k>=0&&!this.closed[at(k,j)])this.closed[at(k,j)]=4
   this.stacks=Array.from({length:n},()=>[])
   this.fill()
-  this.ports=portPlan.map(p=>({...p,open:true,arrived:null,work:null,done:null,left:0,shift:[0,0],enter:null,leave:null,line:[],pickup:[],tasks:[],served:0,busy:0}))
-  this.orders=[];this.waiting=[];this.number=0;this.due=0;this.nextWave=0;this.refills=[];this.look=0
-  this.wall=new PutWall(this,this.ports.filter(p=>p.kind==='pick').map(p=>Object.assign(p,{z:(centre(...p.into)[1]+centre(...p.out)[1])/2})),TICK)
+  this.ports=portPlan.map(p=>({...p,open:p.kind==='fill'||staffing.indexOf(p.id)<staff,on:false,arrived:null,work:null,done:null,left:0,shift:[0,0],enter:null,leave:null,line:[],pickup:[],tasks:[],served:0,busy:0}))
+  this.orders=[];this.waiting=[];this.number=0;this.due=0;this.late=0;this.nextWave=0;this.refills=[];this.look=0
+  const [picks,fills]=['pick','fill'].map(k=>this.ports.filter(p=>p.kind===k));for(const p of picks)p.z=(centre(...p.into)[1]+centre(...p.out)[1])/2;for(const p of fills)Object.assign(p,{x:(centre(...p.into)[0]+centre(...p.out)[0])/2,z:fillZ})
+  this.wall=new PutWall(this,picks,fills,TICK)
   if(lines!==Infinity)this.begin()
   this.robots=Array.from({length:fleet},(_,id)=>{
    const i=4+(id%6)*7,j=3+Math.floor(id/6)*Math.min(8,Math.floor(36/Math.max(1,Math.ceil(fleet/6)-1))),[x,z]=centre(i,j)
@@ -96,16 +103,29 @@ export class AutoStore{
  above(b){return this.stacks[b.cell].length-1-this.level(b)}
 
  // ---- Orders. A line is a number of pieces of one article for one place in the put wall.
- order(){
-  const o={id:'AS-'+String(++this.number).padStart(5,'0'),start:this.time,slot:this.wall.place(),lines:[],items:[],open:0,clear:Infinity,packer:null}
-  const n=1+Math.floor(this.rand()*4)
+ order(both=null){
+  const slot=this.wall.place(!!both);if(slot===null)return null
+  const o={id:'AS-'+String(++this.number).padStart(5,'0'),start:this.time,slot,lines:[],items:[],open:0,clear:Infinity,packer:null,both}
+  const n=1+Math.floor(this.rand()*(both?3:4))
   for(let k=0;k<n;k++)for(let trial=0;trial<20;trial++){
    const s=this.skus[this.popular()],qty=1+Math.floor(this.rand()**2*3)
    if(s.free<qty||o.lines.some(l=>l.sku===s))continue
    s.free-=qty;const l={order:o,sku:s,qty,left:qty};o.lines.push(l);o.open+=qty;this.waiting.push(l);this.refill(s);break
   }
-  if(o.lines.length)this.orders.push(o)
+  if(!o.lines.length)return null
+  this.orders.push(o);return o
  }
+ // The part of an order from two stores that lies here, for the carton 'both' of the hall. It has a date, so it goes first.
+ // After a leap in time, 'gone' is the share of its time that has passed already.
+ half(both,gone=0){
+  const o=this.order(both.id);if(!o)return null
+  o.start-=600*gone;this.due--;if(gone)for(const l of o.lines)if(gone>.6||this.rand()<gone){l.left=0;l.sku.free+=l.qty;this.wall.begin(o,l)}
+  this.waiting=this.waiting.filter(l=>l.left>0);const first=this.waiting.filter(l=>l.order.both);this.waiting=[...first,...this.waiting.filter(l=>!l.order.both)];return o
+ }
+ // Orders a packer could take out of the wall now. One from two stores waits there until its carton stands at F1 or F2.
+ get ready(){return this.orders.filter(o=>!o.open&&!o.packer&&(!o.both||this.wall.combine.waits(o)))}
+ // Places taken by orders from this store alone.
+ get single(){return this.orders.reduce((n,o)=>n+(!o.both),0)}
  // The shift is taken over in the middle of a wave: about half of the lines are in their places.
  begin(){
   for(let k=0;k<96;k++)this.order()
@@ -120,7 +140,9 @@ export class AutoStore{
  supply(){
   if(this.lines===Infinity)this.due=20
   else if(this.time>=this.nextWave){this.nextWave+=wave;this.due+=Math.round(this.lines/2.5*wave/3600*(.9+.2*this.rand()))}
-  for(let k=0;k<20&&this.orders.length<wallSlots&&this.due>0;k++){this.order();this.due--}
+  for(let k=0;k<20&&this.due>0&&this.single<wallSlots&&this.wall.room;k++){this.order();this.due--}
+  // Only with a full wall orders really have to wait.
+  this.late=this.due>0&&(this.single>=wallSlots||!this.wall.room)?this.due:0
  }
  // The next bin for a port, for orders in the wall in front of it. Lines for the same article
  // travel together.
@@ -134,6 +156,14 @@ export class AutoStore{
    if(!this.wall.serves(p,l.order.slot))continue
    const b=this.cheapest([...l.sku.bins].filter(b=>!b.task&&b.cell!==null&&b.qty>0),p);if(!b)continue
    const t={bin:b,port:p,lines:[],robot:null};b.task=t;p.tasks.push(t);this.join(t);return
+  }
+ }
+ // A port that closes gives back what no robot has set out for.
+ release(p){
+  for(const t of p.tasks.filter(t=>!t.robot)){
+   const b=t.bin;b.task=null;p.tasks.splice(p.tasks.indexOf(t),1)
+   if(p.kind==='fill'){this.refills.unshift(b.sku);b.sku.bins.delete(b);b.sku=null;this.empty.add(b)}
+   for(const {line:l,n} of t.lines){b.taken-=n;if(!l.left)this.waiting.unshift(l);l.left+=n}
   }
  }
  join(t){
@@ -153,14 +183,14 @@ export class AutoStore{
  // ---- Ports
  run(p,dt){
   // Roller track between the three places, two seconds each.
-  if(p.arrived&&!p.work){p.shift[0]+=dt;if(p.shift[0]>=2){p.shift[0]=0;p.work=p.arrived;p.arrived=null;const t=p.work.task;if(p.kind==='pick')this.join(t);p.left=p.kind==='pick'?2.2+1.6*t.lines.length:14}}
+  if(p.arrived&&!p.work){p.shift[0]+=dt;if(p.shift[0]>=2){p.shift[0]=0;p.work=p.arrived;p.arrived=null;const t=p.work.task;if(p.kind==='pick')this.join(t);else t.n=18+Math.floor(this.rand()*20);p.left=p.kind==='pick'?2.2+1.6*t.lines.length:14}}
   if(!p.work)return
   if(p.left>0){
    // The person is still on the way back from the put wall.
-   if(p.kind==='pick'&&!this.wall.ready(p))return
+   if(!this.wall.ready(p))return
    p.left-=dt;p.busy+=dt;if(p.left>0)return
    const b=p.work,t=b.task
-   if(p.kind==='fill'){const n=18+Math.floor(this.rand()*20);b.qty=n;b.sku.free+=n;b.sku.coming=false;this.refill(b.sku);this.stats.decanted+=n;this.stats.filled++}
+   if(p.kind==='fill'){const {n}=t;b.qty=n;b.sku.free+=n;b.sku.coming=false;this.refill(b.sku);this.stats.decanted+=n;this.stats.filled++}
    else{for(const {n} of t.lines){b.qty-=n;b.taken-=n;this.stats.units+=n}this.wall.take(p,t.lines)}
    if(!b.qty){b.sku.bins.delete(b);this.refill(b.sku);b.sku=null}
    p.served++;p.tasks.splice(p.tasks.indexOf(t),1);b.task=null
@@ -175,27 +205,36 @@ export class AutoStore{
  // Nobody rests here or is on the way to rest here or pass.
  free(i,j,id){return i>=0&&j>=0&&i<=nx-2&&j<nz&&[at(i,j),at(i+1,j)].every(c=>this.book[c].every(q=>q.id===id||q.b<=this.time))}
  // Legs with their times, and when each cell is taken and given back.
+ // Null as soon as one of the cells is booked by somebody else.
  timetable(r,corners,delay){
-  const legs=[],cells=new Map();let [i,j]=corners[0],t=this.time+delay,axis=r.axis
-  const steps=[[i,j,this.time,t]]
+  const legs=[],I=[],J=[],A=[],B=[];let [i,j]=corners[0],t=this.time+delay,axis=r.axis,n=1
+  I[0]=i;J[0]=j;A[0]=this.time;B[0]=t
   for(const [a,b] of corners.slice(1)){
    if(a===i&&b===j)continue
-   const turn=a!==i?0:1,n=Math.abs(turn?b-j:a-i),sign=Math.sign(turn?b-j:a-i),d=n*cell[turn],T=runTime(d)
+   const turn=a!==i?0:1,many=Math.abs(turn?b-j:a-i),sign=Math.sign(turn?b-j:a-i),d=many*cell[turn],T=runTime(d)
    if(turn!==axis){t+=turnTime;axis=turn}
-   steps.at(-1)[3]=t;legs.push({t,T,d,axis,sign,i,j})
-   for(let k=1;k<=n;k++){if(turn)j+=sign;else i+=sign;const q=t+timeAt(d,k*cell[turn]);steps.push([i,j,q,q])}
+   B[n-1]=t;legs.push({t,T,d,axis,sign,i,j})
+   for(let k=1;k<=many;k++,n++){if(turn)j+=sign;else i+=sign;I[n]=i;J[n]=j;A[n]=B[n]=t+timeAt(d,k*cell[turn])}
    t+=T
   }
   // On the way from one position to the next both are taken.
-  steps.forEach(([a,b],n)=>{
-   const from=n?steps[n-1][3]:this.time,to=n<steps.length-1?steps[n+1][2]:Infinity
-   for(const c of [at(a,b),at(a+1,b)]){const q=cells.get(c);if(q){q.a=Math.min(q.a,from);q.b=Math.max(q.b,to)}else cells.set(c,{id:r.id,a:from,b:to})}
-  })
+  const from=k=>k?B[k-1]:this.time,to=k=>k<n-1?A[k+1]:Infinity
+  for(let k=0;k<n;k++)for(let e=0;e<2;e++)if(!this.vacant(at(I[k]+e,J[k]),r.id,from(k),to(k)))return null
+  const cells=new Map()
+  for(let k=0;k<n;k++)for(let e=0;e<2;e++){const c=at(I[k]+e,J[k]),q=cells.get(c);if(q){q.a=Math.min(q.a,from(k));q.b=Math.max(q.b,to(k))}else cells.set(c,{id:r.id,a:from(k),b:to(k)})}
+  // Who comes past a cell twice keeps it in between.
+  for(const [c,q] of cells)if(!this.vacant(c,r.id,q.a,q.b))return null
   return {legs,cells,end:t,goal:[i,j]}
  }
- clear(plan,id){
-  for(const [c,q] of plan.cells)for(const o of this.book[c])if(o.id!==id&&o.a<q.b+gapTime&&q.a<o.b+gapTime)return false
-  return true
+ vacant(c,id,a,b){for(const o of this.book[c])if(o.id!==id&&o.a<b+gapTime&&a<o.b+gapTime)return false;return true}
+ arrival(r,corners,delay){
+  let [i,j]=corners[0],t=this.time+delay,axis=r.axis
+  for(const [a,b] of corners.slice(1)){
+   if(a===i&&b===j)continue
+   const turn=a!==i?0:1;if(turn!==axis){t+=turnTime;axis=turn}
+   t+=runTime(Math.abs(turn?b-j:a-i)*cell[turn]);i=a;j=b
+  }
+  return t
  }
  // The quickest of some routes with up to three legs, if need be with a later start.
  route(r,i,j){
@@ -205,8 +244,10 @@ export class AutoStore{
   columns.add((r.i+i)>>1);rows.add((r.j+j)>>1)
   for(const c of columns)if(c>=0&&c<=nx-2)list.push([s,[c,r.j],[c,j],g])
   for(const c of rows)if(c>=0&&c<nz)list.push([s,[r.i,c],[i,c],g])
-  const plans=[];for(const way of list)for(const delay of [0,1.2,2.8]){const p=this.timetable(r,way,delay);plans.push(p)}
-  return plans.sort((a,b)=>a.end-b.end).find(p=>this.clear(p,r.id))||null
+  // The time of arrival is quickly said. Which cells are taken when is worked out for one after the other, until one is clear.
+  const plans=[];for(const way of list)for(const delay of [0,1.2,2.8])plans.push({way,delay,end:this.arrival(r,way,delay)})
+  for(const {way,delay} of plans.sort((a,b)=>a.end-b.end)){const p=this.timetable(r,way,delay);if(p)return p}
+  return null
  }
 
  // ---- Robots. Every yield is one tick of the clock.
@@ -234,6 +275,8 @@ export class AutoStore{
    // Somebody who only waits there makes room. Two robots that want to swap both step aside.
    for(const c of [at(i,j),at(i+1,j)])for(const o of this.book[c]){const q=this.robots[o.id];if(o.b===Infinity&&q!==r&&q.still)q.shove=true}
    yield* this.pause(.2);waited+=.2;this.stats.wait+=.2
+   // Robots without a job can shut it in where they stand: those around it make room too.
+   if(waited>5)for(const q of this.robots)if(!q.job&&q.still&&Math.abs(q.i-r.i)<6&&Math.abs(q.j-r.j)<5)q.shove=true
    if(r.shove&&waited>1||waited>5){yield* this.aside(r);waited=0}
   }
   r.shove=false
@@ -354,9 +397,10 @@ export class AutoStore{
   for(const r of idle.slice().sort((a,b)=>a.battery-b.battery))if(plugs.length&&(r.battery<.25||r.battery<.55&&idle.length>8)){r.job={charger:plugs.shift()};idle=idle.filter(q=>q!==r)}
   // Then finished bins, otherwise the port comes to a stop.
   for(const p of this.ports)while(p.pickup.length<!!p.done+!!p.work+!!p.arrived){const r=take(...p.out,{port:p});if(!r)break;p.pickup.push(r)}
+  for(const p of this.ports)if(!p.on)this.release(p)
   // New bins go to the port with the least work. If it finds nothing that fits, the next one gets its turn.
   for(const kind of ['pick','fill'])for(;;){
-   const list=this.ports.filter(p=>p.kind===kind&&p.open&&p.tasks.length<(kind==='pick'?7:3)).sort((a,b)=>a.tasks.length-b.tasks.length||a.served-b.served)
+   const list=this.ports.filter(p=>p.kind===kind&&p.on&&p.tasks.length<(kind==='pick'?7:3)).sort((a,b)=>a.tasks.length-b.tasks.length||a.served-b.served)
    if(!list.some(p=>{const n=p.tasks.length;this.assign(p);return p.tasks.length>n}))break
   }
   const open=this.ports.map(p=>({p,todo:p.tasks.filter(t=>!t.robot),run:p.tasks.filter(t=>t.robot).length}))
@@ -388,11 +432,11 @@ export class AutoStore{
 // ---- Drawing. Bins stand by the thousand, so only those that can be seen are drawn: every
 // bin beside a lower stack or an open side, and the uppermost of each stack.
 export function buildAutoStore(api){
- const {T,scene,box,tube,glow,group,sign,line,solid,shadow,pallet,range,round,cube,crate,binMat,paperMat,labelMat,employee,texture,plane,K,D,W,S,Y}=api
+ const {T,scene,box,tube,glow,group,sign,line,solid,shadow,pallet,range,round,cube,crate,binMat,paperMat,labelMat,texture,plane,K,D,W,S,Y}=api
  const A=new AutoStore(),rot=0xd2232a,alu=0xc3c9cc,pale=0xe3e6e6,grey=0x59636b,tint=[0x8b9398,0x959da1,0x81898e,0x9aa1a4]
  const [X0,Z0]=corner,X1=X0+nx*cell[0],Z1=Z0+nz*cell[1],cx=(X0+X1)/2,cz=(Z0+Z1)/2,wide=cell[0]-.056,deep=cell[1]-.034,high=binH-.012
- // The shift is under way when the visitor arrives.
- for(let k=0;k<150;k++)A.step(1)
+ // The shift is under way when the visitor arrives. See cockpit.start().
+ for(let k=0;k<150;k+=10)later(()=>{for(let i=0;i<10;i++)A.step(1)})
 
  // ---- Grid: uprights along the four sides, tracks on top, feet and a rail around the edge.
  for(let i=0;i<=nx;i++)for(const z of [Z0,Z1]){box(X0+i*cell[0],top/2,z,.046,top,.046,alu);if(i%2===0)box(X0+i*cell[0],.02,z,.11,.04,.11,D)}
@@ -510,17 +554,18 @@ export function buildAutoStore(api){
   const boxes=[0,1,2].map(()=>crateOf(g))
   // Panel to close the port.
   box(L+.07,1.12,edge-.12,.05,.20,.16,0x3a4248,g,0,round);tube(L+.10,1.15,edge-.12,.05,.02,.05,0x2f5fb5,g,PI/2)
-  // Beside the person: cartons to decant. The people at the pick ports belong to the put wall.
-  const side=1,far=edge+.42,tx=side*.98
-  if(!pick)for(let k=0;k<2;k++){box(tx,.38+k*.36,far,.56,.34,.40,0xcfa877,g,0,cube,paperMat);box(tx,.10,far,.80,.20,.62,0x9a704d,g)}
+  // Beside the person: cartons to decant. The people belong to the put wall, and so does the open carton on top.
+  const far=edge+.42,tx=.98
+  if(!pick){box(tx,.38,far,.56,.34,.40,0xcfa877,g,0,cube,paperMat);box(tx,.10,far,.80,.20,.62,0x9a704d,g)}
   box(0,.012,far+.05,1.3,.022,.72,0x2b2f33,g)
-  const man=pick?null:group(0,0,far+.06,g),pose=man&&mobilePose(employee(man,q+3,undefined,true),false),held=man&&group(0,0,0,man)
-  if(man){shadow(0,0,.8,.7,man);range(40);box(0,0,0,.15,.12,.11,colour[(q*3+1)%8],held,0,cube,paperMat);range(300)}
+  // Roller cover over the bin, drawn from the hood to its bar at the front while nobody is there.
+  const y=1.232,cover=group(0,y,.12,g);box(0,0,.5,w+.12,.014,1,0xb4bbbf,cover);for(let k=0;k<12;k++)box(0,.008,(k+.5)/12,w+.10,.004,.012,0x8b9398,cover)
+  const bar=group(0,y,0,g);box(0,0,0,w+.14,.05,.04,rot,bar);for(const s of sides)box(s*(w/2+.07),y-.006,(edge+.12)/2,.02,.03,edge-.12,S,g);box(0,y+.03,.155,w+.16,.09,.09,pale,g,0,round)
   // Site coordinates of the parts that stand in the way.
-  const put=(x,z,sx,sz)=>pick?solid(X0-z,g.position.z+x,sz,sx):solid(g.position.x+x,Z1+z,sx,sz);put(0,edge/2,2*L+.1,edge);if(!pick){put(tx,far,.62,.45);put(0,far+.06,.5,.42)}
+  const put=(x,z,sx,sz)=>pick?solid(X0-z,g.position.z+x,sz,sx):solid(g.position.x+x,Z1+z,sx,sz);put(0,edge/2,2*L+.1,edge);if(!pick)put(tx,far,.62,.45)
   shadow(pick?X0-edge/2:g.position.x,pick?g.position.z:Z1+edge/2,pick?edge+1.0:2*L+1,pick?2*L+1:edge+1.0)
   const board=pick?[X0-edge,g.position.z+L]:[g.position.x+L,Z1+edge]
-  return {p,q,g,pick,gap,half,front,screen,lights,boxes,man,pose,held,side,key:'',turn:0,near:1,board}
+  return {p,q,g,pick,gap,half,front,screen,lights,boxes,cover,bar,long:edge-.14,lid:p.open?0:1,key:'',board}
  })
  // Cartons that wait at the two places for goods in.
  for(const s of stands)if(!s.pick)pallet(s.g.position.x+2.15,Z1+1.35,3)
@@ -528,13 +573,13 @@ export function buildAutoStore(api){
  for(const s of stands)if(s.pick)sign(s.p.id,X0-2.95,.012,s.g.position.z,.6,.5,undefined,0,'transparent','#ffd400',-PI/2)
 
  function write(s){
-  const p=s.p,b=p.work,t=b?.task,pick=s.pick,key=[p.open,b?.id,p.left>0,t?.lines.length,p.served].join();if(key===s.key)return;s.key=key
-  const u=s.screen.image.getContext('2d');u.fillStyle='#0e202d';u.fillRect(0,0,384,216);u.fillStyle=p.open?'#d2232a':'#6b7378';u.fillRect(0,0,384,40);u.fillStyle='#fff';u.font='bold 24px Arial';u.fillText(p.id+(p.open?pick?'  ·  Kommissionieren':'  ·  Einlagern':'  ·  Gesperrt'),14,28)
+  const p=s.p,b=p.work,t=b?.task,pick=s.pick,lent=!pick&&A.wall.at(p).at!==1,shut=!p.on&&!p.tasks.length&&!b,key=[p.open,p.on,shut,lent,b?.id,p.left>0,t?.lines.length,p.served].join();if(key===s.key)return;s.key=key
+  const u=s.screen.image.getContext('2d');u.fillStyle=shut?'#0a1217':'#0e202d';u.fillRect(0,0,384,216);u.fillStyle=shut?'#39434a':p.on?'#d2232a':'#6b7378';u.fillRect(0,0,384,40);u.fillStyle=shut?'#aab5bb':'#fff';u.font='bold 24px Arial';u.fillText(p.id+(p.open?pick?'  ·  Kommissionieren':'  ·  Einlagern':'  ·  Geschlossen'),14,28)
   if(b&&p.left>0){
    u.font='18px Arial';u.fillStyle='#a9c4d2';u.fillText('Artikel',14,72);u.fillText(pick?'Menge':'Behälter',250,72)
    u.font='bold 34px Arial';u.fillStyle='#fff';u.fillText('A-'+String(b.sku?.id??0).padStart(4,'0'),14,108);u.fillStyle='#ffdf00';u.fillText(pick?String(t.lines.reduce((n,l)=>n+l.n,0)):'B-'+b.id,250,108)
    u.font='18px Arial';u.fillStyle='#d7e4ea';if(pick)t.lines.slice(0,3).forEach((l,i)=>u.fillText(l.n+' ×  Fach '+(l.line.order.slot+1)+'   '+l.line.order.id,14,140+i*22));else u.fillText('Kartoninhalt umfüllen, dann quittieren',14,144)
-  }else{u.font='22px Arial';u.fillStyle='#a9c4d2';u.fillText(p.open?'Nächster Behälter kommt':'Port nimmt keine Behälter an',14,104)}
+  }else{u.font='22px Arial';u.fillStyle='#a9c4d2';u.fillText(p.on?'Nächster Behälter kommt':lent?'Person hilft an Port '+p.helps:p.open?'Personal ist unterwegs':'Port nicht besetzt',14,104)}
   u.font='16px Arial';u.fillStyle='#61e8c9';u.fillText('Behälter seit Schichtbeginn  '+p.served,14,206);s.screen.needsUpdate=true
  }
  // On the rollers first across, then along: u from 0 to 1.
@@ -558,18 +603,13 @@ export function buildAutoStore(api){
   for(const s of stands){
    const p=s.p,d=Math.hypot(eye.x-s.g.position.x,eye.z-s.g.position.z);if(d>70)continue
    const [a,w,o]=s.boxes,set=(q,b,u,out)=>{q.show(b);if(b){const [x,z]=track(s,smooth(u),out);q.g.position.set(x,deskH-.015,z);q.g.rotation.y=s.pick?PI/2:0}}
+   // The cover opens for the first bin and closes behind the last one.
+   const lid=p.on||p.tasks.length||p.work?0:1;s.lid+=Math.max(-dt/1.4,Math.min(dt/1.4,lid-s.lid));s.cover.visible=s.lid>.01;s.cover.scale.z=Math.max(.01,s.lid*s.long);s.bar.position.z=.14+s.lid*s.long
    set(a,p.arrived,(p.shift[0]+(p.arrived&&!p.work?A.part*TICK:0))/2,false)
-   const leaving=p.work&&p.left<=0&&!p.done;set(w,p.work,leaving?(p.shift[1]+A.part*TICK)/2:p.work&&p.left<=0?0:0,true);if(p.work&&!leaving)w.g.position.set(0,deskH-.015,s.front)
+   const leaving=p.work&&p.left<=0&&!p.done;set(w,!s.pick&&p.work&&p.left>0?{sku:p.work.sku,qty:p.work.task.n*(1-p.left/14)}:p.work,leaving?(p.shift[1]+A.part*TICK)/2:p.work&&p.left<=0?0:0,true);if(p.work&&!leaving)w.g.position.set(0,deskH-.015,s.front)
    set(o,p.done,1,true)
-   s.lights[0].visible=p.open;s.lights[1].visible=!p.open;if(d<34)write(s)
-   // Reach into the carton, turn, put down.
-   if(!s.man)continue
-   const busy=p.work&&p.left>0,T1=3.5,u=busy?(p.left/T1)%1:0,go=busy?smooth((1-u-.28)/.22)*(1-smooth((1-u-.80)/.20)):0,goal=1-go
-   s.turn+=(((busy?goal:0)-s.turn))*Math.min(1,dt*12);const k=s.turn,ang=-s.side*1.25*k;s.man.rotation.y=ang
-   const low=busy?Math.sin(Math.PI*Math.min(1,Math.max(0,(1-u)/.30)))*.4:0,y=1.20-.17*low*(1-k)-.10*k
-   s.held.visible=!!busy&&(1-u>.70||1-u<.22);s.held.position.set(0,y-.03,-.50)
-   s.pose.life=t+s.q*3;s.pose.loose=busy?0:.85;s.pose.glance=busy?.1:1;s.pose.bend=.20*low
-   s.pose(0,-.46-.08*low*(1-k),y,busy?.10:.18,0,0,0)
+   // Green while somebody works here, blinking while the port opens or closes, dark once it is closed.
+   const idle=!p.on&&!p.open&&!p.tasks.length&&!p.work;s.lights[0].visible=p.on;s.lights[1].visible=!p.on&&!idle&&(!s.pick||t%1<.55);if(d<34)write(s)
   }
  }
  view(0,{x:cx,y:7,z:cz})

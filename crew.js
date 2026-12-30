@@ -1,22 +1,18 @@
 import * as T from 'three'
 import data from './studio/crew.json'
 import logo from './logo.json'
-import {picture} from './surfaces.js'
+import {fit,weak} from './quality.js'
+import {attach,unpack,later,hollow} from './parcel.js'
 
 // Coordinates are exported from the bind pose of the editable Blender armatures.
 // Share geometry and textures across the shift. Each worker owns their skeleton.
 const V=T.Vector3,Q=T.Quaternion,M=T.Matrix4
 const bitmaps=new Map(),library=new Map()
-const unpack=(s,type)=>new type(Uint8Array.from(atob(s),x=>x.charCodeAt(0)).buffer)
 function bitmap(name){
  if(bitmaps.has(name))return bitmaps.get(name)
  const t=new T.Texture()
  t.colorSpace=T.SRGBColorSpace;t.anisotropy=4;t.flipY=true
- const src=data.images[name]
- if(globalThis.studioImage){t.image=globalThis.studioImage(src);t.needsUpdate=true}
- else if(typeof Image!=='undefined'){
-   picture(src,img=>{t.image=img;t.needsUpdate=true})
- }
+ attach(t,data.images[name],/suit/.test(name)?1024:/skin/.test(name)?512:256)
  bitmaps.set(name,t)
  return t
 }
@@ -31,6 +27,8 @@ export function wardrobe(n){
  return {shirt:at(shirts,3),trousers:at(trouserTones,5,1),office:at(offices,3),hair:at(hairs,5,n>>2),vest:n%5===1||n%5===3?0xffff:0,
   sleeve:n%3===1||n%7===3?1:0,skin:[1,.93,1.05,.97,.88][n*2%5],build:[1,1.022,.985,1.012,.974,1.03][n*5%6],head:['helmet','cap','beanie','bare','helmet','bump','cap','bare'][n*3%8],glasses:n%4===2||n%9===5,ears:n%6===4}
 }
+// Counts the pictures. The renderer asks for the bones once in every pass, they move only from one picture to the next.
+export const reel={at:0}
 const plain=new Q(),one=new V(1,1,1),grown=new V(),up=new V(0,1,0),forward=new V(0,0,-1)
 const normal=v=>v.clone().normalize(),delta=(a,b)=>b.clone().sub(a)
 const frame=(z,y)=>{
@@ -47,7 +45,11 @@ function backPrint(){
  print=new T.CanvasTexture(c);print.anisotropy=8
  return print
 }
-const folds=`
+// Weak devices leave out the creases: they are finer than their pixels.
+const flatFolds=`
+float ch(vec3 p){return .5;}float cn(vec3 p){return .5;}float crease(vec3 p){return 0.;}vec3 emboss(vec3 n,float h,vec3 eye,float face){return n;}
+`
+const folds=()=>weak()?flatFolds:wrinkles,wrinkles=`
 float ch(vec3 p){p=fract(p*vec3(.1031,.1030,.0973));p+=dot(p,p.yzx+33.33);return fract((p.x+p.y)*p.z);}
 float cn(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
  return mix(mix(mix(ch(i),ch(i+vec3(1,0,0)),f.x),mix(ch(i+vec3(0,1,0)),ch(i+vec3(1,1,0)),f.x),f.y),
@@ -61,50 +63,61 @@ vec3 emboss(vec3 n,float h,vec3 eye,float face){
  vec3 sx=dFdx(eye),sy=dFdy(eye),r1=cross(sy,n),r2=cross(n,sx);float det=dot(sx,r1)*face;
  vec3 g=sign(det)*(dFdx(h)*r1+dFdy(h)*r2);return normalize(abs(det)*n-g);}
 `
+// The cell of a point as one number, up to 3 m from the origin.
+const place=(p,i,cell)=>((Math.round(p.getX(i)/cell)+32768)*65536+Math.round(p.getY(i)/cell)+32768)*65536+Math.round(p.getZ(i)/cell)+32768
 // The base garment is a pair of dungarees over a T-shirt. Keep trousers and shirt,
 // drop bib, straps and buckles, which would otherwise poke through the vest.
-function tailor(g,h,office){
+// The office shows a little less of the trousers' upper edge, everything else is the same.
+function tailor(g,h){
  const p=g.attributes.position,n=g.attributes.normal,ix=g.index.array,low=h[1].y,span=h[21].y-low
  const root=Array.from({length:p.count},(_,i)=>i),find=i=>{while(root[i]!==i)i=root[i]=root[root[i]];return i},seen=new Map()
  for(let i=0;i<p.count;i++){
-  const k=[p.getX(i),p.getY(i),p.getZ(i)].map(v=>v.toFixed(4)).join()
+  const k=place(p,i,1e-4)
   if(seen.has(k))root[find(i)]=find(seen.get(k));else seen.set(k,i)
  }
  for(let i=0;i<ix.length;i+=3){root[find(ix[i])]=find(ix[i+1]);root[find(ix[i+2])]=find(ix[i+1])}
  const size=new Map();for(let i=0;i<p.count;i++)size.set(find(i),(size.get(find(i))||0)+1)
  const [trousers,shirt]=[...size].sort((a,b)=>b[1]-a[1]).map(e=>e[0])
  const kind=Uint8Array.from({length:p.count},(_,i)=>find(i)===trousers?1:find(i)===shirt?2:0)
- const level=i=>(p.getY(i)-low)/span,keep=[]
+ const level=i=>(p.getY(i)-low)/span,hall=[],office=[]
  for(let i=0;i<ix.length;i+=3){
   const t=[ix[i],ix[i+1],ix[i+2]],k=kind[t[0]]
-  if(k===2||k===1&&(Math.max(...t.map(level))<.40||!office&&t.every(v=>level(v)<(p.getZ(v)<h[11].z?.64:.72)&&Math.abs(p.getX(v))<.12)))keep.push(...t)
+  if(k===2||k===1&&Math.max(...t.map(level))<.40){hall.push(...t);office.push(...t)}
+  else if(k===1&&t.every(v=>level(v)<(p.getZ(v)<h[11].z?.64:.72)&&Math.abs(p.getX(v))<.12))hall.push(...t)
  }
  // The waistband slips under the shirt.
  for(let i=0;i<p.count;i++)if(kind[i]===1){
   const l=level(i),d=.016*T.MathUtils.smoothstep(l,.17,.29)-.009*T.MathUtils.smoothstep(l,.30,.36)
   p.setXYZ(i,p.getX(i)-n.getX(i)*d,p.getY(i),p.getZ(i)-n.getZ(i)*d)
  }
- g.setIndex(keep);g.userData.kind=kind
+ g.userData.kind=kind;g.userData.cuts={hall,office}
 }
+const scaled=(a,by)=>{const f=new Float32Array(a.length);for(let i=0;i<f.length;i++)f[i]=a[i]/by;return f}
 function model(which,day,outfit='hall'){
- const office=outfit==='office',key=which+outfit
+ const office=outfit==='office',key=which+(office?4:0)
  if(library.has(key))return library.get(key)
  const source=data.variants[which]
  const h=source.head.map(v=>new V(...v)),tail=source.tail.map(v=>new V(...v))
  const size=[1.005,1.128,.976,1.071][which]
  const beard=source.meshes.find(part=>part.name.startsWith('beard')),whiskers=beard&&unpack(beard.p,Int16Array)
+ // The other outfit of the same person: only the trousers are cut differently and the gloves are missing.
+ const twin=library.get((key+4)%8)?.meshes
  const meshes=source.meshes.filter(part=>part!==beard).map(part=>{
-   const g=new T.BufferGeometry()
-   const xyz=Float32Array.from(unpack(part.p,Int16Array),x=>x/15000)
-   g.setAttribute('position',new T.BufferAttribute(xyz,3))
+   const own=twin?.find(m=>m.name===part.name).g,suit=part.name==='male_worksuit01',skin=part.name==='skin',g=own&&!suit&&!skin?own:new T.BufferGeometry()
+   const stand=()=>g.setAttribute('position',new T.BufferAttribute(scaled(unpack(part.p,Int16Array),15000),3))
+   if(own&&own!==g){for(const k in own.attributes)g.setAttribute(k,own.attributes[k]);g.setIndex(own.index);g.userData=own.userData;if(skin)stand()}
+   if(!own){
+   stand()
    g.setAttribute('normal',new T.BufferAttribute(unpack(part.n,Int8Array),3,true))
    g.setAttribute('uv',new T.Float16BufferAttribute(unpack(part.uv,Uint16Array),2))
    g.setAttribute('skinIndex',new T.BufferAttribute(unpack(part.j,Uint8Array),4))
-   g.setAttribute('skinWeight',new T.BufferAttribute(Float32Array.from(unpack(part.w,Uint8Array),n=>n/255),4))
+   g.setAttribute('skinWeight',new T.BufferAttribute(scaled(unpack(part.w,Uint8Array),255),4))
    g.setIndex(new T.BufferAttribute(unpack(part.i,Uint16Array),1))
-   if(part.name==='male_worksuit01')tailor(g,h,office)
-   if(part.name==='skin'){
-     const p=g.attributes.position,n=g.attributes.normal,stubble=new Float32Array(p.count)
+   if(suit)tailor(g,h)
+   }
+   if(suit)g.setIndex(g.userData.cuts[office?'office':'hall'])
+   if(skin){
+     const p=g.attributes.position,n=g.attributes.normal
      // Work gloves have thickness: a padded shell with a cuff, not painted skin.
      if(!office)for(let i=0;i<p.count;i++){
        const y=p.getY(i),z=p.getZ(i),mask=((y-h[17].y)*.49+(z-h[17].z)*.62)*-.55+Math.abs(p.getX(i))-(Math.abs(h[17].x)-.085)
@@ -114,6 +127,8 @@ function model(which,day,outfit='hall'){
      }
      // Beard growth is shaded into the skin where the hair cards used to stand.
      // Only hair within 15 mm matters, so the hairs are sorted into cells of that size.
+     if(!own){
+     const stubble=new Float32Array(p.count)
      if(beard){
       const cells=new Map(),cell=v=>Math.floor(v/.015),name=(a,b,c)=>(a+512)*1048576+(b+512)*1024+c+512
       for(let k=0;k<whiskers.length;k+=6){
@@ -131,47 +146,48 @@ function model(which,day,outfit='hall'){
       }
      }
      g.setAttribute('stubble',new T.BufferAttribute(stubble,1))
+     }
    }
    const m=new T.MeshStandardMaterial({map:bitmap(part.tex),roughness:part.name==='skin'?.66:.81,alphaTest:part.alpha?.32:0,alphaToCoverage:!!part.alpha,
      side:part.alpha||part.name==='male_worksuit01'?T.DoubleSide:T.FrontSide})
    day(m)
    if(part.name==='skin'||part.name==='male_worksuit01'){
-     const prior=m.onBeforeCompile
+     // The measures of the four bodies are values, so everybody shares one program per garment.
+     const prior=m.onBeforeCompile,arm=Math.abs(h[15].x),fit={office:{value:office?1:0},padded:{value:0},hip:{value:new T.Vector2(h[1].y,h[21].y-h[1].y)},wrist:{value:new T.Vector4(h[17].y,h[17].z,Math.abs(h[17].x)-.085,arm)}}
      m.onBeforeCompile=shader=>{
-       prior(shader)
+       prior(shader);Object.assign(shader.uniforms,fit)
        const hairy=part.name==='skin'
-       shader.vertexShader='varying vec3 restPoint;\n'+(hairy?'attribute float stubble;varying float growth;uniform float longSleeve;\n':'')+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nrestPoint=position;'+(hairy?'growth=stubble;'+(office?'':`transformed+=normalize(normal)*longSleeve*.0055*smoothstep(${(Math.abs(h[15].x)-.03).toFixed(4)},${(Math.abs(h[15].x)).toFixed(4)},abs(position.x))*(1.-smoothstep(.012,.028,dot(position-vec3(0.,${h[17].y.toFixed(5)},${h[17].z.toFixed(5)}),vec3(0.,.49,.62))*-.55+(abs(position.x)-${(Math.abs(h[17].x)-.085).toFixed(5)})));`):''))
-       shader.fragmentShader=(hairy?'varying float growth;float sleeveAt=0.;\n':'')+'uniform vec3 shirtTone,trouserTone;uniform float longSleeve,gloved;\n'+shader.fragmentShader
+       shader.vertexShader='varying vec3 restPoint;\n'+(hairy?'attribute float stubble;varying float growth;uniform float longSleeve;uniform vec4 wrist;\n':'')+'uniform float padded;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nrestPoint=position;'+(hairy?'growth=stubble;transformed+=normalize(normal)*longSleeve*mix(.0055,.017,padded)*smoothstep(wrist.w-.03,wrist.w,abs(position.x))*(1.-smoothstep(.012,.028,dot(position-vec3(0.,wrist.xy),vec3(0.,.49,.62))*-.55+(abs(position.x)-wrist.z)));':'if(padded>0.)transformed+=normalize(normal)*.020*smoothstep(.05,.16,position.y);'))
+       shader.fragmentShader=(hairy?'varying float growth;float sleeveAt=0.;\n':'')+'uniform vec3 shirtTone,trouserTone;uniform float longSleeve,gloved,office;uniform vec2 hip;uniform vec4 wrist;\n'+shader.fragmentShader
        shader.fragmentShader='varying vec3 restPoint;\n'+shader.fragmentShader.replace('#include <map_fragment>',`#include <map_fragment>
           float sx=abs(restPoint.x), y=restPoint.y;
-          float level=(y-${h[1].y.toFixed(5)})/${(h[21].y-h[1].y).toFixed(5)};
-          float size=${size.toFixed(4)};
+          float level=(y-hip.x)/hip.y;
           float luma=dot(diffuseColor.rgb,vec3(.25,.61,.14));
           ${part.name==='skin'?`
-            float glove=smoothstep(.038,.041, dot(restPoint.xyz-vec3(0.,${h[17].y.toFixed(5)},${h[17].z.toFixed(5)}),vec3(0.,.49,.62))*-.55+(sx-${(Math.abs(h[17].x)-.085).toFixed(5)}))*gloved;
-            ${office?'':`diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.035,.043,.056)*(.66+luma),glove);
+            float glove=smoothstep(.038,.041, dot(restPoint.xyz-vec3(0.,wrist.xy),vec3(0.,.49,.62))*-.55+(sx-wrist.z))*gloved;
+            diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.035,.043,.056)*(.66+luma),glove);
               float knit=sin(restPoint.y*3400.)*sin((restPoint.x+restPoint.z)*3400.)*(1.-smoothstep(.4,1.5,fwidth(restPoint.y)*3400.));
-              diffuseColor.rgb*=1.+.22*knit*glove;`}
-            ${office?'':`float cloth=longSleeve*smoothstep(${(Math.abs(h[15].x)-.02).toFixed(4)},${(Math.abs(h[15].x)).toFixed(4)},sx)*(1.-smoothstep(.026,.029,dot(restPoint.xyz-vec3(0.,${h[17].y.toFixed(5)},${h[17].z.toFixed(5)}),vec3(0.,.49,.62))*-.55+(sx-${(Math.abs(h[17].x)-.085).toFixed(5)})));
-              sleeveAt=cloth;diffuseColor.rgb=mix(diffuseColor.rgb,shirtTone*(.80+.35*cn(restPoint*vec3(31.,31.,23.))),cloth);`}
+              diffuseColor.rgb*=1.+.22*knit*glove;
+            float cloth=longSleeve*smoothstep(wrist.w-.02,wrist.w,sx)*(1.-smoothstep(.026,.029,dot(restPoint.xyz-vec3(0.,wrist.xy),vec3(0.,.49,.62))*-.55+(sx-wrist.z)));
+              sleeveAt=cloth;diffuseColor.rgb=mix(diffuseColor.rgb,shirtTone*(.80+.35*cn(restPoint*vec3(31.,31.,23.))),cloth);
             float bristle=ch(floor(restPoint*vec3(2600.,900.,2600.)));
             float grown=growth*(1.-smoothstep(.25,.95,1.-growth)*.5);
             diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.040,.026,.019),clamp(grown*(.58+.34*mix(.5,bristle,1.-smoothstep(.0004,.0016,fwidth(restPoint.x)))),0.,1.));
           `:`
             float worn=clamp(pow(luma,.68)*1.67,.16,1.32);
-            ${office?'worn=mix(.94+.06*worn,worn,step(level,0.));':''}
+            if(office>.5)worn=mix(.94+.06*worn,worn,step(level,0.));
             float weave=1.+.05*sin(restPoint.x*2300.+restPoint.y*2300.)*(1.-smoothstep(.3,1.3,fwidth(restPoint.y)*2300.));
             // Shirt and work trousers are two garments separated by a belt.
             vec3 shirt=shirtTone;
-            vec3 trousers=${office?'vec3(.052,.056,.066)':'trouserTone'};
+            vec3 trousers=trouserTone;
             float lower=1.-smoothstep(-.012,-.006,level);
             diffuseColor.rgb=mix(shirt,trousers,lower)*(.38+.72*worn)*weave;
             float belt=1.-smoothstep(.017,.020,abs(level+.010));
             diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.018,.017,.016),belt);
-            ${office?'':`if(level<-.36&&level>-.43)diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.42,.46,.48)*(.5+.5*worn),.85);`}
+            if(office<.5&&level<-.36&&level>-.43)diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.42,.46,.48)*(.5+.5*worn),.85);
           `}
        `)
-       shader.fragmentShader=folds+shader.fragmentShader.replace('#include <normal_fragment_maps>',part.name==='skin'?`#include <normal_fragment_maps>
+       shader.fragmentShader=folds()+shader.fragmentShader.replace('#include <normal_fragment_maps>',part.name==='skin'?`#include <normal_fragment_maps>
           normal=emboss(normal,mix(.00016*cn(restPoint*900.)*(1.-smoothstep(.0006,.0022,fwidth(restPoint.y))),.0060*crease(restPoint*1.3)*(1.-smoothstep(.003,.014,fwidth(restPoint.y))),sleeveAt),-vViewPosition,faceDirection);`:`#include <normal_fragment_maps>
           normal=emboss(normal,.0036*crease(restPoint)*(1.-smoothstep(.003,.014,fwidth(restPoint.y))),-vViewPosition,faceDirection);`)
        if(part.name==='skin')shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
@@ -180,29 +196,80 @@ function model(which,day,outfit='hall'){
           outgoingLight+=diffuseColor.rgb*vec3(.20,.055,.030)*(.35+grazing);
           #include <opaque_fragment>`)
      }
-     m.customProgramCacheKey=()=>part.name+key
+     m.customProgramCacheKey=()=>part.name
    }
    return {g,m,name:part.name}
  })
  // High-visibility vest in the hall, a knitted slipover in the control room.
- meshes.push(vest(meshes.find(m=>m.name==='male_worksuit01').g,h,size,which,day,office))
+ meshes.push(vest(meshes.find(m=>m.name==='male_worksuit01').g,h,size,which,day,office,twin?.find(m=>m.name==='vest').g))
  const eyes=meshes.find(m=>m.name==='low-poly').g;eyes.computeBoundingBox()
  const b=eyes.boundingBox,out={meshes,h,tail,size,name:source.name,face:{y:(b.min.y+b.max.y)/2-h[22].y,z:b.min.z-h[22].z,x:b.max.x,ear:[.088,.080,.083,.084][which]}}
- for(const part of meshes)if(part.g.index.count>4000)part.far=thin(part.g,part.name==='skin'?.016:.022)
+ for(const part of meshes)if(part.name==='vest'||part.g.index.count>4000)part.far=twin?.find(m=>m.g===part.g)?.far??thin(part.g,part.name==='skin'?.016:.022)
  library.set(key,out)
  return out
 }
 // Seen from more than 13 m: the same vertices, but all that lie within one small cell
 // and face the same way share a corner. Only the index is new.
-function thin(g,cell){
+function thin(g,cell){const far=new T.BufferGeometry();far.attributes={...g.attributes};far.setIndex(g.index);later(()=>spare(far,g,cell));return far}
+function spare(far,g,cell){
  const p=g.attributes.position,n=g.attributes.normal,ix=g.index.array,first=new Map(),rep=new Uint32Array(p.count),out=[]
- for(let i=0;i<p.count;i++){const k=Math.round(p.getX(i)/cell)+','+Math.round(p.getY(i)/cell)+','+Math.round(p.getZ(i)/cell)+','+(n.getX(i)>0)+(n.getZ(i)>0);if(!first.has(k))first.set(k,i);rep[i]=first.get(k)}
+ for(let i=0;i<p.count;i++){const k=place(p,i,cell)*4+2*(n.getX(i)>0)+(n.getZ(i)>0);let f=first.get(k);if(f===undefined)first.set(k,f=i);rep[i]=f}
  for(let i=0;i<ix.length;i+=3){const a=rep[ix[i]],b=rep[ix[i+1]],c=rep[ix[i+2]];if(a!==b&&b!==c&&a!==c)out.push(a,b,c)}
- const far=new T.BufferGeometry();for(const k in g.attributes)far.setAttribute(k,g.attributes[k]);far.setIndex(out);return far
+ for(const k in g.attributes)far.setAttribute(k,g.attributes[k]);far.setIndex(out)
 }
 // The high-visibility vest is a separate shell above the shirt. It shares the
 // skin weights, so it follows every pose and still casts its own edge.
-function vest(suit,h,size,which,day,knit){
+function vest(suit,h,size,which,day,knit,g=shell(suit,h,size,which)){
+ const low=h[1].y,span=h[21].y-low
+ const m=new T.MeshStandardMaterial({roughness:.78,side:T.DoubleSide,alphaToCoverage:true})
+ day(m)
+ const prior=m.onBeforeCompile,fit={knitted:{value:knit?1:0},padded:{value:0},body:{value:new T.Vector4(size,low,span,h[12].z)},yarn:{value:new T.Vector3(...[[.045,.06,.095],[.13,.14,.155],[.24,.225,.20],[.055,.085,.075]][which])},
+  word:{value:null},wordTone:{value:new T.Color()},wordInk:{value:new T.Color()},wordy:{value:0}}
+ m.onBeforeCompile=s=>{
+  prior(s)
+  s.uniforms.print={value:typeof document==='undefined'?null:backPrint()};Object.assign(s.uniforms,fit);s.uniforms.word={value:s.uniforms.print.value}
+  s.vertexShader='varying vec3 restPoint;attribute float sheet;varying float upper;uniform float padded;\n'+s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nrestPoint=position;upper=sheet;if(padded>0.)transformed+=normalize(normal)*.023*smoothstep(.05,.16,position.y);')
+  s.fragmentShader='varying vec3 restPoint;varying float upper;uniform sampler2D print,word;float relief;uniform float vestTone,knitted,wordy;uniform vec4 body;uniform vec3 yarn,wordTone,wordInk;\n'+folds()+s.fragmentShader
+   .replace('#include <map_fragment>',`
+    float a=abs(restPoint.x)*body.x,level=(restPoint.y-body.y)/body.z;
+    bool front=restPoint.z<body.w,knit=knitted>.5;
+    // Cut lines: hem, armhole, V-neck and front closure.
+    float arm=.188-.030*smoothstep(.42,.80,level)+.012*smoothstep(.86,1.,level)+.075*(1.-smoothstep(.50,.62,level));
+    float neck=front?.062+.0*level-.30*(1.02-level):.070-.55*(1.-level);
+    float edge=min(min(level*.5+.052,arm-a),front?a-max(neck,knit?-1.:.0012):a-neck);
+    if(upper<.5)edge=level*.5+.052;
+    float rim=clamp(edge/max(fwidth(edge),1e-5)+.5,0.,1.);if(rim<=0.||upper>.5&&level<.618)discard;
+    diffuseColor.a=rim;
+    float band=1.-smoothstep(.030,.032,abs(level-.13));band=max(band,1.-smoothstep(.030,.032,abs(level-.33)));
+    float strap=(1.-smoothstep(.0225,.0240,abs(a-.112)))*smoothstep(.355,.36,level);
+    float tape=knit?0.:max(band,strap);
+    vec3 cloth=knit?yarn*(.86+.14*sin(restPoint.x*1500.)*(1.-smoothstep(.3,1.4,fwidth(restPoint.x)*1500.))):wordy>.5?wordTone:mix(vec3(1.,.205,.018),vec3(.80,.86,.012),vestTone);
+    float glass=.88+.12*sin(restPoint.x*1900.)*sin(restPoint.y*1900.)*(1.-smoothstep(.3,1.4,fwidth(restPoint.y)*1900.));
+    diffuseColor.rgb=mix(cloth,vec3(.60,.625,.64)*glass,tape);
+    if(knit)diffuseColor.rgb*=1.-.28*(1.-smoothstep(.010,.013,edge));else{
+    // Dark binding along all edges, zip and the seam beside each tape.
+    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.035,.05,.075),1.-smoothstep(.0058,.0068,upper<.5?min(level*.5+.052,a>arm-.012?(.633-level)*.5:9.):edge));
+    if(front&&level<.80)diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.03,.035,.045),1.-smoothstep(.0045,.0055,a));
+    if(front&&abs(level-.62)<.085&&abs(a-.080)<.032&&restPoint.x>0.)diffuseColor.rgb*=.90+.10*step(abs(abs(level-.62)-.078),.004);
+    vec2 logoAt=vec2(restPoint.x*body.x/.155+.5,(level-.555)/.075+.5);
+    if(!front&&all(greaterThan(logoAt,vec2(0.)))&&all(lessThan(logoAt,vec2(1.))))diffuseColor.rgb=mix(vec3(.03,.045,.07),diffuseColor.rgb,texture2D(print,logoAt).r);
+    float stitch=step(.5,fract(restPoint.x*190.+restPoint.y*190.))*(1.-smoothstep(.0008,.0018,abs(edge-.0088)))*(1.-smoothstep(.001,.003,fwidth(restPoint.y)));
+    diffuseColor.rgb*=1.-.35*stitch;}
+    if(wordy>.5){vec2 wordAt=vec2(restPoint.x*body.x/.31+.5,(level-.23)/.13+.5);
+     if(!front&&all(greaterThan(wordAt,vec2(0.)))&&all(lessThan(wordAt,vec2(1.))))diffuseColor.rgb=mix(wordInk,diffuseColor.rgb,texture2D(word,wordAt).r);}
+    if(!gl_FrontFacing)diffuseColor.rgb*=.34;
+    relief=.0007*tape+.0010*(1.-smoothstep(.0052,.0070,edge))+(knit?.0020:.0085)*crease(restPoint*vec3(.8,.62,.8)+3.)*(1.-.45*tape);`)
+   .replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
+roughnessFactor=mix(knitted>.5?.95:.80,.36,tape);`)
+   .replace('#include <normal_fragment_maps>','#include <normal_fragment_maps>\nnormal=emboss(normal,relief*(1.-smoothstep(.003,.014,fwidth(restPoint.y))),-vViewPosition,faceDirection);')
+   .replace('#include <opaque_fragment>',`outgoingLight+=diffuseColor.rgb*(tape*.10+(1.-tape)*(knitted>.5?0.:.055));
+#include <opaque_fragment>`)
+ }
+ m.customProgramCacheKey=()=>'vest'
+ return {g,m,name:'vest'}
+}
+function shell(suit,h,size,which){const g=hollow({position:3,normal:3,uv:2,sheet:1,skinIndex:4,skinWeight:4});later(()=>sew(g,suit,h,size,which));return g}
+function sew(g,suit,h,size,which){
  const p=suit.attributes.position,n=suit.attributes.normal,idx=suit.index.array,low=h[1].y,span=h[21].y-h[1].y
  const kind=suit.userData.kind,level=i=>(p.getY(i)-low)/span,seam=.615,high=.635,drop=.785
  const xyz=[],nor=[],bone=[],mass=[],index=[],sheet=[]
@@ -231,23 +298,23 @@ function vest(suit,h,size,which,day,knit){
  const cz=(front+back)/2,A=72,rows=27,base=xyz.length/3,TAU=Math.PI*2
  const polar=body.map(i=>({l:level(i),a:Math.atan2(p.getZ(i)-cz,p.getX(i)),r:Math.hypot(p.getX(i),p.getZ(i)-cz)}))
  const radius=Array.from({length:rows+1},(_,row)=>{
-  const l=high-row/rows*drop
-  let ring=Array.from({length:A},(_,k)=>{
-   const a=k/A*TAU;let r=0
-   for(const q of polar){
-    if(q.l<l-.03||q.l>l+.03+.11*Math.min(1,row/6))continue
-    let d=Math.abs(q.a-a);if(d>Math.PI)d=Math.abs(d-TAU)
-    if(d<.11)r=Math.max(r,q.r*Math.cos(d))
-   }
-   return r
-  })
+  const l=high-row/rows*drop,close=polar.filter(q=>!(q.l<l-.03||q.l>l+.03+.11*Math.min(1,row/6)))
+  let ring=Array(A).fill(0)
+  // A point only reaches the columns next to it.
+  for(const {a,r} of close)for(let c=Math.round(a/TAU*A)-2,n=0;n<5;n++){
+   const k=(c+n+A)%A;let d=Math.abs(a-k/A*TAU);if(d>Math.PI)d=Math.abs(d-TAU)
+   if(d<.11)ring[k]=Math.max(ring[k],r*Math.cos(d))
+  }
   for(let pass=0;pass<4;pass++)ring=ring.map((r,k)=>.25*ring[(k+A-1)%A]+.5*r+.25*ring[(k+1)%A])
   return ring
  })
- const at=new Float64Array(body.length*3)
+ // The bodies' points from the feet upwards.
+ body.sort((a,b)=>p.array[a*3+1]-p.array[b*3+1]);const at=new Float64Array(body.length*3),near=new Int32Array(6),far=new Float64Array(6),{array:joints}=suit.attributes.skinIndex,{array:weights}=suit.attributes.skinWeight
  body.forEach((i,j)=>{at[j*3]=p.getX(i);at[j*3+1]=p.getY(i);at[j*3+2]=p.getZ(i)})
  for(let row=0;row<=rows;row++){
   const l=high-row/rows*drop,fall=row/rows
+  // A row lies at one height: the search for the six nearest points starts there and goes up and down.
+  let start=0;while(start<body.length&&at[start*3+1]<low+l*span)start++
   for(let k=0;k<A;k++){
    const a=k/A*TAU
    // Ease between the shirt shell at the seam and the free-hanging hem.
@@ -255,16 +322,16 @@ function vest(suit,h,size,which,day,knit){
    const r=radius[row][k]+(.0145+.008*Math.min(1,row/5)+.006*fall+wave)/size
    const x=r*Math.cos(a),y=low+l*span,z=cz+r*Math.sin(a)
    sheet.push(0);xyz.push(x,y,z);nor.push(0,0,0)
-   const near=[]
-   let worst=Infinity
-   for(let j=0,o=0;j<body.length;j++,o+=3){
-    const e=at[o+1]-y,c=e*e;if(c>=worst)continue
-    const q=at[o]-x,w=at[o+2]-z,d=q*q+c+w*w,i=body[j]
-    if(near.length<6||d<near[5].d){near.push({i,d});near.sort((a,b)=>a.d-b.d);near.length=Math.min(6,near.length);if(near.length===6)worst=near[5].d}
+   far.fill(Infinity)
+   for(const step of [1,-1])for(let j=step>0?start:start-1;j>=0&&j<body.length;j+=step){
+    const o=j*3,e=at[o+1]-y,c=e*e;if(c>=far[5])break
+    const q=at[o]-x,w=at[o+2]-z,d=q*q+c+w*w;if(d>=far[5])continue
+    let n=5;for(;n&&far[n-1]>d;n--){far[n]=far[n-1];near[n]=near[n-1]}
+    far[n]=d;near[n]=body[j]
    }
    const sum=new Map()
-   for(const {i,d} of near)for(let k=0;k<4;k++){
-    const w=suit.attributes.skinWeight.getComponent(i,k)/(d+1e-4),b=suit.attributes.skinIndex.getComponent(i,k)
+   for(let n=0;n<6;n++)for(let k=0;k<4;k++){
+    const w=weights[near[n]*4+k]/(far[n]+1e-4),b=joints[near[n]*4+k]
     // The side panel follows the torso, never the raised arm.
     if(w&&!(b>=15&&b<=20||b>=23&&b<=52))sum.set(b,(sum.get(b)||0)+w)
    }
@@ -273,69 +340,31 @@ function vest(suit,h,size,which,day,knit){
    if(row<rows){const q=base+row*A+k,o=base+row*A+(k+1)%A;index.push(q,o,q+A,o,o+A,q+A)}
   }
  }
- const g=new T.BufferGeometry()
  g.setAttribute('position',new T.Float32BufferAttribute(xyz,3));g.setAttribute('normal',new T.Float32BufferAttribute(nor,3))
  g.setAttribute('uv',new T.Float32BufferAttribute(new Float32Array(xyz.length/3*2),2));g.setAttribute('sheet',new T.Float32BufferAttribute(sheet,1))
  g.setAttribute('skinIndex',new T.Uint16BufferAttribute(bone,4));g.setAttribute('skinWeight',new T.Float32BufferAttribute(mass,4));g.setIndex(index)
  {
   const upper=g.attributes.normal.array.slice(0,base*3);g.computeVertexNormals();g.attributes.normal.array.set(upper)
  }
- const m=new T.MeshStandardMaterial({roughness:.78,side:T.DoubleSide,alphaToCoverage:true})
- day(m)
- const prior=m.onBeforeCompile
- m.onBeforeCompile=s=>{
-  prior(s)
-  s.uniforms.print={value:typeof document==='undefined'?null:backPrint()}
-  s.vertexShader='varying vec3 restPoint;attribute float sheet;varying float upper;\n'+s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nrestPoint=position;upper=sheet;')
-  s.fragmentShader='varying vec3 restPoint;varying float upper;uniform sampler2D print;float relief;uniform float vestTone;\n'+folds+s.fragmentShader
-   .replace('#include <map_fragment>',`
-    float a=abs(restPoint.x)*${size.toFixed(4)},level=(restPoint.y-${low.toFixed(5)})/${span.toFixed(5)};
-    bool front=restPoint.z<${h[12].z.toFixed(5)};
-    // Cut lines: hem, armhole, V-neck and front closure.
-    float arm=.188-.030*smoothstep(.42,.80,level)+.012*smoothstep(.86,1.,level)+.075*(1.-smoothstep(.50,.62,level));
-    float neck=front?.062+.0*level-.30*(1.02-level):.070-.55*(1.-level);
-    float edge=min(min(level*.5+.052,arm-a),front?a-max(neck,${knit?'-1.':'.0012'}):a-neck);
-    if(upper<.5)edge=level*.5+.052;
-    float rim=clamp(edge/max(fwidth(edge),1e-5)+.5,0.,1.);if(rim<=0.||upper>.5&&level<.618)discard;
-    diffuseColor.a=rim;
-    float band=1.-smoothstep(.030,.032,abs(level-.13));band=max(band,1.-smoothstep(.030,.032,abs(level-.33)));
-    float strap=(1.-smoothstep(.0225,.0240,abs(a-.112)))*smoothstep(.355,.36,level);
-    float tape=${knit?'0.':'max(band,strap)'};
-    vec3 cloth=${knit?['vec3(.045,.06,.095)','vec3(.13,.14,.155)','vec3(.24,.225,.20)','vec3(.055,.085,.075)'][which]+'*(.86+.14*sin(restPoint.x*1500.)*(1.-smoothstep(.3,1.4,fwidth(restPoint.x)*1500.)))':'mix(vec3(1.,.205,.018),vec3(.80,.86,.012),vestTone)'};
-    float glass=.88+.12*sin(restPoint.x*1900.)*sin(restPoint.y*1900.)*(1.-smoothstep(.3,1.4,fwidth(restPoint.y)*1900.));
-    diffuseColor.rgb=mix(cloth,vec3(.60,.625,.64)*glass,tape);
-    ${knit?'diffuseColor.rgb*=1.-.28*(1.-smoothstep(.010,.013,edge));':`// Dark binding along all edges, zip and the seam beside each tape.
-    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.035,.05,.075),1.-smoothstep(.0058,.0068,upper<.5?min(level*.5+.052,a>arm-.012?(.633-level)*.5:9.):edge));
-    if(front&&level<.80)diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.03,.035,.045),1.-smoothstep(.0045,.0055,a));
-    if(front&&abs(level-.62)<.085&&abs(a-.080)<.032&&restPoint.x>0.)diffuseColor.rgb*=.90+.10*step(abs(abs(level-.62)-.078),.004);
-    vec2 logoAt=vec2(restPoint.x*${size.toFixed(4)}/.155+.5,(level-.555)/.075+.5);
-    if(!front&&all(greaterThan(logoAt,vec2(0.)))&&all(lessThan(logoAt,vec2(1.))))diffuseColor.rgb=mix(vec3(.03,.045,.07),diffuseColor.rgb,texture2D(print,logoAt).r);
-    float stitch=step(.5,fract(restPoint.x*190.+restPoint.y*190.))*(1.-smoothstep(.0008,.0018,abs(edge-.0088)))*(1.-smoothstep(.001,.003,fwidth(restPoint.y)));
-    diffuseColor.rgb*=1.-.35*stitch;`}
-    if(!gl_FrontFacing)diffuseColor.rgb*=.34;
-    relief=.0007*tape+.0010*(1.-smoothstep(.0052,.0070,edge))+${knit?'.0020':'.0085'}*crease(restPoint*vec3(.8,.62,.8)+3.)*(1.-.45*tape);`)
-   .replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
-roughnessFactor=mix(${knit?'.95':'.80'},.36,tape);`)
-   .replace('#include <normal_fragment_maps>','#include <normal_fragment_maps>\nnormal=emboss(normal,relief*(1.-smoothstep(.003,.014,fwidth(restPoint.y))),-vViewPosition,faceDirection);')
-   .replace('#include <opaque_fragment>',`outgoingLight+=diffuseColor.rgb*(tape*.10+(1.-tape)*${knit?'0.':'.055'});
-#include <opaque_fragment>`)
- }
- m.customProgramCacheKey=()=>'vest'+which+!!knit
- return {g,m,name:'vest'}
 }
-// Same program as the shared material, other colours.
+// Same program as the shared material, other colours. Deep-freeze jacket and trousers: a thick quilted shell over the same body.
 function dye(m,name,wear,office){
  const c=m.clone(),first=m.onBeforeCompile,tone=v=>new T.Color(v)
  if(name.startsWith('short')||name.startsWith('pony')||name.startsWith('eyebrow'))c.color.set(wear.hair)
  if(name==='skin')c.color.setScalar(wear.skin)
- c.onBeforeCompile=s=>{first(s);Object.assign(s.uniforms,{shirtTone:{value:tone(office?wear.office:wear.shirt)},trouserTone:{value:tone(wear.trousers)},vestTone:{value:wear.vest?1:0},longSleeve:{value:wear.sleeve&&!office?1:0},gloved:{value:wear.gloves===false?0:1}})}
+ c.onBeforeCompile=s=>{first(s);Object.assign(s.uniforms,{shirtTone:{value:tone(office?wear.office:wear.shirt)},trouserTone:{value:office?new T.Color().setRGB(.052,.056,.066):tone(wear.trousers)},vestTone:{value:wear.vest?1:0},longSleeve:{value:wear.sleeve&&!office?1:0},gloved:{value:wear.gloves===false||office?0:1}},wear.padded&&{padded:{value:1}})}
  c.customProgramCacheKey=m.customProgramCacheKey
- // Deep-freeze jacket and trousers: thick quilted shell over the same body.
- if(wear.padded&&(name==='male_worksuit01'||name==='vest'||name==='skin')){
-  const prior=c.onBeforeCompile;c.onBeforeCompile=s=>{prior(s);s.vertexShader=name==='skin'?s.vertexShader.replace('longSleeve*.0055','longSleeve*.017'):s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\ntransformed+=normalize(normal)*'+(name==='vest'?'.023':'.020')+'*smoothstep(.05,.16,position.y);')}
-  c.customProgramCacheKey=()=>m.customProgramCacheKey()+'padded'
- }
  return c
+}
+// People whom everybody has to find: a vest of another colour with a word between the reflective bands on the back.
+export function badge(worker,text,tone,ink=0x080d14){
+ const m=worker.draw.find(q=>q.name==='vest').material,prior=m.onBeforeCompile
+ m.onBeforeCompile=s=>{
+  prior(s)
+  const c=document.createElement('canvas');c.width=512;c.height=104;const u=c.getContext('2d');u.fillStyle='#fff';u.fillRect(0,0,512,104);u.fillStyle='#000';u.font='bold 86px Arial';u.textAlign='center';u.textBaseline='middle'
+  u.fillText(text,256,56,500);const map=new T.CanvasTexture(c);map.anisotropy=8
+  Object.assign(s.uniforms,{word:{value:map},wordTone:{value:new T.Color(tone)},wordInk:{value:new T.Color(ink)},wordy:{value:1}})
+ }
 }
 export function makeCrew(parent,index,day,helmet,outfit,look=index){
  const {meshes,h,tail,size:scan,name,face}=model(index%4,day,outfit==='office'?outfit:undefined),wear={...wardrobe(look),gloves:outfit!=='pause'&&outfit!=='besuch',...outfit==='kalt'&&{shirt:0x2a5380,trousers:0x24466f,sleeve:1,vest:0xffff,padded:true},...outfit==='heben'&&{sleeve:1,vest:0xffff}},size=scan*(outfit?1:wear.build)
@@ -344,16 +373,21 @@ export function makeCrew(parent,index,day,helmet,outfit,look=index){
  rig.name='Schicht / '+name+' '+(index+1)
  parent.add(rig)
  const bones=data.names.map(n=>{const b=new T.Bone();b.matrixAutoUpdate=false;b.name=n;return b})
- const globals=bones.map(()=>new M()),inverses=bones.map(()=>new M())
+ const backs=bones.map(()=>new Q()),turned=new Q(),shifted=new V()
+ // Nobody follows single fingers from afar: there they are set anew at every eighth step only and otherwise go along with the hand.
+ // On phones they stay as they are from 8 m on.
+ let lean=false,remote=false,slept=false,since=0,still=false
  const rot=bones.map(()=>new Q()),p=h.map(x=>x.clone())
  bones.forEach((b,i)=>(data.parents[i]===-1?rig:bones[data.parents[i]]).add(b))
  const skeleton=new T.Skeleton(bones,h.map(v=>new M().makeTranslation(-v.x,-v.y,-v.z)))
+ let developed=-1;skeleton.update=function(){if(developed===reel.at)return;developed=reel.at;T.Skeleton.prototype.update.call(this)}
  const draw=[]
  for(const {g,m,name,far} of meshes){
    const mesh=new T.SkinnedMesh(g,dye(m,name,wear,outfit==='office'))
    mesh.name=name;if(far){mesh.userData.near=g;mesh.userData.far=far}
    mesh.bind(skeleton,new M())
-   mesh.normalizeSkinWeights()
+   // The weights belong to the shared geometry: once is enough.
+   if(!g.userData.even){g.userData.even=true;later(()=>mesh.normalizeSkinWeights())}
    // One generous ball for every posture: whoever is out of the picture is not drawn.
    mesh.boundingSphere=new T.Sphere(new V(0,.95,0),1.55);mesh.castShadow=true;mesh.receiveShadow=true
    rig.add(mesh);draw.push(mesh)
@@ -375,6 +409,7 @@ export function makeCrew(parent,index,day,helmet,outfit,look=index){
    const axis=delta(wrist,tip).normalize()
    const right=rim?rim.tangent.clone().negate():up.clone().applyQuaternion(twist)
    p[j].copy(wrist);rot[j].copy(frame(axis,right)).multiply(handBasis[side])
+   if(still)return
    for(const [f,b] of [23,29,41,35,47].entries()){
      const thumb=f===4
      let pos
@@ -422,6 +457,8 @@ export function makeCrew(parent,index,day,helmet,outfit,look=index){
    }
  }
  function pose({hip,spine,face,arms,legs}){
+   if(this?.doze)return
+   const asleep=!!this?.asleep;if(slept&&!asleep)since=0;slept=asleep;still=asleep||remote&&(lean?since>0:since%8>0);if(!asleep)since++
    p[0].set(0,0,0)
    p[1].copy(hip);rot[1].copy(plain).slerp(spine,.27)
    for(const j of [10,11,12,13,14,21,22,53,54]){
@@ -445,25 +482,27 @@ export function makeCrew(parent,index,day,helmet,outfit,look=index){
      orient(j+1,elbow,wrist,rot[j])
      fingers(side,wrist,tip,curl,twist,rim,press)
    }
-   if(this?.asleep)return
+   if(asleep)return
    grown.setScalar(size)
    for(let n=0;n<bones.length;n++){
+     if(still&&n>22&&n<53)continue
      const b=bones[n],i=data.parents[n]
-     globals[n].compose(p[n],rot[n],grown)
-     inverses[n].copy(globals[n]).invert()
-     if(i<0)b.matrix.copy(globals[n])
-     else b.matrix.multiplyMatrices(inverses[i],globals[n])
+     backs[n].copy(rot[n]).conjugate()
+     // Every bone carries the same scale, so between two of them only turn and distance are left.
+     if(i<0)b.matrix.compose(p[n],rot[n],grown)
+     else b.matrix.compose(shifted.copy(p[n]).sub(p[i]).applyQuaternion(backs[i]).divideScalar(size),turned.multiplyQuaternions(backs[i],rot[n]),one)
      b.matrixWorldNeedsUpdate=true
    }
  }
- function cull(metresSquared){
+ function cull(metresSquared,thrifty=false){
+   lean=thrifty;remote=metresSquared>(lean?8:14)**2
    for(const mesh of draw){
      mesh.visible=metresSquared<(mesh.name==='skin'||mesh.name==='male_worksuit01'||mesh.name==='vest'||mesh.name==='shoes03'?72**2:mesh.name.startsWith('eye')||mesh.name==='low-poly'?10**2:21**2)
      mesh.castShadow=metresSquared<24**2
      const {near,far}=mesh.userData;if(far){const g=metresSquared>(mesh.geometry===far?12**2:13.5**2)?far:near;if(mesh.geometry!==g)mesh.geometry=g}
    }
  }
- return {pose,rig,typing:false,skeleton,draw,cull,p,rot,size,handleRise:index%4===0?.005:0,palm:handPad*5+.001}
+ return {pose,sleep(){slept=true},rig,typing:false,skeleton,draw,cull,p,rot,size,scan,handleRise:index%4===0?.005:0,palm:handPad*5+.001}
 }
 
 // Resolve all points in the worker's own coordinate system. The anchors
@@ -472,7 +511,7 @@ export function makeCrew(parent,index,day,helmet,outfit,look=index){
 // speed of the floor, which fixes the length of the stride.
 export const gait=5.2
 const strideHalf=Math.PI/2/gait
-function footfall(phase){
+export function footfall(phase){
  const s=(((phase-Math.PI/2)/Math.PI)%2+2)%2
  if(s<1){const heel=Math.max(0,s-.72)/.28,land=Math.max(0,1-s/.14);return {z:strideHalf*(2*s-1),y:.045*heel*heel,pitch:.20*land*land-.42*heel*heel}}
  const u=s-1,e=u-Math.sin(2*Math.PI*u)/(2*Math.PI)
@@ -481,6 +520,9 @@ function footfall(phase){
 export function mobilePose(worker,seated){
  const pitch=new Q(),gaze=new Q()
  const drive=(v,w,height,span=.121,step=0,stride=0,look=0,steer=0,bar=false)=>{
+   // Out of sight or resting for one picture: nobody asks for the joints.
+   if(worker.doze)return
+   if(worker.asleep&&worker.sleep){worker.sleep();return}
    // Bending down for low loads: knees and back share the way.
    const bend=drive.bend||0
    // Nobody stands like a statue: breathing, shifting weight, a look around.
@@ -493,7 +535,8 @@ export function mobilePose(worker,seated){
    for(const sign of [-1,1]){
      const stridePhase=step+(sign<0?Math.PI:0)
      const fall=footfall(stridePhase)
-     const foot=new V(sign*(seated?.141:.122),.095+(seated?0:stride*fall.y),seated?-.43:stride*fall.z)
+     // ground: height of the floor under this foot, on stairs.
+     const foot=new V(sign*(seated?.141:.122),.095+(seated?0:stride*fall.y+(drive.ground?.(stride*fall.z)??0)),seated?-.43:stride*fall.z)
      const thigh=hip.clone().add(new V(.098*sign,0,0)),axis=delta(thigh,foot)
      const kneeAxis=new V(.15*sign,0,-1)
      kneeAxis.addScaledVector(axis,-axis.dot(kneeAxis)/axis.lengthSq()).normalize()

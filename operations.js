@@ -10,7 +10,7 @@ export function operations(texture){
  const white='#f6fbff',mint='#62e6bc',amber='#ffda18',pale='#aecadd',steel='#24475e',fault='#ff8567'
  let last=-1
  function update(inventory){
-   const {time:t,lanes,shipping,yard,units,stats}=inventory
+   const {time:t,lanes,docks,yard,units,stats}=inventory
    const now=Math.floor(t*3)+clock.shift*1e-6
    if(now===last)return
    last=now
@@ -24,7 +24,7 @@ export function operations(texture){
      const stamp=(a)=>String(Math.floor(a)).padStart(2,'0')
      rect(0,0,960,540,'#0c202f')
      rect(0,0,960,7,amber)
-     label(29,57,'WAMAS   /   '+['Umschlagplätze je Gasse','Auftragssteuerung','Retouren   ·   R01','Verladekontrolle   ·   WA 03'][n],32,amber)
+     label(29,57,'WAMAS   /   '+['Umschlagplätze je Gasse','Auftragssteuerung','Retouren   ·   R01','Verladekontrolle   ·   WA 03 / 04'][n],32,amber)
      {const c=t+CLOCK+clock.shift+86400;label(782,55,stamp(c/3600%24)+':'+stamp(c/60%60)+':'+stamp(c%60),28,mint)}
      if(n===0){
        label(33,112,'Gasse',22,pale)
@@ -69,24 +69,26 @@ export function operations(texture){
        }
        label(32,507,stats.returns+(stats.returns===1?' Ankunft':' Ankünfte')+'    /    '+yard.completed+(yard.completed===1?' Abfahrt':' Abfahrten')+'    /    '+yard.waits+' Halte des Schleppzugs',24)
      }else{
-       const f=shipping.active,g=gate(f,t)
-       label(34,113,'Tour '+String(f.number).padStart(4,'0')+'    /    '+g.state,27,mint)
-       label(712,111,f.loaded+' / '+f.booked+' Einheiten',23)
-       const scale=851/13.6
-       rect(45,142,873,104,steel);rect(51,150,858,88,'#091923')
-       let j=0
-       for(const u of units)if(u.trip===f){
-         const y=284+32*j
-         rect(27,y-25,906,30,j++%2?'#142f42':'#1d3c51')
-         label(41,y,u.order.id,23);label(277,y,u.l.name,23,amber)
-         label(452,y,u.l.manual?'4 × Kolli':'1 × Palette',21)
-         label(686,y,u.delivered?'Verladen':t>=u.go?'Zulauf':'Reserviert',23,u.delivered?mint:amber)
-         for(let k=0;k<(u.l.manual?4:1);k++){
-           const slot=targetX(u,k),x=58+(slot-80.21)*scale,w=(u.l.manual?.69:1.29)*scale
-           rect(x-w/2,158,w,71,'#35506a')
-           if(t>=u.go){
-             const p=u.l.manual?casePose(u,t,k):palletPose(u,t)
-             if(p[0]>80.21)rect(58+(p[0]-g.d-80.21)*scale-w/2,158,w,71,u.l.manual?amber:mint)
+       // One trailer from the side for each gate, with its orders below in two columns, front loads first.
+       for(const [i,d] of docks.entries()){
+         const f=d.active,g=gate(f,t),top=80+231*i,scale=851/13.6
+         label(34,top+27,d.name+'   ·   Tour '+String(f.number).padStart(4,'0')+'    /    '+(d.halt?'Tor gesperrt':g.state),25,d.halt?fault:mint)
+         label(740,top+27,f.loaded+' / '+f.booked+' Einheiten',22)
+         rect(45,top+41,873,62,steel);rect(51,top+46,858,52,'#091923')
+         let j=0
+         for(const u of [...units].filter(u=>u.trip===f).sort((a,b)=>b.berth-a.berth)){
+           const a=27+456*(j%2),y=top+130+28*(j>>1)
+           rect(a,y-21,450,26,(j++>>1)%2?'#142f42':'#1d3c51')
+           label(a+12,y,u.order.id,20);label(a+130,y,u.l.name,20,amber)
+           label(a+196,y,u.l.manual?'4 × Kolli':'1 × Palette',19)
+           label(a+326,y,u.delivered?'Verladen':t>=u.go?'Zulauf':'Reserviert',20,u.delivered?mint:amber)
+           for(let k=0;k<(u.l.manual?4:1);k++){
+             const slot=targetX(u,k),x=58+(slot-80.21)*scale,w=(u.l.manual?.69:1.29)*scale
+             rect(x-w/2,top+51,w,42,'#35506a')
+             if(t>=u.go){
+               const p=u.l.manual?casePose(u,t,k):palletPose(u,t)
+               if(p[0]>80.21)rect(58+(p[0]-g.d-80.21)*scale-w/2,top+51,w,42,u.l.manual?amber:mint)
+             }
            }
          }
        }

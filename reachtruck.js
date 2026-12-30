@@ -69,9 +69,11 @@ export function buildReachTruck(api){
  function visit(at,take){
   const l=take?loads.find(l=>l.at===at):null,floor=at===handover,h=floor?0:levels[at.k]+.012,out=[]
   const low=h+.062,high=h+(floor?.30:.16),carry=.32
+  // Up and down it goes in front of the rack, load and forks clear of the beams, and only then closer.
+  // With the mast out the middle of the load lies .95 m ahead of the truck, exactly over its place.
   if(floor){out.push(go('x',at.x-.47-1.36+.02,1.7),go('lift',take?low:high,.38))}
-  else out.push(go('x',at.x,1.9),go('a',0,.62),go('z',FACE-.43-.005,.55),go('lift',take?low:high,.42))
-  if(floor)out.push(go('x',at.x-.47-.43-.005,.5))
+  else out.push(go('x',at.x,1.9),go('a',0,.62),go('z',FACE-.80,.55),go('lift',take?low:high,.42),go('z',at.z-.95,.25))
+  if(floor)out.push(go('x',at.x-.95,.5))
   out.push(go('reach',.66,.30,()=>{if(take){m.held=l;l.at=null}}),go('lift',take?high:low,.16,()=>{if(!take){const c=m.held;m.held=null;c.at=at;settle(c)}}),go('reach',0,.30))
   if(floor)out.push(go('x',at.x-.47-1.36-.6,.6),go('lift',carry,.38))
   else out.push(go('z',AISLE,.55),go('lift',carry,.45),go('a',PI/2,.62))

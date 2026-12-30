@@ -6,7 +6,7 @@ const sides=[-1,1]
 
 export function buildNightlights({texture,scene,ground=-1.196}){
  const glare=draw=>new T.MeshBasicMaterial({map:draw,transparent:true,depthWrite:false,blending:T.AdditiveBlending})
- const spot=(u,x,y,r,rgb,a)=>{const q=u.createRadialGradient(x,y,0,x,y,r);q.addColorStop(0,`rgba(${rgb},${a})`);q.addColorStop(1,`rgba(${rgb},0)`);u.fillStyle=q;u.fillRect(0,0,u.canvas.width,u.canvas.height)}
+ const spot=(u,x,y,r,rgb,a)=>{const q=u.createRadialGradient(x,y,0,x,y,r);q.addColorStop(0,`rgba(${rgb},${a})`);q.addColorStop(1,`rgba(${rgb},0)`);u.fillStyle=q;u.fillRect(x-r,y-r,2*r,2*r)}
  // Two dipped cones that spread and merge; the picture's lower edge is the bumper.
  const beamMap=texture(128,256,u=>{u.fillStyle='#000';u.fillRect(0,0,128,256);u.globalCompositeOperation='lighter'
   for(const x of [-1,1])for(let i=0;i<64;i++){const v=i/63;spot(u,64+x*(13+15*v),250-v*206,12+34*v,'255,240,212',.095*(1-v)**1.2*Math.min(1,v*8+.25))}})

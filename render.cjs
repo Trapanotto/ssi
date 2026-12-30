@@ -10,13 +10,17 @@ globalThis.studioImage=blob=>{
  c.drawImage(im,0,0)
  return {width:w,height:h,data:new Uint8Array(c.getImageData(0,0,w,h).data.buffer)}
 }
-const document={body:dummy,createElement(){const a=canvas2d.createCanvas(2,2);Object.defineProperty(a,'data',{get(){return new Uint8Array(this.getContext('2d').getImageData(0,0,this.width,this.height).data.buffer)}});return a},querySelector:()=>dummy}
+// Enough of an element for the panels, whose contents are not in the picture.
+const members=['append','setAttribute','removeAttribute','addEventListener','remove','click','focus','replaceChildren','after']
+const document={body:dummy,createElement(){const a=canvas2d.createCanvas(2,2);for(const k of members)a[k]??=()=>{};a.style??={};a.classList??=dummy;a.dataset??={};a.querySelector??=()=>null;a.querySelectorAll??=()=>[];Object.defineProperty(a,'data',{get(){return new Uint8Array(this.getContext('2d').getImageData(0,0,this.width,this.height).data.buffer)}});return a},querySelector:()=>dummy}
 const requestAnimationFrame=()=>{},devicePixelRatio=1,window=globalThis
 let onkeydown,onkeyup,onblur,onmouseup,onmousemove,onresize
 const source=fs.readFileSync('warehouse.js','utf8').replace('new T.WebGLRenderer({','new T.WebGLRenderer({canvas,preserveDrawingBuffer:true,').replace(/r.setPixelRatio\(.*?\);/g,'r.setPixelRatio(1);')
 const capture=`
 // Temporal filters need a few still frames before a picture is converged.
 const settle=()=>{for(let i=0;i<20;i++)draw()}
+// RUN=600: the whole plant runs for ten minutes before the first picture.
+if(+process.env.RUN){const keep=fleetUpdates.splice(0);for(let k=0;k<process.env.RUN*10;k++){inventory.advance(.1);advanceFleet(.1)}fleetUpdates.push(...keep)}
 if(process.env.STUDIO){
  for(const token of process.argv.slice(2)){
    const [key,...a]=token.split(':')
@@ -27,7 +31,9 @@ if(process.env.STUDIO){
    cam.position.set(x,y,z);cam.lookAt(b,c,d)
    animate(fleetTime);settle()
    fs.writeFileSync("flow"+key+".png",canvas.toBuffer("image/png"))
-   console.log(key,r.getContext().getError())
+   // One whole picture with shadows: what the graphics card has to draw from here.
+   r.info.autoReset=false;r.info.reset();r.shadowMap.needsUpdate=true;draw()
+   console.log(key,'Zeichenaufrufe',r.info.render.calls,'Dreiecke',r.info.render.triangles,'Fehler',r.getContext().getError())
  }
 }else if(process.env.STOCK){
  for(const token of process.argv.slice(2)){
@@ -46,7 +52,7 @@ if(process.env.STUDIO){
  rideBot=!!process.env.RIDE
  for(let token of process.argv.slice(2)){
  returnView=token.startsWith('back')
- const t=({in:o.start+6,back4:F.emptyEnd(i)-.52,feed:F.fillAt(i)-.52,stock:-12,lift:2,bot:10,pick:26.7,drop:28.6,full:29.3+o.lag,back:32.3,back2:40,back3:F.emptyEnd(i)-8,cap:o.packAt+o.ticket.delay+7.94,carry:o.packAt+o.ticket.delay+8.97,press:o.packAt+o.ticket.delay+10.18,seal:o.packAt+o.ticket.delay+10,label:o.packAt+o.ticket.delay+12.68,pack:o.packAt+o.ticket.delay+13,buffer:o.packAt+o.ticket.c+.6,arm:o.gripAt+1.5,out:o.end-9,turn:o.sortAt+1})[token]??Number(token)
+ const t=({in:o.start+6,back4:o.until-.52,feed:o.from-.52,stock:o.fetch-3,lift:2-o.trip.lead,bot:10-o.trip.lead,pick:26.7,drop:28.6,full:29.3+o.lag,back:32.3,back2:40,back3:o.until-8,cap:o.packAt+o.ticket.delay+7.94,carry:o.packAt+o.ticket.delay+8.97,press:o.packAt+o.ticket.delay+10.18,seal:o.packAt+o.ticket.delay+10,label:o.packAt+o.ticket.delay+12.68,pack:o.packAt+o.ticket.delay+13,buffer:o.packAt+o.ticket.c+.6,arm:o.gripAt+1.5,out:o.end-9,turn:o.sortAt+1})[token]??Number(token)
  fleetTime=o.at+t;frame(last);settle();console.log(token,F.milestone(o,t),r.getContext().getError())
  fs.writeFileSync("flow"+token+".png",canvas.toBuffer("image/png"))
  }

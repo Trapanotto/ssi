@@ -2,9 +2,12 @@
 // canvas. Verify the actual bundled scene, control IDs and key handlers.
 const fs=require('node:fs'),assert=require('node:assert/strict')
 const webgl=require('@onirenaud/node-webgl'),c2d=require('@napi-rs/canvas')
-const html=fs.readFileSync('index.html','utf8')
-const shell=html.replace(/<script>[^]*?<\/script>/g,''),parts=[...html.matchAll(/teile\.push\("([^"]+)"\)/g)].map(m=>m[1])
-const source=require('node:zlib').gunzipSync(Buffer.from(parts.join(''),'base64')).toString()
+const html=fs.readFileSync(process.env.PAGE||'index.html','utf8')
+const shell=html.replace(/<script>[^]*?<\/script>/g,''),parts={}
+for(const [,name,text] of html.matchAll(/teil\("([^"]+)","([^"]+)",[01]\)/g))parts[name]=(parts[name]??'')+text
+const unzip=name=>require('node:zlib').gunzipSync(Buffer.from(parts[name],'base64')),source=unzip('code').toString()
+// As on a slow network: the geometry is there only once the page has waited for it.
+globalThis.paket={da:{then(ok){globalThis.paket.geo??=new Uint8Array(unzip('geo'));ok()}}}
 // Progress must only ever rise and has to pass through every stage.
 const progress=[],lade=async p=>{progress.push(p)}
 const ids=new Set([...shell.matchAll(/id="([^"]+)"/g)].map(m=>m[1]))
@@ -15,7 +18,7 @@ const gl=canvas.getContext("webgl2",{antialias:true,preserveDrawingBuffer:true})
 let scheduled,now
 const requestAnimationFrame=f=>{scheduled=f}
 const dummy=new Proxy({},{get:(o,k)=>k==='classList'||k==='style'?dummy:()=>dummy})
-const dom=new Map(Array.from(ids,k=>[k,{hidden:false,style:{},classList:dummy}]))
+const dom=new Map(Array.from(ids,k=>[k,{hidden:false,style:{},classList:dummy,append(){}}]))
 dom.set('map',c2d.createCanvas(640,504))
 function element(){
  const c=c2d.createCanvas(2,2)
@@ -25,8 +28,8 @@ function element(){
  Object.defineProperty(c,'data',{get:()=>new Uint8Array(c.getContext('2d').getImageData(0,0,c.width,c.height).data.buffer)})
  return c
 }
-globalThis.studioImage=blob=>{
- const im=new c2d.Image();im.src=Buffer.from(blob,'base64')
+globalThis.studioImage=code=>{
+ const im=new c2d.Image(),name=code.slice(1).split('#')[0];assert(parts[name],'picture missing: '+name);im.src=Buffer.from(parts[name],'base64')
  const {width,height}=im
  const g=c2d.createCanvas(width,height).getContext('2d')
  g.drawImage(im,0,0)

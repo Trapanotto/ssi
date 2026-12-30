@@ -2,7 +2,7 @@
 // people keep apart and to a walking pace, closed ports are covered.
 const assert=require('node:assert/strict')
 const load=f=>{const module={exports:{}};eval(require('esbuild').buildSync({stdin:{contents:`export * from './autostore.js';export * as P from './putwall.js'`,resolveDir:__dirname},bundle:true,platform:'node',format:'cjs',write:false,logLevel:'error'}).outputFiles[0].text);return module.exports}
-const {AutoStore,TICK:dt,P}=load(),sum=(l,f)=>l.reduce((n,q)=>n+f(q),0)
+const {AutoStore,staffing,usual,TICK:dt,P}=load(),sum=(l,f)=>l.reduce((n,q)=>n+f(q),0)
 // ---- Site: 168 places, every port stands in front of its wall, the packing places fit behind.
 {
  assert.equal(P.places,168);const seen=new Set();for(let s=0;s<P.places;s++){const q=P.spotOf(s);seen.add([q.z.toFixed(3),q.y.toFixed(3)].join());assert(q.z>66.5&&q.z<88.1&&q.y>.3&&q.y+P.rowH<2.3)}assert.equal(seen.size,168)
@@ -28,7 +28,7 @@ function run(a,hours,each,eye=null){
   each?.(n*dt);a.step(dt,eye)
   for(const m of people)fast=Math.max(fast,Math.hypot(m.x-m.x0,m.z-m.z0)/dt)
   for(let i=0;i<people.length;i++)for(let j=0;j<i;j++)near=Math.min(near,Math.hypot(people[i].x-people[j].x,people[i].z-people[j].z))
-  for(const m of w.putters)assert(m.x<=P.homeX+.01&&m.x>=P.frontX-.01);for(const m of w.packers)assert(m.x<=P.rearX+.01&&m.x>=P.beltX-.01)
+  for(const m of w.putters)if(!m.at&&m.at!==null)assert(m.x<=P.homeX+.01&&m.x>=P.frontX-.01);for(const m of w.packers)assert(m.x<=P.rearX+.01&&m.x>=P.beltX-.01)
   if(n%200===0)audit(a)
  }
  audit(a);assert(near>.7,'people touch '+near);assert(fast<1.4,'too fast '+fast);return near
@@ -43,16 +43,37 @@ const parts={
  },
  // Closed ports: a neighbour fills their walls, also for two in a row and at the end.
  closed(){
-  const a=new AutoStore(),w=a.wall,[p1,p2,p3,,,p6]=w.ports,done=new Map();const put=w.put.bind(w)
+  const a=new AutoStore({staff:6}),w=a.wall,[p1,p2,p3,,,p6]=w.ports,done=new Map();const put=w.put.bind(w)
   let now=0;w.put=h=>{const m=w.putters.find(m=>m.now===h);done.set(m.port.id+P.wallOf(h.order.slot),now);put(h)}
   run(a,1.2,t=>{now=t;p2.open=p3.open=!(t>300&&t<2200);p6.open=!(t>900&&t<2600);p1.open=t<2800||t>3600})
   for(const k of ['P11','P42','P55','P56','P20'])assert(done.has(k),'nobody covers '+k+' '+[...done.keys()]);assert(done.get('P21')>2200&&done.get('P66')>2600,'ports do not start again')
   assert(a.stats.orders>200);console.log('Put wall closed OK: neighbours cover closed ports, '+a.stats.orders+' orders finished')
  },
+ // Other ports are staffed: the people walk there one after the other, nobody meets anybody, and nobody leaves work behind.
+ change(){
+  const a=new AutoStore({seed:7}),w=a.wall,set=n=>{for(const p of w.ports)p.open=staffing.indexOf(p.id)<n},where=()=>w.putters.map(m=>m.at).join(''),there=n=>w.ports.map(p=>+(staffing.indexOf(p.id)>=n)).join('');const left=new Map(),had=new Map(),speed=new Map(),mans=p=>{const m=w.at(p);return p.kind==='pick'?m.at===0||m.back:m.at===1};let n=usual,since=0,longest=0,k=0,done=true
+  assert.equal(where(),there(usual));const plan=[5,6,4,6,2,1,3,6,4,1,6,5,4]
+  const near=run(a,2,t=>{
+   if(where()===there(n)){if(!done)longest=Math.max(longest,t-since);done=true;if(t-since>420&&k<plan.length){n=plan[k++];set(n);since=t;done=false}}else assert(t-since<420,`${n} ports: ${where()} after ${t-since} s`)
+   assert(w.putters.filter(m=>m.at===null).length<2,'two on the way')
+   for(const m of w.putters){
+    const v=Math.hypot(m.x-m.x0,m.z-m.z0)/dt;if(m.at===null&&speed.has(m)){assert(Math.abs(v-speed.get(m))<.25,`jerk of ${m.port.id}: ${speed.get(m)} ${v}`);assert(!m.hand.length&&!(m.port.work&&m.port.left>0&&!m.port.open),m.port.id+' leaves work behind')}
+    if(m.at===null)speed.set(m,v);else speed.delete(m)
+   }
+   // Bins are only worked on with somebody in front of them.
+   for(const p of a.ports){if(p.work&&p.left<(left.get(p)??0)){const m=w.at(p),x=p.kind==='pick'?P.homeX:p.x;assert(Math.hypot(m.x-x,m.z-p.z)<.02,'nobody at '+p.id)}left.set(p,p.work?p.left:0)}
+   // Nothing is fetched for a place before its person is there.
+   for(const p of a.ports){const [n,man]=had.get(p)??[9,true];assert(p.tasks.length<=n||man||mans(p),'a bin for nobody at '+p.id);had.set(p,[p.tasks.length,mans(p)])}
+  })
+  assert.equal(k,plan.length);assert(w.ports.every(p=>p.served>20),w.ports.map(p=>p.served).join());assert(a.stats.filled>20)
+  // Nobody at the ports: nothing is brought there, and it goes on afterwards.
+  for(const p of w.ports)p.open=false;for(let i=0;i<600/dt;i++)a.step(dt);assert.equal(where(),'111111');const o=a.stats.orders;for(let i=0;i<300/dt;i++)a.step(dt);assert.equal(a.stats.orders,o);set(4);for(let i=0;i<900/dt;i++)a.step(dt);assert(a.stats.orders>o+30);audit(a)
+  console.log(`Put wall change OK: ${k} changes, at most ${longest.toFixed(0)} s until all are in place, people at least ${near.toFixed(2)} m apart`)
+ },
  // The grid stands: people finish what they carry. A visitor in the aisle stops one person only.
  visitor(){
   const a=new AutoStore(),w=a.wall,m=w.putters[2];for(let n=0;n<600/dt;n++)a.step(dt)
-  a.halt=true;for(let n=0;n<60/dt;n++)a.step(dt);assert(w.putters.every(m=>m.home&&!m.hand.length),'pieces stay in hand');audit(a);a.halt=false
+  a.halt=true;for(let n=0;n<60/dt;n++)a.step(dt);assert(w.putters.every(m=>(m.at||m.home)&&!m.hand.length),'pieces stay in hand');audit(a);a.halt=false
   // Five times somebody steps onto the way and stays for 20 s.
   let eye=null,hold=0,times=0;for(let n=0;n<1500/dt&&times<5;n++){
    if(!eye&&m.now){const s=P.spotOf(m.now.order.slot),x=P.frontX-m.x,z=s.z-m.z;if(Math.hypot(x,z)>2){eye={x:m.x+.65*x,z:m.z+.65*z,dx:0,dz:1,low:true};hold=20/dt}}
@@ -62,7 +83,7 @@ const parts={
   console.log('Put wall visitor OK: people wait and go on')
  },
  // The wall is always full.
- full(){const a=new AutoStore({lines:Infinity});run(a,1);assert(a.stats.orders>280&&a.wall.stats.cartons>a.stats.orders-12,JSON.stringify([a.stats.orders,a.wall.stats]));console.log('Put wall full OK: '+a.wall.stats.cartons+' cartons in an hour')}
+ full(){const a=new AutoStore({lines:Infinity,staff:6});run(a,1);assert(a.stats.orders>280&&a.wall.stats.cartons>a.stats.orders-12,JSON.stringify([a.stats.orders,a.wall.stats]));console.log('Put wall full OK: '+a.wall.stats.cartons+' cartons in an hour')}
 }
 const only=process.argv.slice(2)
 if(only.length)for(const k of only)parts[k]()

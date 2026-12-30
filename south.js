@@ -1,9 +1,9 @@
 // The south annex, 160 x 40 m: fire wall with two gates, closed docks, lanes and the areas
 // kept free for the trades that follow. grundriss-anbau.svg shows the finished layout.
-import {fireWall,hall} from './plan.js'
+import {fireWall,hatch,wallHatch,hall} from './plan.js'
 const PI=Math.PI,sides=[-1,1]
-// Docks of the annex: side, z, label. All of them are in use: WE 18 and WE 19 in channel.js, WA 14 and WA 15 in sorter.js, WA 16 in tours.js.
-export const annexDocks=[[-1,75,'WE   18',true],[-1,85,'WE   19',true],[1,75,'WA   14',true],[1,85,'WA   15',true],[1,95,'WA   16',true]]
+// Docks of the annex: side, z, label. All of them are in use: WE 18 and WE 19 in channel.js, WE 20 in empties.js, WA 14 and WA 15 in sorter.js, WA 16 in tours.js.
+export const annexDocks=[[-1,75,'WE   18',true],[-1,85,'WE   19',true],[-1,95,'WE   20',true],[1,75,'WA   14',true],[1,85,'WA   15',true],[1,95,'WA   16',true]]
 // Reserved areas: name, what is planned, x, z, width, depth.
 export const reserved=[]
 
@@ -15,7 +15,9 @@ export function buildSouth(api){
  let x=-79.9
  for(const [a,b] of [...F.gates,[79.9,79.9]]){
   const w=a-x,c=(a+x)/2
-  box(c,H/2,z,w,H,.30,pale);solid(c,z,w,.36)
+  const own=[wallHatch,hatch].filter(h=>h.x[0]>x&&h.x[1]<a),ends=[x,...own.flatMap(h=>h.x),a]
+  for(const [p,q,u,v] of ends.slice(1).flatMap((e,k)=>k%2?[[ends[k],e,0,own[k>>1].y[0]],[ends[k],e,own[k>>1].y[1],H]]:[[ends[k],e,0,H]]))box((p+q)/2,(u+v)/2,z,q-p,v-u,.30,pale)
+  solid(c,z,w,.36)
   for(const s of sides){box(c,.14,z+s*.158,w,.28,.02,0x6f777a);box(c,1.02,z+s*.156,w,.06,.012,0x9aa1a3)}
   // Joints of the panels, 6 x 2.5 m.
   for(const s of sides){for(let y=2.5;y<H;y+=2.5)box(c,y,z+s*.151,w,.022,.004,0xa3a7a5);for(let k=Math.ceil((x+.2)/6)*6;k<a;k+=6)box(k,H/2,z+s*.151,.022,H,.004,0xa3a7a5)}
@@ -72,9 +74,9 @@ export function buildSouth(api){
   u.fillStyle='#fff';u.fillRect(X(-80),Z(z),160*k,40*k);u.strokeStyle='#26323d';u.lineWidth=5;u.strokeRect(X(-80),Z(z),160*k,40*k)
   u.textAlign='center';u.textBaseline='middle'
   const field=(a,c,built)=>{u.fillStyle=c;u.globalAlpha=built?1:.35;u.fillRect(X(a.x),Z(a.z),a.w*k,a.d*k);u.globalAlpha=1;u.fillStyle=built?'#fff':'#1c2328';u.font='bold '+(built?26:15)+'px Arial';u.fillText(a.name,X(a.x+a.w/2),Z(a.z+a.d/2),a.w*k-8)}
-  ;reserved.forEach(a=>field(a,'#6f45a0'));field({name:'KANALLAGER',x:-53.3,z:66.5,w:22.6,d:17.6},'#a86a10',true);field({name:'CASE PICKING',x:-54.2,z:90.6,w:25.6,d:8.6},'#5d3a8c',true);field({name:'AUTOSTORE',x:-7,z:66,w:33.84,d:19.2},'#c8374d',true);field({name:'WAND',x:-15.2,z:66.5,w:7.4,d:19.9},'#148577',true);field({name:'LINIE 5',x:-26.4,z:66.5,w:10.8,d:20.8},'#0f6a5f',true);field({name:'SORTER',x:32.4,z:66,w:39.2,d:16},'#2b63b0',true);field({name:'BEHÄLTER',x:-27.4,z:92.6,w:50,d:8.6},'#b0561a',true);field({name:'TOUREN',x:33.6,z:90.2,w:27.2,d:10.4},'#6f45a0',true)
-  u.textAlign='left';u.fillStyle='#1c2328';u.font='bold 25px Arial';u.fillText('In Betrieb: alle Gewerke und alle fünf Tore',34,440);u.font='28px Arial'
-  ;['Kanallager und Depalettierer speisen die Behältertechnik.','WA 14 und WA 15 verladen Pakete in Rollbehältern.','WA 16 verlädt ganze Touren auf Paletten.'].forEach((t,i)=>u.fillText(t,34,490+i*42))
+  ;reserved.forEach(a=>field(a,'#6f45a0'));field({name:'KANALLAGER',x:-53.3,z:66.5,w:22.6,d:17.6},'#a86a10',true);field({name:'CASE PICKING',x:-54.2,z:90.1,w:25.6,d:9.1},'#5d3a8c',true);field({name:'LEERGUT',x:-78,z:91,w:18.6,d:8.2},'#2f6b4a',true);field({name:'AUTOSTORE',x:-7,z:66,w:33.84,d:19.2},'#c8374d',true);field({name:'WAND',x:-15.2,z:66.5,w:7.4,d:19.9},'#148577',true);field({name:'LINIE 5',x:-26.4,z:66.5,w:10.8,d:20.8},'#0f6a5f',true);field({name:'SORTER',x:32.4,z:66,w:39.2,d:16},'#2b63b0',true);field({name:'BEHÄLTER',x:-27.4,z:92.6,w:50,d:8.6},'#b0561a',true);field({name:'TOUREN',x:33.6,z:90.2,w:27.2,d:10.4},'#6f45a0',true)
+  u.textAlign='left';u.fillStyle='#1c2328';u.font='bold 25px Arial';u.fillText('In Betrieb: alle Gewerke und alle sechs Tore',34,440);u.font='28px Arial'
+  ;['Kanallager und Depalettierer speisen die Behältertechnik.','WA 14 und WA 15 verladen Pakete in Rollbehältern.','WA 16 verlädt ganze Touren auf Paletten.','WE 20 nimmt die leeren Behälter der Filialen zurück.'].forEach((t,i)=>u.fillText(t,34,490+i*42))
  })
  for(const [bx,bz,a] of [[-56.4,67.6,-PI/2],[32.4,86.2,-PI/2]]){
   const g=group(bx,0,bz);g.rotation.y=a

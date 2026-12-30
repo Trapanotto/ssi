@@ -1,3 +1,4 @@
+import {walled} from './sight.js'
 // Resting parts are built in cells of 16 m, several thousand of them. Drawing every visible cell on
 // its own costs more time than anything else in the picture. Here all visible cells of one shape and
 // one material are collected into a single draw call. The choice is a little wider than the view and
@@ -54,6 +55,7 @@ export function createGather({T,r,scene,sun,statics}){
   wide.position.copy(cam.position);wide.quaternion.copy(now);wide.updateMatrixWorld();seen.setFromProjectionMatrix(m.multiplyMatrices(wide.projectionMatrix,wide.matrixWorldInverse))
   const wanted=({c,r,far})=>{
    const reach=far*detail+1.5;if(c.distanceToSquared(eye)>=reach*reach)return false;if(all)return 2
+   if(walled(c.x,c.y,c.z,r,1.5))return false
    // The polish of the floor loses small parts from 24 m on.
    ball.center.copy(c);ball.radius=r+1.5;const real=seen.intersectsSphere(ball)
    if(far<Infinity&&c.distanceToSquared(eye)>(24+r)**2)return real

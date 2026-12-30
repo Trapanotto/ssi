@@ -308,9 +308,11 @@ export function createPost({r,scene,cam,dynamic,groups,apertures,unpack,fog,calm
   scene.traverse(o=>{
    if(o.isSkinnedMesh){
     const s=o.skeleton,twin=new T.SkinnedMesh(o.geometry,velocity('skinned'))
-    twin.bind(s,o.bindMatrix);twin.frustumCulled=false;twin.matrixAutoUpdate=false
+    // Without a ball of its own the library works one out from every posed vertex, just to sort.
+    twin.bind(s,o.bindMatrix);twin.boundingSphere=o.boundingSphere;twin.frustumCulled=twin.visible=false;twin.matrixAutoUpdate=false
     people.push({o,twin,s});stage.add(twin)
-   }else if(o.isMesh&&!o.isInstancedMesh&&o.parent!==scene&&!o.material.isShaderMaterial){
+   }else if(o.isMesh&&!o.isInstancedMesh&&o.parent!==scene&&!o.material.isShaderMaterial&&!o.material.transparent&&!o.material.polygonOffset){
+    // Lettering and screens lie flat on a part that draws its own motion.
     loose.push({o,twin:null,version:-1,was:M()})
    }
   })
@@ -328,15 +330,23 @@ export function createPost({r,scene,cam,dynamic,groups,apertures,unpack,fog,calm
  function collect(reach){
   if(!ready)prepare()
   let any=0
-  const eye=cam.position
+  const eye=cam.position,fine=target.height*.8/.25
+  // Less than a quarter of a pixel is no motion the filter could lose.
+  const creeps=(a,b,i,size,x,y,z)=>{
+   let turn=0;for(let k=0;k<11;k++)turn+=Math.abs(a[i+k]-b[i+k])
+   const go=Math.abs(a[i+12]-b[i+12])+Math.abs(a[i+13]-b[i+13])+Math.abs(a[i+14]-b[i+14])+turn*size
+   return (go*fine)**2<x*x+y*y+z*z
+  }
   for(const {d,twin,past} of twins){
    let count=0
-   const {slot,size,first,at:place,local}=d.runs,{now,past:before,moved}=groups,tick=groups.tick-1
-   for(let i=0;i<slot.length;i++){
-    const k=slot[i],a=k*16
-    if(moved[k]!==tick||place[i]<0)continue
-    if(Math.abs(now[a+12]-before[a+12])+Math.abs(now[a+13]-before[a+13])+Math.abs(now[a+14]-before[a+14])>2||(now[a+12]-eye.x)**2+(now[a+14]-eye.z)**2>reach)continue
-    multiply(now,a,local,first[i]*16,twin.instanceMatrix.array,count*16,size[i]);multiply(before,a,local,first[i]*16,past.array,count*16,size[i]);count+=size[i]
+   const {slot,size,first,at:place,local}=d.runs,{now,past:before,moved,reach:bulk,part}=groups,tick=groups.tick-1
+   for(let j=0,{order,live}=d.runs;j<live;j++){
+    const i=order[j],k=slot[i],a=k*16
+    if(moved[k]!==tick)continue
+    if(Math.abs(now[a+12]-before[a+12])+Math.abs(now[a+13]-before[a+13])+Math.abs(now[a+14]-before[a+14])>2||(now[a+12]-eye.x)**2+(now[a+14]-eye.z)**2>reach||creeps(now,before,a,bulk[k],now[a+12]-eye.x,now[a+13]-eye.y,now[a+14]-eye.z))continue
+    // Where two pictures share one step, each shows half of it.
+    const mid=part?groups.group(k):null,to=part===2?mid:now,from=part===1?mid:before
+    multiply(to,part===2?0:a,local,first[i]*16,twin.instanceMatrix.array,count*16,size[i]);multiply(from,part===1?0:a,local,first[i]*16,past.array,count*16,size[i]);count+=size[i]
    }
    twin.count=count;twin.visible=count>0
    if(count){
@@ -362,9 +372,10 @@ export function createPost({r,scene,cam,dynamic,groups,apertures,unpack,fog,calm
   }
   seen.setFromProjectionMatrix(sight.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse))
   for(const {o,twin,s} of people){
-   twin.visible=o.visible&&!!s.boneTexture&&at.setFromMatrixPosition(o.matrixWorld).distanceToSquared(eye)<2000&&shown(o)
+   twin.visible=o.visible&&o.material.visible!==false&&!!s.boneTexture&&at.setFromMatrixPosition(o.matrixWorld).distanceToSquared(eye)<2000&&shown(o)
    if(twin.visible){body.center.copy(at);body.center.y+=.9;twin.visible=seen.intersectsSphere(body)}
    if(!twin.visible)continue
+   s.close=stamp
    const old=pastBones.get(s)
    if(!old){twin.visible=false;continue}
    if(old.age!==stamp-1){twin.visible=false;continue}
@@ -378,7 +389,8 @@ export function createPost({r,scene,cam,dynamic,groups,apertures,unpack,fog,calm
   for(const e of loose)if(e.next){e.next=false;e.version=e.o.version;e.was.copy(e.o.matrixWorld)}
   const done=new Set()
   for(const {o,s} of people){
-   if(done.has(s)||!o.visible||!s.boneTexture)continue;done.add(s)
+   // Only who may be asked about in the next picture.
+   if(s.close!==stamp||done.has(s)||!o.visible||!s.boneTexture)continue;done.add(s)
    let old=pastBones.get(s)
    if(!old){
     const {width,height}=s.boneTexture.image,texture=new T.DataTexture(new Float32Array(width*height*4),width,height,T.RGBAFormat,T.FloatType)
@@ -398,11 +410,21 @@ export function createPost({r,scene,cam,dynamic,groups,apertures,unpack,fog,calm
  let level={blur:9,bloom:6,contact:12},index=0,phases=16
  return {uniforms,target,occlusion,
   // Hands every pass to the driver at once, so it can compile them in parallel.
-  compile(){
+  compile(blur=true,people=true){
    const set=new T.Scene()
-   for(const m of [contact,compose,vectors,temporal,across,upright,smear,shrink,grow,measure])set.add(new T.Mesh(quad.geometry,m))
+   // Levels without motion blur do without its three passes.
+   for(const m of [contact,compose,vectors,temporal,...blur?[across,upright,smear]:[],shrink,grow,measure])set.add(new T.Mesh(quad.geometry,m))
+   set.add(new T.InstancedMesh(quad.geometry,crowd,1),new T.Mesh(quad.geometry,rigid));if(people)set.add(new T.SkinnedMesh(quad.geometry,velocity('skinned')))
    r.setRenderTarget(composed);r.compile(set,ortho)
    set.clear();set.add(new T.Mesh(quad.geometry,finish));r.setRenderTarget(null);r.compile(set,ortho)
+  },
+  // The same passes one by one, to start each program before the first picture.
+  rehearse(){
+   const trial=new T.Mesh(quad.geometry,rigid)
+   const u=uniforms,from=(m,source,to)=>()=>{u.source.value=source.texture;run(m,to)}
+   const twin=pick=>()=>{if(!ready)prepare();const t=pick();if(!t)return;const n=t.count;t.visible=true;if(t.isInstancedMesh)t.count=1;r.setRenderTarget(movers);r.render(stage,cam);t.visible=false;if(t.isInstancedMesh)t.count=n}
+   return [twin(()=>twins[0]?.twin),twin(()=>people[0]?.twin),()=>{stage.add(trial);r.setRenderTarget(movers);r.render(stage,cam);stage.remove(trial)},()=>run(contact,occlusion),()=>run(compose,composed),()=>run(vectors,flow),()=>{u.past.value=history[0].texture;run(temporal,history[1])},
+    ...level.blur?[from(across,flow,tileA),from(upright,tileA,tileB),from(smear,composed,blurred)]:[],from(shrink,composed,down[0]),()=>{u.wide.value=down[1].texture;from(grow,down[0],up[0])()},()=>{u.meter.value=light[0].texture;from(measure,down[0],light[1])()},()=>{u.bloom.value=up[0].texture;from(finish,composed,null)()},()=>this.reset()]
   },
   reset(){uniforms.valid.value=0;lastEye.x=1e6},
   resize(w,h,next,W=w,H=h){

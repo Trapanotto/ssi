@@ -1,5 +1,6 @@
+import {weak} from './quality.js'
 import {finishOf} from './lighting.js'
-import {shell,court,southDocks,annexGates} from './plan.js'
+import {shell,court,southDocks,lidGate,annexGates} from './plan.js'
 import {RMA,lorry,returnTimes,reverseTime,road,yardStatus} from './yard.js'
 import {machine} from './machines.js'
 import {surface} from './surfaces.js'
@@ -10,7 +11,7 @@ import {buildForecourt,weatheredGround,wornPaint,trapezoid} from './forecourt.js
 function pavement(T){
  if(typeof document==='undefined')return null
  const c=document.createElement('canvas')
- c.width=2048;c.height=4096
+ c.width=weak()?1024:2048;c.height=2*c.width
  const a=c.getContext('2d')
  a.scale(c.width/118,c.height/court.length);a.translate(197.75,-court.from)
  a.fillStyle='#fff';a.fillRect(-198,court.from-1,119,court.length+2)
@@ -117,32 +118,32 @@ export function buildApron(stock,api){
    for(let j=0;j<19;j++)box(-81.88-j*1.047,-1.187,z+2.424*dir,.172,.009,1.104,Y,scene,0,cube,paint,0,.491*dir)
  }
  sign('R 01',-101.609,-1.178,z,2.761,1.674,scene,-pi/2,'transparent','#ffcf21',-pi/2)
- for(const a of [...southDocks,z,...stock.lanes.map(l=>l.z-2.25),...annexGates]){
+ for(const a of [...southDocks,z,...stock.lanes.map(l=>l.z-2.25),lidGate,...annexGates]){
    for(const s of both)box(-91.761,-1.188,a+s*1.801,22.9,.011,.139,a===z?Y:W)
    shadow(-8,0,23,5,group(-80,-1.196,a))
  }
  // Exterior cladding is cut around every working dock. Low service windows
  // at the gate office and ribbon glazing mirror the actual HDR horizon.
- const glass=new T.MeshStandardMaterial({color:0x2a4155,roughness:.127,metalness:.35})
+ // Phones skip the mirrored sky, a paler matt pane lit by the hour stands in for it.
+ const glass=new T.MeshStandardMaterial(weak()?{color:0x40586f,roughness:.4,metalness:0}:{color:0x2a4155,roughness:.127,metalness:.35})
  daylight(glass)
- if(api.sky?.isTexture){
+ if(api.sky&&!weak()){
    const initGlass=glass.onBeforeCompile
    glass.onBeforeCompile=q=>{
      initGlass(q)
-     q.uniforms.yardSky={value:api.sky}
-     q.fragmentShader='uniform sampler2D yardSky;uniform vec3 paneSky;\n'+q.fragmentShader
+     q.uniforms.yardSky=api.sky
+     q.fragmentShader='uniform samplerCube yardSky;\n'+q.fragmentShader
        .replace('#include <opaque_fragment>',`
          vec3 reflection=reflect(normalize(hallPos-cameraPosition),inverseTransformDirection(normal,viewMatrix));
-         vec2 skyCoord=vec2(atan(reflection.z,reflection.x)*.15915494+.5,asin(clamp(reflection.y,-1.,1.))*.31830988+.5);
-         vec3 skyTint=min(vec3(3.),texture2D(yardSky,skyCoord).rgb)*mix(paneSky,vec3(1.),step(.99,paneSky.x));
-         if(paneSky.x<.99)skyTint=mix(vec3(dot(skyTint,vec3(.3,.5,.2))),skyTint,.25);
+         // The sky of the hour, so it needs no dimming for night or rain.
+         vec3 skyTint=min(vec3(3.),textureCube(yardSky,reflection).rgb);
          float rim=1.-max(0.,dot(normal,normalize(vViewPosition)));
          outgoingLight=.36*outgoingLight+skyTint*vec3(.175,.238,.29)*(.49+rim*rim*2.16);
          #include <opaque_fragment>
        `)
    }
  }
- const docks=[...southDocks,z,...stock.lanes.map(l=>l.z-2.25),...annexGates]
+ const docks=[...southDocks,z,...stock.lanes.map(l=>l.z-2.25),lidGate,...annexGates]
  const zinc=0x8f9eaa,slate=0x374956,anthracite=0x233038
  // Trapezoidal sheet as a filtered map. Modelled ribs would alias in the distance.
  for(const [y,h] of [[16.87,6.42],[7.193,5.297]]){
@@ -202,21 +203,21 @@ export function buildApron(stock,api){
  sign('WEST   /   01',-80.412,7.424,67.1,2.31,.511,scene,-pi/2,'#172c3e','white')
  for(const [i,b] of docks.entries()){
    if(b===z)continue
-   const label='WE  '+String(i>docks.length-3?i-docks.length+20:i<3?i+7:i-3).padStart(2,'0')
+   const annexed=i>docks.length-4,number=i-docks.length+21,short=number===20,label='WE  '+String(annexed?number:b===lidGate?15:i<3?i+7:i-3).padStart(2,'0')
    box(-80.349,5.169,b,.124,1.11,3.313,K)
    sign(label,-80.418,5.171,b,3.113,.952,scene,-pi/2,'#1e2f3d','white')
    box(-80.576,4.147,b,.941,.607,4.189,anthracite)
    // The parked units share the interior trailers of the docks.
-   const annexed=i>docks.length-3,long=i<7||annexed,end=long?-93.62:-92.19
-   const rig=api.rigs?.get(annexed?'S'+(i-docks.length+20):i<3?'W'+i:'B'+(i-4)),v=rig?group(0,0,0):scene;if(rig)rig.push(v)
+   const long=i<7||i>9,end=short?-87.9:long?-93.62:-92.19
+   const rig=api.rigs?.get(annexed?'S'+number:i<3?'W'+i:'B'+(i-4)),v=rig?group(0,0,0):scene;if(rig)rig.push(v)
    for(const k of both){
      box(-80.616,1.924,b+1.852*k,.876,3.843,.361,K)
      box(-81.053,1.881,b+1.853*k,.021,1.849,.087,Y)
      box(end+.384,.352,b+k*1.389,.317,2.271,.063,slate,v)
-     for(const h of [-.62,-.378])box(end+6.512,h,b+1.167*k,4.78,.137,.067,S,v)
+     if(!short)for(const h of [-.62,-.378])box(end+6.512,h,b+1.167*k,4.78,.137,.067,S,v)
      if(long){
-       box(-86.807,.597,b+k*1.392,12.929,.412,.043,blue,v)
-       for(let j=0;j<12;j++)box(-81.544-j,.242,b+k*1.399,.121,.193,.072,S,v)
+       box(short?-83.95:-86.807,.597,b+k*1.392,short?7.21:12.929,.412,.043,blue,v)
+       for(let j=0;j<(short?6:12);j++)box(-81.544-j,.242,b+k*1.399,.121,.193,.072,S,v)
      }else for(let j=0;j<38;j++)box(-81.728-.266*j,1.721,b+k*1.389,.093,3.216,.072,0x325b84)
    }
  }
@@ -224,12 +225,12 @@ export function buildApron(stock,api){
    box(-80.814,5.94,b,1.193,.146,4.414,D)
    glow(-81.126,5.857,b,.144,.041,3.879,0xffe8cf)
  }
- buildForecourt(api,{docks,glass,paintMark,longDock:i=>docks[i]===z?0:i<7||i>docks.length-3?11.42:10.02})
+ buildForecourt(api,{docks,glass,paintMark,longDock:i=>docks[i]===z?0:i===docks.length-1?5.7:i<7||i>9?11.42:10.02})
  // Access bridge, wind bracing and kick plates. All columns clear the tug lanes.
  const grate=new T.MeshStandardMaterial({color:0xcdd5d9,metalness:.54,roughness:.42})
  daylight(grate)
  const initGrate=grate.onBeforeCompile
- grate.onBeforeCompile=q=>{
+ if(!weak())grate.onBeforeCompile=q=>{
    initGrate(q)
    q.fragmentShader=q.fragmentShader.replace('#include <map_fragment>',`#include <map_fragment>
      vec2 mesh=hallPos.xz*vec2(14.,24.);

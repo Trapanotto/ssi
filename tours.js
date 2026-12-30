@@ -1,21 +1,23 @@
 // Behind the palletising robot: two chain transfers bring the pallets of both sides onto one line, a ring
 // wraps them in film, a driverless stacker sorts them into six roller lanes. A lane belongs to one tour
 // and holds 18 pallets, exactly what fits into a city trailer with 7.4 m of loading length, three abreast.
-// When a lane is full the lorry docks at WA 16 and a person on a ride-on stacker loads it.
+// When a lane is full the lorry docks at WA 16 and a person on a ride-on stacker loads it. The pallets come in the
+// order of the stops, the last one first, so the first shop finds its pallets at the rear doors.
 //
 // The driverless stacker is the AMADEUS of the quality control (0.95 m wide). It would not fit beside the
 // wall of a trailer with three pallets abreast, so loading is done with a truck of 0.78 m.
 // Dimensions, speeds and times are assumptions for the demo.
-import {base,colours,exitX,layer,mid,top,wayD,wood} from './totes.js'
+import {base,colours,exitX,full,layer,lot,mid,names,plates,regions,share,shopOf,top,wayD,wood} from './totes.js'
 import {merged,wrap} from './packline.js'
 import {mobilePose} from './crew.js'
+import {panes,tags} from './tags.js'
 const PI=Math.PI
 // ---- Site
-export const crossX=23.25,wrapX=25.45,pickX=27.4,turnA=30.1,laneIn=34.35,laneOut=59.3,slot=1.32,turnB=62.7,full=18
+export const crossX=23.25,wrapX=25.45,pickX=27.4,turnA=30.1,laneIn=34.35,laneOut=59.3,slot=1.32,turnB=62.7
+export {full,regions}
 export const laneZ=k=>91.15+1.7*k,dockZ=95,floorY=.09,reach=31.6
 // Place in the trailer: rows of three, the first row at the front wall, the middle one last.
 export const berth=i=>({x:87.2-1.215*Math.floor(i/3),z:dockZ+.815*[-1,1,0][i%3]})
-export const regions=['Aargau','Bern','Zentralschweiz','Zürich']
 // The pivot of a stacker is the axle of its load wheels, ahead of the middle of the load. Fork heights
 // above the floor of the pallet: entering, touching, carrying.
 export const ahead=.21,LOW=.088,TOUCH=.1035,HIGH=.22
@@ -31,13 +33,14 @@ export class Tours{
   this.dock={d:1,door:0,bridge:0,lane:null,loaded:[],state:'Tor geschlossen',sent:0}
   const car=(n,x,z,a)=>({n,x,z,a,y:0,lift:.2,held:null,pace:0,v:0,spin:0,key:'',now:null,steps:[],halt:false,state:'Bereit',x0:x,z0:z,a0:a,lift0:.2,y0:0})
   this.cars=[car(2,turnA,mid,-PI/2),car(0,turnB,laneZ(0),-PI/2)]
-  this.fill([[0,18],[1,16],[2,11],[3,6],[0,2]],5)
+  this.fill([[0,full],...[1,2,3,0].map(t=>[t,line.coming(t)]).filter(q=>q[1])],5)
   this.lives=[this.crossing(),this.wrapping(),this.storing(this.cars[0]),this.shipping(),this.loading(this.cars[1])]
  }
- // Before the visitor comes: lanes partly filled, the first tour is being loaded.
+ // Before the visitor comes: the first tour is being loaded, the other lanes hold what has come so far. They end
+ // where the next pallet of the line goes on, so every lane is in the order of the stops from the start.
  fill(list,gone){
-  const make=(tour,x,y,z)=>{const p=this.wrapped({id:'T'+(++this.number),tour,totes:[]});Object.assign(p,{x,y,z,x0:x,y0:y,z0:z});return p}
-  list.forEach(([tour,n],k)=>{const l=this.lanes[k];l.tour=tour;l.state=n===full?'voll':'füllt';for(let i=0;i<n;i++){const p=make(tour,laneOut-slot*i,base,l.z);p.s=p.x;p.v=0;l.pallets.push(p)}})
+  const make=(tour,at,x,y,z)=>{const p=this.wrapped({id:'T'+(++this.number),tour,at,totes:[]});Object.assign(p,{x,y,z,x0:x,y0:y,z0:z});return p}
+  list.forEach(([tour,n],k)=>{const l=this.lanes[k];l.tour=tour;l.state=n===full?'voll':'füllt';for(let i=0;i<n;i++){const p=make(tour,i,laneOut-slot*i,base,l.z);p.s=p.x;p.v=0;l.pallets.push(p)}})
   const l=this.lanes[0];l.state='lädt';this.dock={...this.dock,d:0,door:1,bridge:1,lane:l,state:'Verladung'}
   for(let i=0;i<gone;i++){const p=l.pallets.shift(),b=berth(i);Object.assign(p,{x:b.x,z:b.z,y:floorY,x0:b.x,z0:b.z,y0:floorY});this.dock.loaded.push(p)}
   l.pallets.forEach((p,i)=>{p.s=p.x=p.x0=laneOut-slot*i})
@@ -97,10 +100,10 @@ export class Tours{
  }
  // The floor of the trailer lies 9 cm higher, the leveller is the ramp.
  carry(m){m.y=floorY*Math.max(0,Math.min(1,(m.x-77.6)/2.4));const p=m.held;if(p){p.x=m.x-Math.sin(m.a)*ahead;p.z=m.z-Math.cos(m.a)*ahead;p.y=m.y+m.lift-TOUCH;p.a=m.a-PI/2}}
- // Nobody is run over: the truck brakes for the visitor in its way.
+ // Nobody is run over: the truck brakes for the visitor in its way. When it turns, its rear end sweeps 2.4 m around it.
  inWay(m,key,to){
   const e=this.line.eye;if(!e||e.away)return false
-  const s=Math.sin(m.a),c=Math.cos(m.a),dx=e.x-m.x,dz=e.z-m.z,l=dx*s+dz*c,b=Math.abs(dx*c-dz*s);if(key==='a')return Math.hypot(dx,dz)<2.5
+  const s=Math.sin(m.a),c=Math.cos(m.a),dx=e.x-m.x,dz=e.z-m.z,l=dx*s+dz*c,b=Math.abs(dx*c-dz*s);if(key==='a')return Math.hypot(dx,dz)<2.8
   return b<.9&&((key==='x'?(to-m.x)*s:(to-m.z)*c)>0?l>-1&&l<2.3:l<0&&l>-3.9)
  }
  // From one heading along x to another, over a way in z.
@@ -159,8 +162,23 @@ export class Tours{
  get waiting(){return this.lanes.reduce((a,l)=>a+l.pallets.length,0)}
 }
 
+// Ride-on stacker with its driver. The empties at WE 20 use a second one (empties.js).
+export function rideOn({box,tube,group,sign,shadow,round,cube,glass,employee,K,S,Y,red},who){
+ const p=group(0,0,0),sides=[-1,1],dark=0x2b3137,grey=0x59636b,H=-.84
+ box(0,.30,-1.42,.76,.44,.68,Y,p,0,round);box(0,.70,-1.40,.74,.40,.60,Y,p,0,round);box(0,.915,-1.40,.72,.04,.58,dark,p,0,round);box(0,1.02,-1.62,.56,.20,.16,dark,p,0,round)
+ for(const s of sides){sign('EXV  16',s*.383,.66,-1.40,.34,.11,p,s*PI/2,'#2b3137','#f3f3f0');box(s*.355,.62,-2.00,.05,.90,.44,dark,p,0,round);tube(s*.355,1.08,-2.00,.045,.46,.045,Y,p,0,PI/2);box(s*.315,1.02,H-.10,.075,1.86,.13,dark,p);box(s*.25,1.03,H-.08,.05,1.82,.08,grey,p)}
+ for(const y of [.18,1.92])box(0,y,H-.12,.68,.08,.08,dark,p);tube(0,.98,H-.16,.06,1.7,.06,S,p);for(const s of sides)tube(s*.08,1.1,H-.06,.014,1.5,.014,K,p);box(0,1.18,H-.17,.58,1.36,.006,0x8fa3ab,p,0,cube,glass)
+ box(0,.13,-2.03,.66,.07,.52,dark,p,0,round);box(0,.17,-2.03,.58,.014,.44,K,p);tube(-.20,.12,-1.45,.24,.09,.24,K,p,PI/2);for(const s of sides)tube(s*.30,.075,-1.66,.15,.06,.15,K,p,PI/2)
+ tube(0,1.13,-1.655,.035,.42,.035,K,p,PI/2);for(const s of sides)tube(s*.19,1.13,-1.655,.048,.11,.048,red,p,PI/2);box(0,1.10,-1.60,.16,.09,.12,dark,p,0,round);box(.20,1.16,-1.56,.15,.10,.02,K,p,0,round,undefined,.5);tube(-.26,1.13,-1.54,.05,.05,.05,red,p)
+ const fork=group(0,0,0,p);box(0,.28,H-.03,.62,.36,.05,dark,fork);box(0,.62,H-.03,.60,.04,.03,dark,fork);for(const x of [-.28,-.1,.1,.28])box(x,.50,H-.03,.03,.24,.03,dark,fork)
+ for(const s of sides){box(s*.21,.10,H-.005,.16,.24,.045,dark,fork);box(s*.21,-.018,H+.58,.16,.034,1.18,dark,fork);box(s*.21,.045,H+.37,.11,.034,.74,dark,p);tube(s*.21,.041,0,.08,.09,.08,0xb5642f,p,PI/2)}
+ shadow(0,-1.5,1.3,1.7,p);shadow(0,-.2,.9,1.6,p)
+ const beacon=group(.24,2.02,H-.12,p);tube(0,0,0,.08,.09,.08,0xff9a1e,beacon)
+ const man=group(0,.175,-2.05,p);man.rotation.y=PI;return {p,fork,pose:mobilePose(employee(man,who,undefined,true),false),look:0,steer:0}
+}
+
 export function buildTours(api){
- const {T,scene,line:tote,belt,box,tube,glow,group,sign,solid,shadow,floorLine,fence,range,round,cube,paint,paperMat,palletWood,texture,plane,finish,employee,rigs,K,D,W,S,Y,red}=api
+ const {T,scene,line:tote,belt,box,tube,glow,group,sign,solid,shadow,floorLine,fence,range,round,cube,paperMat,palletWood,texture,plane,finish,employee,rigs,K,D,W,S,Y,red}=api
  const M=new Tours(tote),sides=[-1,1],grey=0x59636b,rust=0xb0561a,rot='#b0561a',{put}=belt,css=c=>'#'+c.toString(16).padStart(6,'0')
  const from=laneIn-.68,to=laneOut+.68,zs=M.lanes.map(l=>l.z),z0=zs[0]-.55,z1=zs[5]+.55
  // ---- Conveyors behind the robot: chains across to the axis, rollers through the wrapper.
@@ -207,19 +225,7 @@ export function buildTours(api){
  for(const [x,z,a,t] of [[31.95,101.35,-PI/2,'Achtung: fahrerloses Fahrzeug'],[66.2,101.35,-PI/2,'Achtung: Staplerverkehr']]){box(x,1.0,z,.06,2.0,.06,S);box(x,.012,z,.26,.024,.26,D);box(x,1.75,z+.05,.72,.42,.03,Y);sign('⚠',x,1.80,z+.068,.26,.24,undefined,0,'#ffd400','#15191f');sign(t,x,1.61,z+.068,.66,.08,undefined,0,'#ffd400','#15191f');solid(x,z,.2,.2)}
 
  // ---- Vehicles: the driverless stacker and the ride-on stacker with its driver.
- const robotCar=api.stackers([M.cars[0]]),truck=(()=>{
-  const p=group(0,0,0),dark=0x2b3137,H=-.84
-  box(0,.30,-1.42,.76,.44,.68,Y,p,0,round);box(0,.70,-1.40,.74,.40,.60,Y,p,0,round);box(0,.915,-1.40,.72,.04,.58,dark,p,0,round);box(0,1.02,-1.62,.56,.20,.16,dark,p,0,round)
-  for(const s of sides){sign('EXV  16',s*.383,.66,-1.40,.34,.11,p,s*PI/2,'#2b3137','#f3f3f0');box(s*.355,.62,-2.00,.05,.90,.44,dark,p,0,round);tube(s*.355,1.08,-2.00,.045,.46,.045,Y,p,0,PI/2);box(s*.315,1.02,H-.10,.075,1.86,.13,dark,p);box(s*.25,1.03,H-.08,.05,1.82,.08,grey,p)}
-  for(const y of [.18,1.92])box(0,y,H-.12,.68,.08,.08,dark,p);tube(0,.98,H-.16,.06,1.7,.06,S,p);for(const s of sides)tube(s*.08,1.1,H-.06,.014,1.5,.014,K,p);box(0,1.18,H-.17,.58,1.36,.006,0x8fa3ab,p,0,cube,api.glass)
-  box(0,.13,-2.03,.66,.07,.52,dark,p,0,round);box(0,.17,-2.03,.58,.014,.44,K,p);tube(-.20,.12,-1.45,.24,.09,.24,K,p,PI/2);for(const s of sides)tube(s*.30,.075,-1.66,.15,.06,.15,K,p,PI/2)
-  tube(0,1.13,-1.655,.035,.42,.035,K,p,PI/2);for(const s of sides)tube(s*.19,1.13,-1.655,.048,.11,.048,red,p,PI/2);box(0,1.10,-1.60,.16,.09,.12,dark,p,0,round);box(.20,1.16,-1.56,.15,.10,.02,K,p,0,round,undefined,.5);tube(-.26,1.13,-1.54,.05,.05,.05,red,p)
-  const fork=group(0,0,0,p);box(0,.28,H-.03,.62,.36,.05,dark,fork);box(0,.62,H-.03,.60,.04,.03,dark,fork);for(const x of [-.28,-.1,.1,.28])box(x,.50,H-.03,.03,.24,.03,dark,fork)
-  for(const s of sides){box(s*.21,.10,H-.005,.16,.24,.045,dark,fork);box(s*.21,-.018,H+.58,.16,.034,1.18,dark,fork);box(s*.21,.045,H+.37,.11,.034,.74,dark,p);tube(s*.21,.041,0,.08,.09,.08,0xb5642f,p,PI/2)}
-  shadow(0,-1.5,1.3,1.7,p);shadow(0,-.2,.9,1.6,p)
-  const beacon=group(.24,2.02,H-.12,p);tube(0,0,0,.08,.09,.08,0xff9a1e,beacon)
-  const man=group(0,.175,-2.05,p);man.rotation.y=PI;return {p,fork,pose:mobilePose(employee(man,6,undefined,true),false),look:0,steer:0}
- })()
+ const robotCar=api.stackers([M.cars[0]]),truck=rideOn(api,6)
 
  // ---- WA 16: door, lorry, board.
  const parts=api.dockParts({box,tube,glow,group,rigs,range,round,K,D,S,Y,red}),door=parts.shutter(1,dockZ),move=parts.drive('E95',1,reach),gate=texture(512,256,()=>{})
@@ -236,13 +242,21 @@ export function buildTours(api){
  const loadGeo=merged(T,cube,(()=>{const p=[];for(const e of sides)for(const f of sides)for(let k=0;k<4;k++)p.push([e*.30,k*layer+.145,f*.20,.565,.27,.365],[e*.30,k*layer+.285,f*.20,.590,.030,.390],[e*.30,k*layer+.17,f*.20,.577,.016,.377]);return p})())
  const streaks=texture(256,256,(u,w,h)=>{u.clearRect(0,0,w,h);u.fillStyle='rgba(255,255,255,.16)';u.fillRect(0,0,w,h);for(let i=0;i<46;i++){const y=(i*61)%h;u.strokeStyle=`rgba(255,255,255,${.10+.32*((i*37%19)/19)})`;u.lineWidth=1+(i*13%7);u.beginPath();u.moveTo(0,y);u.lineTo(w,y-14-(i%4)*5);u.stroke()}})
  const film=finish(new T.MeshStandardMaterial({map:streaks,transparent:true,depthWrite:false,roughness:.22,metalness:0}))
- const plastic=finish(new T.MeshStandardMaterial({roughness:.52})),woods=field(palletWood,140,true,boardsGeo),stacks=field(plastic,140,true,loadGeo),films=field(film,300,false),labels=field(paint,560,false)
+ const plastic=finish(new T.MeshStandardMaterial({roughness:.52})),woods=field(palletWood,140,true,boardsGeo),stacks=field(plastic,140,true,loadGeo),films=field(film,300,false)
+ // What can be seen of the labels of 16 totes through the film, and one label for each of the 18 pallets of every
+ // tour: store, stop, which pallet of the store it is.
+ const outer=field(plates(api),140,false,panes(T,sides.flatMap(f=>sides.flatMap(e=>[0,1,2,3].map(k=>[e*.20,k*layer+.10,f*.593,.30,.10,f,0,0,1,1])))).rotateY(PI/2))
+ const labels=field(tags(api,4*full,9,128,90,(u,k)=>{const t=Math.floor(k/full),q=lot(k%full);u.fillStyle=css(colours[t]);u.fillRect(0,0,128,14);u.fillStyle='#15191f';u.font='bold 25px Arial';u.fillText(names[shopOf(t,k%full)],6,39,116);u.font='bold 17px Arial';u.fillText('Stopp '+q.stop,6,59,72);u.textAlign='right';u.fillText(q.n+' / '+q.of,122,59);for(let i=0;i<30;i++)u.fillRect(7+i*3.9,66,i*7%5>2?2.6:1.3,17)}),560,false)
+ // The 18 places of a lorry on a board, in the order of loading, one group for each stop.
+ const row=(u,x,y,w,h,on,stops)=>{let i=0;share.forEach((n,g)=>{const from=x+g*w*.7+i*w;if(stops){u.fillStyle='#a9c4d2';u.font='bold 15px Arial';u.textAlign='center';u.fillText(String(5-g),from+n*w/2,y-4);u.textAlign='left'}for(let k=0;k<n;k++,i++){u.fillStyle=on(i)?'#ffffff':'#2f434e';u.fillRect(from+k*w,y,w-2.5,h)}})}
  let key='',gateKey=''
  function write(){
   const k=M.lanes.map(l=>l.tour+l.state+l.pallets.length).join();if(k!==key){key=k;M.lanes.forEach((l,i)=>{
    const id=l.tour+l.state+l.pallets.length,t=boards[i];if(t.shown===id)return;t.shown=id;const u=t.image.getContext('2d');u.fillStyle='#10202b';u.fillRect(0,0,384,128);u.fillStyle=l.tour===null?'#38464f':css(colours[l.tour]);u.fillRect(0,0,74,128)
-   u.fillStyle=l.tour>=2?'#15191f':'#fff';u.textAlign='center';u.font='bold 74px Arial';u.fillText(String(i+1),37,90);u.textAlign='left';u.fillStyle='#fff';u.font='bold 38px Arial';u.fillText(l.tour===null?'frei':regions[l.tour],90,48);u.font='30px Arial';u.fillStyle={'voll':'#7dffa9','lädt':'#ffd24a','füllt':'#a9c4d2','frei':'#6f838f'}[l.state];u.fillText(l.pallets.length+' / 18   '+{'voll':'bereit','lädt':'Verladung','füllt':'füllt','frei':''}[l.state],90,98);t.needsUpdate=true})}
-  const q=M.dock,g=q.state+q.loaded.length+(q.lane?.tour??'');if(g!==gateKey){gateKey=g;const u=gate.image.getContext('2d'),n=q.loaded[0]?.tour??q.lane?.tour;u.fillStyle='#10202b';u.fillRect(0,0,512,256);u.fillStyle=n==null?'#38464f':css(colours[n]);u.fillRect(0,0,512,62);u.fillStyle=n>=2?'#15191f':'#fff';u.font='bold 38px Arial';u.fillText('WA 16   '+(n==null?'':'Tour '+regions[n]),18,45);u.fillStyle='#fff';u.font='bold 62px Arial';u.fillText(q.loaded.length+' / 18',18,146);u.font='30px Arial';u.fillStyle='#a9c4d2';u.fillText('Paletten',220,144);u.fillStyle='#ffd24a';u.font='32px Arial';u.fillText(q.state,18,214);gate.needsUpdate=true}
+   u.fillStyle=l.tour>=2?'#15191f':'#fff';u.textAlign='center';u.font='bold 74px Arial';u.fillText(String(i+1),37,90);u.textAlign='left';u.fillStyle='#fff';u.font='bold 38px Arial';u.fillText(l.tour===null?'frei':regions[l.tour],90,42);u.font='26px Arial';u.fillStyle={'voll':'#7dffa9','lädt':'#ffd24a','füllt':'#a9c4d2','frei':'#6f838f'}[l.state];u.fillText(l.pallets.length+' / 18   '+{'voll':'bereit','lädt':'Verladung','füllt':'füllt','frei':''}[l.state],90,74);if(l.tour!==null)row(u,90,103,13.6,17,i=>l.pallets.some(p=>p.at===i),true);t.needsUpdate=true})}
+  const q=M.dock,g=q.state+q.loaded.length+(q.lane?.tour??'');if(g!==gateKey){gateKey=g;const u=gate.image.getContext('2d'),n=q.loaded[0]?.tour??q.lane?.tour;u.fillStyle='#10202b';u.fillRect(0,0,512,256);u.fillStyle=n==null?'#38464f':css(colours[n]);u.fillRect(0,0,512,62);u.fillStyle=n>=2?'#15191f':'#fff';u.font='bold 38px Arial';u.fillText('WA 16   '+(n==null?'':'Tour '+regions[n]),18,45);u.fillStyle='#fff';u.font='bold 56px Arial';u.fillText(q.loaded.length+' / 18',18,120);u.font='30px Arial';u.fillStyle='#a9c4d2';u.fillText('Paletten',205,118)
+   if(n!=null){const i=Math.min(full-1,q.loaded.length);u.fillStyle='#fff';u.font='30px Arial';u.fillText('Stopp '+lot(i).stop,18,162);u.fillText(names[shopOf(n,i)],140,162);row(u,18,218,21,24,i=>i<q.loaded.length)}
+   u.fillStyle='#ffd24a';u.font='30px Arial';u.fillText(q.state,18,202);gate.needsUpdate=true}
  }
  let awake=true
  function view(t,eye){
@@ -251,7 +265,7 @@ export function buildTours(api){
   const f=Math.max(0,Math.min(1,tote.real/tote.tick)),mix=(o,k)=>o[k+'0']+(o[k]-o[k+'0'])*f;for(const q of fields)q.count=0
   for(const p of M.pallets){
    const x=mix(p,'x'),y=mix(p,'y'),z=mix(p,'z'),a=(p.a0||0)+wrap((p.a||0)-(p.a0||0))*f,h=y+wood;put(woods,x,y,z,1,1,1,0xd9b182,a)
-   if(p.wrapped){put(stacks,x,h,z,1,1,1,colours[p.tour],a);const c=Math.cos(a),s=Math.sin(a);for(const e of sides){put(labels,x+s*e*.413+c*.30,h+.92,z+c*e*.413-s*.30,.148,.21,.003,0xf6f6f2,a);put(labels,x+s*e*.415+c*.30,h+.88,z+c*e*.415-s*.30,.10,.05,.003,0x23282b,a)}}
+   if(p.wrapped){put(stacks,x,h,z,1,1,1,colours[p.tour],a);put(outer,x,h,z,1,1,1,shopOf(p.tour,p.at),a);const c=Math.cos(a),s=Math.sin(a);for(const e of sides){const k=p.tour*full+p.at;put(labels,x+s*e*.413+c*.30,h+.85,z+c*e*.413-s*.30,.297,.21,.003,k,a);put(labels,x+c*e*.613,h+.85,z-s*e*.613,.297,.21,.003,k,a+PI/2)}}
    if(p.film>.01)put(films,x,h+p.film/2-.03,z,1.215,p.film+.06,.815,0xffffff,a);if(p.sheet>.01)put(films,x-.6*(1-p.sheet),h+height+.012,z,1.22*p.sheet,.012,.82,0xffffff,a)
   }
   const w=M.wrapper,u=mix(w,'u'),a=mix(w,'a');ring.position.y=base+.12+u;carriage.rotation.y=a
@@ -265,5 +279,5 @@ export function buildTours(api){
  }
  view(0,{x:50,y:2,z:mid})
  const near=(m,x,z,r)=>{const s=Math.sin(m.a),c=Math.cos(m.a),dx=x-m.x,dz=z-m.z,l=dx*s+dz*c,b=Math.abs(dx*c-dz*s);return b<.48+r&&l>-2.35-r&&l<.6+r}
- return {tours:M,view,blocked:(x,z)=>M.cars.some(m=>near(m,x,z,.18)),panel:[px,pz+.12],at:[47,mid-1],wrapAt:[wrapX,mid],woods,stacks,films,truck}
+ return {tours:M,view,blocked:(x,z)=>M.cars.some(m=>near(m,x,z,.18)),panel:[px,pz+.12],at:[47,mid-1],wrapAt:[wrapX,mid],woods,stacks,films,labels,outer,truck}
 }

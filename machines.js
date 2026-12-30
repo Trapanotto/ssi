@@ -1,9 +1,10 @@
 import * as T from 'three'
 import workshop from './studio/machines.json'
 import {finishOf} from './lighting.js'
+import {unpack} from './parcel.js'
 
-const unpack=(s,t)=>new t(Uint8Array.from(atob(s),v=>v.charCodeAt(0)).buffer)
 const cache=new Map()
+const spread=(a,by)=>{const f=new Float32Array(a.length);for(let i=0;i<f.length;i++)f[i]=a[i]/by;return f}
 export function machine(part,daylight,livery){
  const key=part+(livery??'')
  if(cache.has(key))return cache.get(key)
@@ -18,7 +19,7 @@ export function machine(part,daylight,livery){
    colour[ids[i]].toArray(rgb,3*i)
    finish.set(presets[ids[i]],3*i)
  }
- g.setAttribute('position',new T.BufferAttribute(Float32Array.from(unpack(a.p,Int16Array),x=>x/(a.units||10000)),3))
+ g.setAttribute('position',new T.BufferAttribute(spread(unpack(a.p,Int16Array),a.units||10000),3))
  g.setAttribute('normal',new T.BufferAttribute(unpack(a.n,Int8Array),3,true))
  g.setAttribute('color',new T.BufferAttribute(rgb,3))
  g.setAttribute('finish',new T.BufferAttribute(finish,3))

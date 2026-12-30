@@ -14,6 +14,12 @@ const path=(points,right=points.length-2)=>{
  const legs=points.slice(1).map((q,i)=>({a:points[i],b:q,l:Math.hypot(q[0]-points[i][0],q[1]-points[i][1])}));let n=0;for(const g of legs){g.from=n;n+=g.l}
  return {points,long:n,corners:legs.slice(1,right+1).map(g=>g.from),at(s){let g=legs[0];for(const q of legs)if(s>=q.from)g=q;const u=(s-g.from)/g.l;return [g.a[0]+(g.b[0]-g.a[0])*u,g.a[1]+(g.b[1]-g.a[1])*u]}}
 }
+// A way on foot with rounded corners: s is the distance from its start, a the direction in which it goes on.
+export const trail=(points,r=.5)=>{
+ const l=[points[0]];for(let i=1;i<points.length-1;i++){const [a,b,c]=[points[i-1],points[i],points[i+1]],cut=q=>{const d=Math.hypot(q[0]-b[0],q[1]-b[1]),u=Math.min(r,d/2)/d;return [b[0]+(q[0]-b[0])*u,b[1]+(q[1]-b[1])*u]},[p,q]=[cut(a),cut(c)];for(let k=0;k<=6;k++){const u=k/6;l.push([0,1].map(j=>p[j]*(1-u)**2+2*b[j]*u*(1-u)+q[j]*u*u))}}
+ l.push(points.at(-1));const from=[0];for(let i=1;i<l.length;i++)from.push(from[i-1]+Math.hypot(l[i][0]-l[i-1][0],l[i][1]-l[i-1][1]))
+ return {points,long:from.at(-1),at(s){let i=1;while(i<l.length-1&&(from[i]<s||from[i]===from[i-1]))i++;const [a,b]=[l[i-1],l[i]],u=Math.max(0,Math.min(1,(s-from[i-1])/(from[i]-from[i-1]||1)));return [a[0]+(b[0]-a[0])*u,a[1]+(b[1]-a[1])*u,Math.atan2(a[0]-b[0],a[1]-b[1])]}}
+}
 // Two decks behind the wall: filled cartons run south below, empty ones north above them.
 export const deckX=-14.2,lineX=-20,deckY=.70,upperY=1.30,outY=.80,startZ=66.45,crossZ=86.95,emptyZ=84,emptyEnd=66.95,outX=-23
 // The way to the sorter: up behind the labeler, along the fire wall, in an arc of 45 degrees to the
@@ -29,6 +35,8 @@ const belt=s=>s<=riseS?deckY:s<topS?deckY+(highY-deckY)*(s-riseS)/(topS-riseS):s
 export const heightAt=s=>s<riseS-.2?deckY:(belt(s-.17)+belt(s+.17))/2,slopeAt=s=>s<riseS-.2?0:Math.atan2(belt(s+.17)-belt(s-.17),.34),turnAt=s=>-bend*Math.max(0,Math.min(1,(s-arcS)/(bendR*bend)))
 export const scaleZ=82.2,closerZ=78.6,labelZ=75.2,scaleS=onLine(scaleZ),closerS=onLine(closerZ),labelS=onLine(labelZ)
 export const gap=.64,cornerGap=1,speed=.5,fast=.9,cycle=6,weighing=1.2,labelling=1.1
+// Cartons from the main hall ('big') are longer, each one takes this much more on the belt. They come over the spur, see spur.js.
+export const wider=.06
 // West side: pallets with blanks, erector with its magazine, place of the person at the screen of the line.
 export const palletX=-22.8,blankZ=[74.6,76.1,77.6],bundle=30,perStore=300,magazine=100
 export const stackX=-21.92,loadAt=[-24.85,81.45],postAt=[-21.5,81.5]
@@ -45,6 +53,16 @@ export class Staff{
   const r=Math.sign(off)*Math.min(4.2,Math.sqrt(14*Math.abs(off)));m.a+=Math.abs(off)<=Math.abs(r*dt)?off:r*dt
   m.stride=toward(m.stride,Math.max(Math.min(1,s/dt/1.05),Math.abs(off)>.05?.3:0),4*dt);m.step+=s*gait/Math.max(.35,m.stride)+(Math.abs(off)>.05?dt*4.2:0)
   return !far&&Math.abs(off)<.03
+ }
+ // One step along a trail to the place s=to, forwards or backwards. v has the sign of the direction. True on arrival.
+ pace(m,way,to,look=m.a,top=1.35){
+  const dt=this.tick,d=to-m.s,far=Math.abs(d)>.004,on=Math.abs(m.v)>.12?Math.sign(m.v):Math.sign(d),[,,h]=way.at(m.s+on*.2),face=far&&Math.abs(d)>.3?on>0?h:h+PI:look,off=wrap(face-m.a)
+  const e=this.eye,near=e?.low&&far&&(([a,b])=>{const f=-a*Math.sin(m.a)-b*Math.cos(m.a);return f>-.2&&f<1.1&&Math.abs(a*Math.cos(m.a)-b*Math.sin(m.a))<.6})([e.x-m.x,e.z-m.z])
+  const v=!far||near||Math.abs(off)>1?0:Math.sign(d)*Math.min(top,Math.sqrt(3.2*Math.abs(d)));m.v+=Math.max(-4*dt,Math.min(4*dt,v-m.v));if(Math.abs(m.v)<1e-6)m.v=0
+  const s=m.v*d>0&&Math.abs(d)<=Math.abs(m.v*dt)?d:m.v*dt;m.s+=s;if(!far){m.s=to;m.v=0};[m.x,m.z]=way.at(m.s)
+  const r=Math.sign(off)*Math.min(4.2,Math.sqrt(14*Math.abs(off)));m.a+=Math.abs(off)<=Math.abs(r*dt)?off:r*dt
+  m.stride=toward(m.stride,Math.max(Math.min(1,Math.abs(s)/dt/1.05),Math.abs(off)>.05?.3:0),4*dt);m.step+=Math.abs(s)*gait/Math.max(.35,m.stride)+(Math.abs(off)>.05?dt*4.2:0)
+  return m.s===to&&Math.abs(off)<.03
  }
  rest(m){m.stride=toward(m.stride,0,4*this.tick)}
  *go(m,x,z,look){while(!this.walk(m,x,z,look))yield;m.v=0}
@@ -75,7 +93,7 @@ export class PackLine extends Staff{
   const dt=this.tick;let ahead=null
   for(const c of list){
    c.s0=c.s;let to=way.long
-   if(ahead)to=Math.min(to,ahead.s-(way.corners.some(k=>k>c.s&&k<=ahead.s)?cornerGap:gap))
+   if(ahead)to=Math.min(to,ahead.s-(way.corners.some(k=>k>c.s&&k<=ahead.s)?cornerGap:gap)-wider*(!!c.big+!!ahead.big))
    to=Math.min(to,stop(c));const d=this.halt?0:to-c.s,top=way!==full?speed:Math.abs(c.s-closerS)<.75?.3:c.s>labelS+.4?fast:speed
    c.v=d<=0?0:Math.min(top,Math.sqrt(3*d),c.v+1.5*dt);c.s+=Math.min(Math.max(0,d),c.v*dt);if(d>0&&to-c.s<1e-4)c.s=to
    ahead=c
@@ -106,7 +124,7 @@ export class PackLine extends Staff{
 
  // ---- For the sorter: the parcel that waits at the end of the belt.
  get ready(){const c=this.parcels[0];return c&&c.s>=full.long-1e-6?c:null}
- take(){const c=this.parcels.shift();this.stats.parcels++;this.stats.pieces+=c.items.reduce((n,i)=>n+i.n,0);return c}
+ take(){const c=this.parcels.shift();if(c.big&&!c.both)return c;this.stats.parcels++;this.stats.pieces+=c.items.reduce((n,i)=>n+i.n,0);return c}
 
  // ---- The person at the line watches the scale and fills the magazine.
  *working(m){
@@ -130,7 +148,7 @@ export class PackLine extends Staff{
 
 // ---- Drawing
 export const colours=[0xc9a274,0xe6e2d6,0x6f8896,0xb0483a,0x4f7f63,0xd8b98a,0x3f6f9c,0xd9b13b]
-export const boxW=.37,boxH=.24,boxD=.33
+export const boxW=.37,boxH=.24,boxD=.33,bigH=.272
 // Boxes [x,y,z,w,h,d,rx,rz] as one geometry, for things that are drawn many times.
 export const merged=(T,cube,part)=>{
  const pos=[],nor=[],uv=[],idx=[],v=new T.Vector3(),o=new T.Object3D()
@@ -139,7 +157,7 @@ export const merged=(T,cube,part)=>{
  const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));g.setAttribute('normal',new T.Float32BufferAttribute(nor,3));g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));g.setIndex(idx);return g
 }
 export function buildPackLine(api){
- const {T,scene,store,M,box,tube,glow,group,sign,solid,shadow,line,range,round,cube,paint,emit,paperMat,palletWood,employee,texture,plane,finish,K,D,W,S,Y,red}=api
+ const {T,scene,store,M,bigs,box,tube,glow,group,sign,solid,shadow,line,range,round,cube,paint,emit,paperMat,palletWood,employee,texture,plane,finish,K,D,W,S,Y,red}=api
  const sides=[-1,1],teal=0x148577,grey=0x59636b,pale=0xd9dddd,blue=0x285f94,clamp=u=>Math.max(0,Math.min(1,u)),ease=u=>{u=clamp(u);return u*u*(3-2*u)}
  // ---- Belts. A run along z or x with side rails, rollers and legs.
  const run=(along,at,from,to,y,o={})=>{
@@ -187,7 +205,7 @@ export function buildPackLine(api){
    box(lineX+s*(w/2-.05),.31,z,.10,.58,L,pale,undefined,0,round);for(const e of sides)box(lineX+s*(w/2-.04),.98,z+e*(L/2-.04),.08,1.72,.08,grey)
    box(lineX+s*(w/2-.02),1.22,z,.012,1.20,L-.16,W,undefined,0,cube,glass);box(lineX+s*(w/2-.02),1.0,z,.03,.05,.05,K)
    // Side belts that pull the carton through.
-   box(lineX+s*.262,deckY+.12,z,.055,.09,L-.3,K,undefined,0,round);for(const e of sides)tube(lineX+s*.262,deckY+.20,z+e*(L/2-.24),.10,.07,.10,S)
+   box(lineX+s*.308,deckY+.12,z,.055,.09,L-.3,K,undefined,0,round);for(const e of sides)tube(lineX+s*.333,deckY+.20,z+e*(L/2-.24),.10,.07,.10,S)
    for(const e of sides){box(lineX+s*.40,1.52,z+e*(L/2-.04),.36,.62,.03,pale);box(lineX+s*.50,.98,z+e*(L/2-.04),.16,.50,.03,pale)}
   }
   box(lineX,1.90,z,w,.14,L,pale,undefined,0,round);for(const e of sides){box(lineX,1.52,z+e*(L/2-.04),.60,.62,.03,pale);for(let k=-4;k<=4;k++)box(lineX+k*.088,1.235,z+e*(L/2-.022),.05,.05,.006,k%2?K:Y)}
@@ -281,25 +299,26 @@ export function buildPackLine(api){
  function write(){
   const c=M.parcels.find(c=>Math.abs(c.s-scaleS)<.25);if(c)last=c;const queue=M.parcels.filter(c=>c.s>riseS).length,k=[last?.id,last?.weighed>=weighing,M.halt,M.magazine,M.empties.length,queue].join();if(k===key)return;key=k
   const u=screen.image.getContext('2d');u.fillStyle='#0e202d';u.fillRect(0,0,384,216);u.fillStyle=M.halt?'#b3261e':'#148577';u.fillRect(0,0,384,40);u.fillStyle='#fff';u.font='bold 24px Arial';u.fillText(M.halt?'Packlinie 5 angehalten':'Packlinie 5',14,28)
-  u.font='18px Arial';u.fillStyle='#a9c4d2';u.fillText('Waage',14,68);u.font='bold 32px Arial';u.fillStyle='#fff';u.fillText(last?.order??'bereit',14,102);if(last?.weighed>=weighing){u.fillStyle='#7dffb0';u.fillText((.28+.42*last.items.reduce((n,q)=>n+q.n,0)).toFixed(1).replace('.',',')+' kg',250,102)}
+  u.font='18px Arial';u.fillStyle='#a9c4d2';u.fillText('Waage',14,68);u.font='bold 32px Arial';u.fillStyle='#fff';u.fillText(last?.order??'bereit',14,102);if(last?.weighed>=weighing){u.fillStyle='#7dffb0';u.fillText((.28+.42*last.items.reduce((n,q)=>n+q.n,last.o?.count??0)).toFixed(1).replace('.',',')+' kg',250,102)}
   u.font='20px Arial';u.fillStyle='#d7e4ea';u.fillText('Leerkartons bereit  '+M.empties.length,14,142);u.fillText('Zuschnitte im Magazin  '+M.magazine,14,170);u.fillStyle=queue>60?'#ffb63b':'#61e8c9';u.fillText('Unterwegs zum Sorter  '+queue,14,200);screen.needsUpdate=true
  }
  function begin(){for(const f of all)f.count=0}
  function show(on){for(const f of all)f.visible=on;man.visible=closer.visible=pad.visible=arm.visible=on;for(const g of beacon)g.visible=on}
  function view(t,dt,f,eye){
   for(const c of M.empties){const s=c.s0+(c.s-c.s0)*f,[x,z]=empty.at(s);carton(x,upperAt(s)+.004,z,west,c,c.id)}
-  let under=0,label=0
-  for(const c of M.parcels){const s=c.s0+(c.s-c.s0)*f,[x,z]=full.at(s);if(s<riseS-.2)carton(x,deckY+.004,z,west,c,c.id);else{const d=s<arcS?[0,-1]:[Math.SQRT1_2,Math.SQRT1_2];closed({shells,tapes,labels},x,heightAt(s)+.004,z,west+turnAt(s),c.id,true,...d,slopeAt(s))}if(Math.abs(s-closerS)<.45)under=1;if(c.s===labelS&&c.label<labelling)label=Math.sin(PI*clamp(c.label/labelling))}
-  closer.position.y+=((under?deckY+boxH+.03:1.06)-closer.position.y)*Math.min(1,dt*9);pad.position.y=1.30-(1.30-.02-deckY-boxH)*ease(label*1.25)
+  let under=0,label=0,high=boxH
+  for(const c of M.parcels){const s=c.s0+(c.s-c.s0)*f,[x,z]=full.at(s);if(c.big)bigs.live.put(c.o,x,heightAt(s)+.004,z,west+turnAt(s),Math.SQRT1_2,Math.SQRT1_2,slopeAt(s),!c.both||c.label>=labelling);else if(s<riseS-.2)carton(x,deckY+.004,z,west,c,c.id);else{const d=s<arcS?[0,-1]:[Math.SQRT1_2,Math.SQRT1_2];closed({shells,tapes,labels},x,heightAt(s)+.004,z,west+turnAt(s),c.id,true,...d,slopeAt(s))}if(Math.abs(s-closerS)<.45)under=c.big?bigH:boxH;if(c.s===labelS&&c.label<labelling){label=Math.sin(PI*clamp(c.label/labelling));high=c.big?bigH:boxH}}
+  closer.position.y+=((under?deckY+under+.03:1.06)-closer.position.y)*Math.min(1,dt*9);pad.position.y=1.30-(1.30-.02-deckY-high)*ease(label*1.25)
   beacon[0].visible=!M.halt;beacon[1].visible=M.halt?t%1<.5:M.magazine<6
   // Blanks: on their pallets, in the magazine, in the hand, in the machine.
   const thin=1.2/(perStore/2);for(const p of M.stores){const n=Math.ceil(p.n/bundle);[[Math.ceil(n/2),-.292],[Math.floor(n/2),.292]].forEach(([k,z],i)=>{for(let j=0;j<k*6;j++)put(flats,p.x+hash(j+i*7)*.012,.146+(j+.5)*5*thin,p.z+z+hash(j*3+i)*.010,.70,5*thin-.003,.57,board[(j*5+i)%4],hash(j*7+i)*.012)})}
   const front=ez-1.10;for(let j=0;j*3<M.magazine;j++)put(flats,ex+hash(j)*.006,.92+hash(j*5)*.006,front-(j+.5)*3*thin,.70,.57,3*thin-.004,board[j%4])
   const g=M.forming;arm.position.z=front+.02
   if(g){
-   const u=g.u0+(g.u-g.u0)*f,z=front+(ez-front)*ease(u/.25),o=ease((u-.28)/.24),out=ease((u-.74)/.26)
+   const u=g.u0+(g.u-g.u0)*f,z=front+(ez-front)*ease(u/.25),o=ease((u-.28)/.24),out=ease((u-.74)/.26),home=ease((u-.8)/.2)
    if(u<.28)put(flats,ex,.92,z,.70,.57,.009,board[0]);else put(opens,ex+(outX-ex)*out,outY+.004,ez,.05+.95*o,1,1+.95*(1-o),0xcc9f6a,west)
-   arm.position.z=(u<.28?z:front+(ez-front)*(1-ease((u-.5)/.2))-.18*o)-.24
+   // The arm pulls the blank, gives way to the side that folds up and goes back once the carton has left.
+   arm.position.z+=(z-front)*(1-home)+.18*(o-home)
   }
   const m=M.operator,x=m.x0+(m.x-m.x0)*f,z=m.z0+(m.z-m.z0)*f,a=m.a0+wrap(m.a-m.a0)*f,far=.40+(m.far-.40)*m.reach;man.position.set(x,0,z);man.rotation.y=a
   busy=toward(busy,m.bundle||m.reach>.02?1:0,dt*5);pose.life=t+31;pose.loose=1-busy;pose.glance=1-.8*busy;pose.bend=clamp((.95-m.y)*1.1)*m.reach;pose(0,-far,m.y,.24,m.step,m.stride,0)
@@ -307,5 +326,5 @@ export function buildPackLine(api){
   if(Math.hypot(eye.x-lineX,eye.z-scaleZ)<30)write()
  }
  const end=()=>{for(const f of all)f.instanceMatrix.needsUpdate=f.instanceColor.needsUpdate=true}
- return {begin,view,end,show,carton,closed,cluster,pieces,put,field:(...q)=>{const f=field(...q);all.pop();return f},opens,shells,labels,loose,flats,panel:[px-.1,pz],at:[lineX,closerZ],man}
+ return {begin,view,end,show,run,corner,carton,closed,cluster,pieces,put,field:(...q)=>{const f=field(...q);all.pop();return f},opens,shells,labels,loose,flats,panel:[px-.1,pz],at:[lineX,closerZ],man,arm}
 }

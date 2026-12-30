@@ -1,7 +1,8 @@
+import {weak} from './quality.js'
 import * as S from './stock.js'
 import {junctions,spiral,guide} from './conveyors.js'
 import {buildApron} from './apron.js'
-import {buildGoodsIn} from './docks.js'
+import {articleLabel,buildGoodsIn,mark,shipper} from './docks.js'
 import {buildDispatch} from './dispatch.js'
 import {gate} from './outbound.js'
 import {mobilePose} from './crew.js'
@@ -270,7 +271,7 @@ export function buildWing(inventory,api){
    const drive=person(seat,true,l.i)
    solid(-75.4,z+1.1,7.4,4.4)
    // Mini levers for lift, tilt and side shift on the right armrest.
-   box(.335,.715,-.27,.13,.05,.26,K,seat,0,round);for(let k=0;k<3;k++){tube(.295+k*.037,.765,-.335,.012,.07,.012,S,seat);tube(.295+k*.037,.80,-.335,.024,.02,.024,k?K:Y,seat)}
+   box(.335,.715,-.27,.13,.05,.26,K,seat,0,round);for(let k=0;k<3;k++){tube(.295+k*.037,.765,-.335,.012,.07,.012,metal,seat);tube(.295+k*.037,.80,-.335,.024,.02,.024,k?K:Y,seat)}
    for(const s of sides){
      for(let i=0;i<7;i++)line(-78.41+i,z+(s<0?-1.5:3.5),.613,.084)
      post(-71.86,z+s*1.122)
@@ -334,7 +335,7 @@ export function buildWing(inventory,api){
    transparent:true,opacity:.19,depthWrite:false,side:T.DoubleSide,forceSinglePass:true})
  api.daylight(film)
  const filmLight=film.onBeforeCompile
- film.onBeforeCompile=shader=>{
+ if(!weak())film.onBeforeCompile=shader=>{
    filmLight(shader)
    shader.vertexShader='varying vec2 sheetUv;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nsheetUv=uv;')
    shader.fragmentShader='varying vec2 sheetUv;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
@@ -730,32 +731,38 @@ export function buildWing(inventory,api){
    for(let j=0;j<3;j++)for(let k=0;k<2;k++)pallet(45+j*1.51,z-3.94+k*1.314,1+Math.floor(rand()*3))
  }
  moving.push(buildApron(inventory,{...api,bed,transfer,panel}))
- const joins=inventory.lanes.map(S.stageZ).concat(S.mergeZ).sort((a,b)=>a-b)
+ const joins=inventory.lanes.map(S.stageZ).concat(S.gateZ).sort((a,b)=>a-b)
  for(let k=1;k<joins.length;k++)bed(60,joins[k-1]+.76,60,joins[k]-.76)
- transfer(60,S.mergeZ,.94)
- moving.push(buildDispatch(inventory,{...api,bed},S.mergeZ))
- sign('VERSAND   /   WA 03',71,4.389,111,6.492,.783)
+ for(const z of S.gateZ)transfer(60,z,.94)
+ moving.push(buildDispatch(inventory,{...api,bed}))
+ for(const {name,z} of inventory.docks){
+   sign('VERSAND   /   '+name,71,4.389,z,6.492,.783)
+   for(const k of sides)box(71+2.61*k,10.524,z,.033,11.994,.033,D)
+ }
  for(const k of sides){
-   box(71+2.61*k,10.524,111,.033,11.994,.033,D)
    for(let j=0;j<9;j++){
+     // Two rows gave way to the line to WA 04. The one between both lines is gone too: no forklift reaches that island.
+     if(k>0&&j<3)continue
      line(70,111+k*(4+j*3.6),12,.079)
      for(let n=0;n<5;n++)if(rand()<.767)pallet(65.42+n*1.444,111+k*(4.98+j*3.6),1+Math.floor(rand()*3))
    }
  }
- const dispatch=panel('WA 03   /   VERSAND',63.36,112.021)
+ const boards=inventory.docks.map(d=>panel(d.name+'   /   VERSAND',63.36,d.z+1.021))
+ // The switch below the board closes the gate for new shipments.
+ for(const {z} of inventory.docks){box(63.36,1.13,z+1.092,.13,.19,.056,Y,scene,0,round);tube(63.36,1.14,z+1.132,.056,.032,.056,red,scene,0,pi/2)}
  for(const x of [-35,34]){
    sign('PALETTENLAGER   /   H01 – M03',x,4.91,157.4,8.112,.865,scene,0)
    for(const s of sides)box(x+s*3.442,10.632,157.4,.039,10.62,.039,metal)
  }
  // The pool is allocated at build time. A pallet keeps its group until
  // all of its cases and (where required) the empty pallet reach their docks.
- const pool=[],used=new Map(),wood=new Map(),containers=[]
+ const used=new Map(),wood=new Map()
  for(const u of inventory.units)if(u.l.manual&&!wood.has(u.carrier)){
    const p=group()
    pallet(0,0,0,0,p);wood.set(u.carrier,p)
  }
- for(let n=0;n<32;n++)containers.push(Array.from({length:4},()=>{
-   const c=group();c.visible=false
+ const container=()=>{
+   const c=group()
    box(0,.157,0,.553,.307,.428,0x506879,c,0,round)
    box(0,.034,0,.56,.051,.436,0x3a4c58,c)
    box(0,.316,0,.574,.04,.448,0x95abb5,c,0,round)
@@ -768,27 +775,29 @@ export function buildWing(inventory,api){
      box(.192*k,.298,.22,.043,.047,.014,Y,c)
    }
    return c
- }))
- // Every article keeps its own shipper from goods-in to the trailer.
- for(let n=0;n<96;n++){
-   const base=group(),cases=[]
-   pallet(0,0,0,0,base);base.visible=false
-   for(let j=0;j<12;j++){
-     const c=group()
-     carton(0,0,0,.576,.336,.452,c,n%5)
-     box(0,.167,-.228,.128,.077,.005,W,c,0,cube,labelMat)
-     c.visible=false;cases.push(c)
-   }
-   pool.push({base,cases,look:n%5})
  }
- for(const g of pool){
-   g.labels=Array.from({length:4},()=>{
+ // Loads of every aisle: the shipper stays the same from goods-in to the trailer. Full pallets show their article on
+ // both short sides, picked cases travel on the wood of their aisle and get a label after packing.
+ const pool=inventory.lanes.map(l=>Array.from({length:l.manual?14:24},()=>{
+   const g={cases:Array.from({length:l.manual?4:12},(_,j)=>{
+     if(l.manual&&l.i!==4)return container()
+     const c=group();c.no=mark(l,j)
+     carton(0,0,0,.576,.336,.452,c,shipper(l))
+     box(0,.167,-.228,.128,.077,.005,W,c,0,cube,labelMat)
+     return c
+   }),labels:[],articles:[]}
+   if(l.manual)g.labels=g.cases.map(()=>{
      const stamp=group()
      box(0,0,0,.196,.002,.148,W,stamp,0,cube,labelMat)
-     stamp.visible=false
      return stamp
-   })
- }
+   });else{
+     g.base=group();pallet(0,0,0,0,g.base);g.base.visible=false
+     const [x,y,z,w,h,d]=articleLabel
+     g.articles=[0,1,2].map(k=>{const q=group(0,0,0,g.base);q.no=l.i*3+k;for(const s of sides)box(s*x,y,z,w,h,d,W,q,0,cube,labelMat);return q})
+   }
+   for(const c of [...g.cases,...g.labels])c.visible=false
+   return g
+ }))
  const place=(obj,p)=>{obj.position.set(p[0],p[1],p[2]);obj.rotation.set(0,p[3]||0,p[4]||0,'YXZ')}
  let last=-1
  function update(){
@@ -800,16 +809,13 @@ export function buildWing(inventory,api){
      g.cases.forEach(c=>c.visible=false)
      g.labels.forEach(c=>c.visible=false)
      if(!u.l.manual)g.base.visible=false
-     if(g.swap){containers.push(g.cases);g.cases=g.swap;g.swap=null}
-     g.base=g.normal;pool.unshift(g);used.delete(u)
+     pool[u.l.i].unshift(g);used.delete(u)
    }
    for(const u of inventory.units){
      if(!used.has(u)){
-       const like=pool.findLastIndex(g=>g.look===(u.sku+u.l.i)%5),g=pool.splice(like<0?pool.length-1:like,1)[0];g.normal=g.base
-       if(u.l.manual){
-         g.base=wood.get(u.carrier)
-         if(u.l.i!==4){g.swap=g.cases;g.cases=containers.pop()}
-       }
+       const g=pool[u.l.i].pop()
+       if(u.l.manual)g.base=wood.get(u.carrier)
+       g.articles.forEach((q,k)=>{q.visible=k===u.sku})
        used.set(u,g)
      }
      const g=used.get(u),p=S.palletPose(u,t)
@@ -841,9 +847,10 @@ export function buildWing(inventory,api){
      const waiting=l.output&&t>=l.output.buffer&&t<l.output.go
      screens[l.i].draw(unit?S.status(unit,t):'Bereit',['Aktiver Bestand     '+stock+' PL','Offene Aufträge     '+l.queue.length,'Nachschub     '+(l.incoming?.restock||'–')],waiting)
    }
-   const {shipped,cases,empties}=inventory.stats
-   const f=inventory.shipping.active
-   dispatch.draw(gate(f,t).state,['Tour     '+f.number+'    ·    '+f.loaded+' / '+f.booked+' Einheiten','Ausgefahren     '+inventory.shipping.orders+' Aufträge','Leerpaletten zurück     '+empties])
+   for(const [k,d] of inventory.docks.entries()){
+     const f=d.active
+     boards[k].draw(d.halt?'Tor gesperrt':gate(f,t).state,['Tour     '+f.number+'    ·    '+f.loaded+' / '+f.booked+' Einheiten','Ausgefahren     '+d.orders+' Aufträge',d.manual?'Leerpaletten zurück     '+inventory.stats.empties:'Wartezeit im Mittel     '+Math.round(d.wait)+' s'],d.halt)
+   }
  }
  moving.push(buildGoodsIn(inventory,api))
  update()

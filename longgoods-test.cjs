@@ -16,7 +16,7 @@ for(let t=0;t<10800;t+=dt){
  for(const q of b.trolleys){assert(Math.abs(q.x-k.x)>1.9||Math.abs(q.z-k.z)>2.3,'truck touches trolley at '+t.toFixed(1))
   if(k.load!==null)assert(q.x>k.x+1.6||Math.abs(q.z-k.z)>3.6)
   for(const r of b.trolleys)if(r!==q){const hit=(p,o)=>{for(const u of [-.36,0,.36])for(const v of [-.8,-.4,0,.4,.8]){const c=Math.cos(p.a),s=Math.sin(p.a),x=p.x+u*c+v*s-o.x,z=p.z-u*s+v*c-o.z,C=Math.cos(o.a),S=Math.sin(o.a);if(Math.abs(x*C-z*S)<.36&&Math.abs(x*S+z*C)<.8)return true}return false};assert(!hit(q,r),'trolleys touch at '+t.toFixed(1))}}
- const now=[m.x,m.z,...b.trolleys.flatMap(q=>[q.x,q.z]),k.x,k.z,k.reach,k.lift,...b.load(),b.saw.blade]
+ const now=[m.x,m.z,...b.trolleys.flatMap(q=>[q.x,q.z]),k.x,k.z,k.reach,k.lift,...b.load(),b.saw.blade,Math.max(b.saw.feed,b.saw.at??0)]
  if(past)now.forEach((v,i)=>{const s=Math.abs(v-past[i])/dt;if(i<14)top=Math.max(top,s);assert(s<(i<2?2.1:i<12?1.6:i<14?1.8:3.8),`jump ${i} at ${t.toFixed(1)}: ${s.toFixed(2)} ${JSON.stringify(b.job)}`)});past=now
 }
 assert(b.barsDone>120&&b.swaps>12,`bars ${b.barsDone}, trolleys ${b.swaps}`)

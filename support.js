@@ -101,9 +101,10 @@ export function buildSupport(api){
  const mark=(x,z,w,d)=>{for(const e of sides){line(x,z+e*d/2,w,.07);line(x+e*w/2,z,.07,d)}}
  for(const x of [17.2,18.9,21.6,23.3,25,26.7])mark(x,-21.6,1.3,1.62)
  for(const x of [41.6,40.4,38,36.8,35.6,34.4])mark(x,-27.4,1.06,1.16)
- for(const [t,x,z,w] of [['KOMMISSIONIERT',18.05,-20.4,2.4],['LEERBEHÄLTER',24.1,-20.4,2.5],['ROLLBEHÄLTER',41,-26.35,2.2],['LEERGUT',36.2,-26.35,1.7]])sign(t,x,.013,z,w,.34,scene,0,'transparent','#ffd400',-PI/2)
- for(const e of sides)line(39.6,-21.2+e*2.35,12.2,.09)
- line(33.5,-21.2,.09,4.7);sign('LEERPALETTEN',39.6,.013,-18.35,3.4,.5,scene,0,'transparent','#ffd400',-PI/2);post(33.4,-18.7,.95)
+ for(const [t,x,z,w] of [['KOMMISSIONIERT',18.05,-20.4,2.4],['LEERBEHÄLTER',24.1,-20.4,2.5],['ROLLBEHÄLTER',43.4,-26.35,2.2],['LEERGUT',34.4,-26.35,1.7]])sign(t,x,.013,z,w,.34,scene,0,'transparent','#ffd400',-PI/2)
+ // The route train stops right behind the stacks.
+ for(const z of [-22.75,-18.85])line(39.6,z,12.2,.09)
+ line(33.5,-20.8,.09,3.9);sign('LEERPALETTEN',39.6,.013,-18.35,3.4,.5,scene,0,'transparent','#ffd400',-PI/2);post(33.4,-18.7,.95)
  range(300)
 
  // ---- Charging bays for the fork lift trucks at the south wall.

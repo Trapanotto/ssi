@@ -1,9 +1,10 @@
 const globals=(function(){const fs=require("fs");let src=fs.readFileSync("test.cjs","utf8");return eval(src.slice(0,src.indexOf('const test='))+"\n;({source,setup})")})()
 function inspect(batches,cube,scene){
  let groups={}
- for(let {mobile,geo,m,list} of batches.values()){
+ for(let {mobile,geo,m,at,color} of batches.values()){
   if(mobile||geo!==cube)continue
-  for(const [{elements:e},c] of list){
+  for(const [n,c] of color.entries()){
+   const e=at.subarray(16*n,16*n+16)
    if(e[1]||e[2]||e[4]||e[6]||e[8]||e[9])continue
    for(let k=0;k<3;k++)for(let sign of [-1,1]){
     const i=(k+1)%3,j=(k+2)%3,w=e[i*5],h=e[j*5],x=e[12+i],y=e[12+j]

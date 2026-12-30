@@ -1,6 +1,6 @@
-// Material flow of the supporting areas: small parts picking, returned empties,
-// dispatch buffer, lids for the packing lines, battery charging and workshop.
-// Pure logic. Every tote, pallet, cage and lid is counted and exists in one place.
+// Material flow of the supporting areas: small parts picking, returned empties, route train,
+// kitting, dispatch buffer, lids for the packing lines, battery charging and workshop.
+// Pure logic. Every tote, pallet, cage, display and lid is counted and exists in one place.
 import * as F from './flow.js'
 
 const PI=Math.PI,clip=(x,a=0,b=1)=>Math.max(a,Math.min(b,x))
@@ -51,13 +51,17 @@ export function along(t,s){
 }
 
 // Footprints as circles along the heading: distance ahead of the reference, radius.
-const shapes={fork:[[1.25,.8],[0,.74],[-1.05,.7]],cage:[[.55,.56],[-.45,.42]],cart:[[.85,.52],[0,.42]],bot:[[0,.72]],walk:[[0,.42]]}
-const speeds={fork:[2.3,.8],cage:[1.05,.9],cart:[1.15,1],bot:[1.5,.9],walk:[1.25,1.2]}
+const shapes={fork:[[1.25,.8],[0,.74],[-1.05,.7]],cage:[[.55,.56],[-.45,.42]],cart:[[.85,.52],[0,.42]],bot:[[0,.72]],walk:[[0,.42]],hand:[[-.38,.42]],train:[[.3,.66]]}
+const speeds={fork:[2.3,.8],cage:[1.05,.9],cart:[1.15,1],bot:[1.5,.9],walk:[1.25,1.2],hand:[1.25,1.2],train:[1.65,.5]}
 
 // Place of tote n on a pallet (four per layer) or in a roll cage (two per layer).
 export const totePlace=(type,n)=>type==='cage'?[(n%2-.5)*.4,.215+.31*Math.floor(n/2),0]:[(n%2-.5)*.6,.17+.31*Math.floor(n/4),(Math.floor(n/2)%2-.5)*.4]
 // Two cartons per layer, six layers: the load stays just below the top rail of the 1.88 m cage.
 export const perParcel=12,boxPlace=n=>[(n%2-.5)*.385,.21+.268*Math.floor(n/2),0]
+// Sales displays stand in a roll cage like totes, a little higher: two per layer, four layers.
+export const displayPlace=n=>[(n%2-.5)*.4,.215+.41*Math.floor(n/2),0]
+// Six by four packs fill a tote and the tray of one display. Tote, tray and flat blanks on the bench, more blanks beside it.
+export const packs=24,packPlace=n=>[(n%6-2.5)*.092,(Math.floor(n/6)-1.5)*.086+.008],crate=[40.6,.91,-10.69],tray=[39.88,.91,-10.76],blankPile=[39.2,.916,-10.72],blankStore=[38.42,.5,-10.84]
 // Centre line of a chute from the sorter to its end stop: distance -> x, y, pitch.
 export const slide=(()=>{
  const p=[[F.chuteX,F.H],[62.6,F.H],[67.4,1.11],[68.9,1.02]],at=[0]
@@ -79,8 +83,10 @@ export const bundlePlace=n=>[(n%2-.5)*.59,.17+layer*Math.floor(n/2),0]
 export class Mover{
  constructor(name,kind,x,z,a){
   Object.assign(this,{name,kind,x,z,a,v:0,lift:.25,load:null,distance:0,steer:0,op:null,state:'Bereit',waits:0,soc:.9,idle:0,work:null,carry:null})
-  this.shape=shapes[kind]
  }
+ // Without a cage somebody only needs room for themselves and walks at their own pace.
+ get gear(){return this.kind==='cage'&&!this.load?'hand':this.kind}
+ get shape(){return shapes[this.gear]}
  circles(){
   const out=this.shape.map(([d,r])=>[this.x+d*Math.cos(this.a),this.z+d*Math.sin(this.a),r])
   if(this.op?.near&&this.op.cleared)out.push([...this.op.near,.3])
@@ -98,72 +104,109 @@ export class Mover{
   return out
  }
 }
+// ---- Route train: a tow tractor and four bridge frames that run exactly in its track, the cages crosswise in the frames.
+// A leg from stop to stop is one reservation. The stops lie beside the aisles, so a waiting train is in nobody's way.
+const E=[1,0],W=[-1,0],N=[0,-1],S=[0,1]
+// Distances behind the centre of the tractor: the four frames, the driver's platform, the end of the train.
+export const frames=[1.9,3.45,5,6.55],cab=.3,rear=7.15
+// Place of the tractor, side from which the frames are served, and the line on which the driver turns a cage there.
+export const stops={
+ W:{name:'WA 08',at:[70.4,6.15],h:W,trunk:[72.35,null]},
+ D:{name:'Konfektionierung',at:[41.6,-13.9],h:N,trunk:[null,-12]},
+ K:{name:'Kleinteilezone',at:[42.9,-23.7],h:S,trunk:[null,-25.7]},
+ T:{name:'Tourengassen',at:[68,-17.5],h:E,trunk:[66,null]}
+}
+const west2=32.2,ways={WK:[[70.4,-15.6],[57.5,-15.6],[53,-13.9],[west2,-13.9],[west2,-23.7]],KT:[[48,-23.7],[55,-27],[68,-27]],TW:[[68,-13.5],[65.6,-7],[65.6,16],[70.4,16]],KD:[[56.8,-23.7],[56.8,-13.9]],DK:[[west2,-13.9],[west2,-23.7]]},legs={}
+// Every leg begins at the end of the standing train, so that each part always has track under it.
+export const leg=(a,b)=>legs[a+b]??=(()=>{const [x,z]=stops[a].at,[[u,v]]=ways[a+b],d=Math.hypot(u-x,v-z);return track([[x-(u-x)/d*rear,z-(v-z)/d*rear],...ways[a+b],stops[b].at],2.4)})()
+export class Train extends Mover{
+ constructor(from,to){
+  super('Routenzug','train',0,0,0);const t=leg(from,to)
+  Object.assign(this,{way:t,s:t.len,stop:to,goal:null,raise:0,tour:null,slots:frames.map((_,k)=>spot('Z'+k,0,0,N)),step:spot('step',0,0,N)});[this.x,this.z,this.a]=along(t,t.len)
+ }
+ // Centre and heading d metres behind the tractor, carried by two axles on the track.
+ pose(d,e=.45){const p=along(this.way,this.s-d+e),q=along(this.way,this.s-d-e);return [(p[0]+q[0])/2,(p[1]+q[1])/2,Math.atan2(p[1]-q[1],p[0]-q[0])]}
+ circles(){const out=[];for(let d=-.3;d<6.6;d+=.75){const [x,z]=d<0?[this.x-d*Math.cos(this.a),this.z-d*Math.sin(this.a)]:along(this.way,this.s-d);out.push([x,z,.66])}return out}
+}
 const path=(m,legs)=>{const out=[];for(const t of legs)if(t.pivot)out.push([...t.pivot,1.1]);for(const t of legs)for(let i=0;i<t.pts.length;i+=4)for(const [d,r] of m.shape)out.push([t.pts[i][0]+d*Math.cos(t.dir[i]),t.pts[i][1]+d*Math.sin(t.dir[i]),r]);return out}
 const clash=(a,b)=>a.some(([x,z,r])=>b.some(([u,v,q])=>(x-u)**2+(z-v)**2<(r+q+.12)**2))
 
-const E=[1,0],W=[-1,0],N=[0,-1]
 const spot=(id,x,z,h,extra)=>({id,x,z,h,load:null,...extra})
-// Fork trucks and roll cages have separate aisles.
-const hub=[73.5,-15.6],walk=[70,-21.2],west=[-33,48.7],aside=[[72.35,9.6],[70,8.4],walk]
+// The same place, entered from another side.
+const twin=(s,extra)=>{const t={...s,...extra};for(const k of ['load','booked'])Object.defineProperty(t,k,{get:()=>s[k],set:v=>{s[k]=v}});return t}
+const hub=[73.5,-15.6],west=[-33,48.7],reserve=[[47.7,-36.55],[47.7,-25.7]]
+const closest=(m,list)=>list.reduce((a,b)=>!a||Math.abs(b.x-m.x)+Math.abs(b.z-m.z)<Math.abs(a.x-m.x)+Math.abs(a.z-m.z)?b:a,null)
 
 export class Ancillary{
  constructor(){
-  this.time=0;this.serial=0;this.shipped=0;this.deliveries=0;this.repaired=0;this.picked=0;this.loads=new Set()
+  this.time=0;this.serial=0;this.shipped=0;this.deliveries=0;this.repaired=0;this.picked=0;this.displays=0;this.loads=new Set()
   // Pallet side of the dispatch: finished pallets, returned empties, stack of pallets.
   const lanes=(from,cages)=>Array.from({length:4},(_,j)=>{
    const k=j+from,z=-52+k*5.6
-   return {k,tour:401+3*k,cages,ready:false,slots:Array.from({length:4},(_,i)=>spot('T'+k+i,62.9+1.5*Math.floor(i/2),z+(i%2?.68:-.68),W,{trunk:[cages?70:73.5,null],hubs:[cages?walk:hub]}))}
+   return {k,tour:401+3*k,cages,ready:false,slots:Array.from({length:4},(_,i)=>spot('T'+k+i,62.9+1.5*Math.floor(i/2),z+(i%2?.68:-.68),W,{trunk:[cages?66:73.5,null],hubs:cages?[]:[hub]}))}
   })
-  // Roll cages are pushed by hand, so their lanes are the ones closer to the dock.
+  // The route train brings the roll cages, so their lanes are the ones beside its stop.
   this.lanes=lanes(0,false).concat(lanes(4,true))
   const row=(id,x)=>spot(id,x,-21.6,N,{trunk:[null,-15.6],hubs:[hub]})
-  const cageRow=(id,x)=>spot(id,x,-27.4,N,{trunk:[null,-24.6],hubs:[[57.3,-24.6],[57.3,-21.2],walk]})
-  this.fill=[[17.2,18.9].map((x,i)=>row('B'+i,x)),[41.6,40.4].map((x,i)=>cageRow('C'+i,x))]
-  this.empties=[[21.6,23.3,25,26.7].map((x,i)=>row('E'+i,x)),[38,36.8,35.6,34.4].map((x,i)=>cageRow('F'+i,x))]
+  const cageRow=(id,x)=>spot(id,x,-27.4,N,{trunk:[null,-25.7],hubs:[]})
+  this.fill=[[17.2,18.9].map((x,i)=>row('B'+i,x)),[41.6,40.4,42.8,44,45.2,46.4].map((x,i)=>cageRow('C'+i,x))]
+  this.empties=[[21.6,23.3,25,26.7].map((x,i)=>row('E'+i,x)),[38,36.8,35.6,34.4,33.2,32,30.8].map((x,i)=>cageRow('F'+i,x))]
   this.stack=spot('S',44.54,-20.62,W,{trunk:[51,null],hubs:[[51,-15.6],hub],pile:true})
-  this.block=Array.from({length:4},(_,i)=>Array.from({length:5},(_,j)=>spot('R'+i+j,47.6+1.2*i,-41.6+.9*j,N,{trunk:[null,-35],hubs:[[57.3,-35],[57.3,-21.2],walk]}))).flat()
-  const dock=(id,z,s,xs,dz,hubs)=>({id,z,s,state:'open',clock:0,door:1,visits:0,slots:xs.flatMap((x,j)=>[-dz,dz].map((d,k)=>spot(id+j+k,s*x,z+d,[s,0],{trunk:[id==='WA 08'?72.35:s>0?73.5:-62,null],hubs})))})
+  this.block=Array.from({length:4},(_,i)=>Array.from({length:5},(_,j)=>spot('R'+i+j,47.6+1.2*i,-41.6+.9*j,N,{trunk:[null,-36.55],hubs:reserve}))).flat()
+  const dock=(id,z,s,xs,dz,hubs)=>({id,z,s,state:'open',clock:0,door:1,visits:0,slots:xs.flatMap((x,j)=>[-dz,dz].map((d,k)=>spot(id+j+k,s*x,z+d,[s,0],hubs?{trunk:[s>0?73.5:-62,null],hubs}:{trunk:[76.6,null],hubs:[[72.35,z+d]],gate:[]})))})
   this.docks={
    pallets:dock('WA 07',5,1,[82.2,83.55],.56,[hub]),
-   cages:dock('WA 08',15,1,[81.5,82.5],.43,aside),
+   cages:dock('WA 08',15,1,[81.5,82.5,83.5],.43),
    lids:dock('WE 15',45,-1,[82.2,83.55,84.9],.56,[[-62,48.7],west])
   }
   // Chutes behind the sorter with one roll cage each; together they form one tour.
-  this.parcel={tour:512,ready:false,slots:F.chuteZ.map((z,k)=>spot('U'+k,70.7,z,W,{trunk:[72.35,null],hubs:aside}))}
-  // Beside the dock: returned totes waiting for small parts, and empty cages for the chutes.
-  this.near=[9.4,20.6].flatMap((z,r)=>[74.5,75.6,76.7,77.7].map((x,i)=>spot('V'+(4*r+i),x,z,[0,r?1:-1],{trunk:[null,r?18:12],hubs:[[72.35,r?18:12],...aside]})))
+  this.parcel={tour:512,ready:false,slots:F.chuteZ.map((z,k)=>spot('U'+k,70.7,z,W,{trunk:[72.35,null],hubs:[]}))}
+  // Beside the dock: empty cages for the chutes, and the yard where the route train changes full cages of a tour against
+  // returned ones. The driver works there from the west, the colleague at the dock from the east. The places are so far
+  // apart that nobody standing in front of one holds up somebody in the next. The ways between these places and the dock
+  // are short (gate), those to the chutes lead round over the aisle (hubs).
+  this.near=[74.5,75.6,76.7,77.7].map((x,i)=>spot('V'+(5+i),x,20.6,S,{trunk:[null,18],hubs:[[72.35,18]],gate:[]}))
+  this.yard={tour:null,ready:false,slots:[9.1,10.15,11.2,12.25,13.3].map((z,i)=>spot('V'+i,74.8,z,W,{trunk:[76.6,null],hubs:[[76.6,15],[72.35,15]],gate:[[76.6,15]]}))}
+  this.back=this.yard.slots.map(s=>twin(s,{h:E,trunk:[72.35,null],hubs:[],gate:null}))
+  // Kitting: goods, empty totes and finished displays, each in a cage of its own beside the bench.
+  this.kits=[42.9,44.1,45.3].map((x,i)=>spot('D'+i,x,-10.3,S,{trunk:[null,-12],hubs:[]}))
+  this.kitting={goods:0,made:0,out:0,tote:null,tray:null,flat:false,blanks:8}
   this.chutes=F.chuteZ.map(z=>({z,queue:[],loop:0}));this.handed=null;this.arrived=0;this.parcels=0
-  this.docks.pallets.tour=this.docks.cages.tour=null
+  this.docks.pallets.tour=this.docks.cages.tour=null;this.owed={cages:4,totes:4*perCage}
   // Lids: four storage lanes, one supply place at every packing line.
   this.store=[35.2,36.6,38,39.4].map((z,r)=>Array.from({length:6},(_,j)=>spot('P'+r+j,-49.6+1.32*j,z,W,{trunk:[-33,null],hubs:[west]})))
   this.used=spot('Z',-42,40.9,W,{trunk:[-33,null],hubs:[west],pile:true})
   this.supply=F.packs.map((x,k)=>spot('L'+k,x-2.15,43.2,N,{trunk:[null,48.7],hubs:[west]}))
   this.magazine=F.packs.map((_,k)=>42+7*k)
   this.seals=Array.from({length:F.lanes},()=>null)
+  this.zone=this.fill[1].length+this.empties[1].length
   this.lift=[0,1,2,3].map(()=>({shown:1,goal:1,tray:0,calls:0}))
   this.table={height:.1,bot:false}
 
   const bay1={x:76.8,z:-57,a:PI,trunk:[73.5,-57],hubs:[hub]},bay2={x:-19,z:59.3,a:-PI/2,trunk:[-19,48.7],hubs:[west]}
   this.fork1=new Mover('Stapler 1','fork',bay1.x,bay1.z,bay1.a);this.fork1.bay=this.fork1.at=bay1
   this.fork2=new Mover('Stapler 2','fork',bay2.x,bay2.z,bay2.a);this.fork2.bay=this.fork2.at=bay2
-  this.runner=new Mover('Versand','cage',0,0,0)
+  this.train=new Train('T','W');this.runner=new Mover('Versand','cage',0,0,0)
+  // The driver works in and on the train, everybody else keeps clear of it.
+  this.runner.mate=this.train;this.train.mate=this.runner
+  this.builder=new Mover('Konfektionierung','walk',40.15,-10.16,-PI/2)
   this.pickers=[new Mover('Kommissionierung 1','cart',13.6,-23.3,0),new Mover('Kommissionierung 2','cart',44.8,-29,PI)]
   this.pickers.forEach(p=>{p.totes=0;p.filled=0})
   this.handler=new Mover('Packmittel','walk',F.packs[1]-3.6,47.3,-PI/2)
   this.runner2=new Mover('Versand 2','cage',0,0,0)
   this.loader=new Mover('Tourenrutschen','walk',69.42,20,0)
   this.bot=new Mover('FastBot 270','bot',-47.26,13.16,PI/2)
-  this.movers=[this.fork1,this.fork2,this.runner,...this.pickers,this.handler,this.bot,this.loader,this.runner2]
+  this.movers=[this.fork1,this.fork2,this.runner,...this.pickers,this.handler,this.bot,this.loader,this.runner2,this.train,this.builder]
   this.stock()
-  // The dispatch worker starts behind the cage row.
-  for(const [m,s] of [[this.runner,this.fill[1][1]],[this.runner2,this.near[4]]]){this.put(m,this.post(s));m.at=s}
-  this.fork1.script=this.dispatch(this.fork1,0);this.runner.script=this.dispatch(this.runner,1)
+  this.put(this.runner2,this.post(this.near[0]));this.runner2.at=this.near[0]
+  this.berth();this.runner.aboard=true;this.follow()
+  this.fork1.script=this.dispatch(this.fork1);this.runner.script=this.haul(this.runner);this.train.script=this.shuttle(this.train);this.builder.script=this.build(this.builder)
   this.fork2.script=this.provide();this.pickers.forEach((p,i)=>p.script=this.pick(p,i));this.handler.script=this.refill();this.bot.script=this.service();this.loader.script=this.unload();this.runner2.script=this.deliver(this.runner2)
   this.fork1.soc=.66;this.fork2.soc=.72
  }
  put(m,[x,z,a]){m.x=x;m.z=z;m.a=a}
  create(type,where,fields={}){
-  const l={id:++this.serial,type,x:where.x,z:where.z,y:where.y??0,a:Math.atan2(where.h[1],where.h[0]),n:1,totes:0,full:0,lids:0,boxes:0,...fields}
+  const l={id:++this.serial,type,x:where.x,z:where.z,y:where.y??0,a:Math.atan2(where.h[1],where.h[0]),n:1,totes:0,full:0,lids:0,boxes:0,displays:0,...fields}
   if(where.dock)l.y=.09
   this.loads.add(l);where.load=l;return l
  }
@@ -172,13 +215,16 @@ export class Ancillary{
   const amount=[4,3,3,2,4,4,2,4]
   this.lanes.forEach((l,k)=>{const n=l.cages?perCage:perPallet;for(let i=0;i<amount[k];i++)this.create(l.cages?'cage':'pallet',l.slots[i],{full:n,totes:n,tour:l.tour});l.ready=amount[k]===4})
   this.create('pallet',this.fill[0][0],{totes:4,full:4});this.create('pallet',this.fill[0][1])
-  this.create('cage',this.fill[1][0],{totes:4,full:4});this.create('cage',this.fill[1][1])
+  for(const [i,n] of [4,0,8,8,0].entries())this.create('cage',this.fill[1][i],{totes:n,full:n})
   this.create('pallet',this.empties[0][0],{totes:12});this.create('pallet',this.empties[0][1],{totes:16})
-  this.create('cage',this.empties[1][0],{totes:8});this.create('cage',this.empties[1][1],{totes:8})
+  for(const [i,n] of [8,8,4,0].entries())this.create('cage',this.empties[1][i],{totes:n})
+  // Kitting is in the middle of a delivery of eight totes.
+  this.create('cage',this.kits[0],{totes:5,full:5});this.create('cage',this.kits[1],{totes:3});this.create('displays',this.kits[2],{displays:3})
+  this.kitting.goods=perCage;this.kitting.made=3
   this.create('empty',this.stack,{n:7})
   this.block.forEach((s,i)=>{if(i%5>1)this.create('cage',s)})
   this.parcel.slots.forEach((s,k)=>this.create('parcels',s,{boxes:[7,4,9,5][k],tour:this.parcel.tour}))
-  for(let i=4;i<8;i++)this.create('cage',this.near[i])
+  for(const s of this.near)this.create('cage',s,{spare:true})
   this.arrive('pallets');this.arrive('cages');this.arrive('lids')
   // One trailer stands empty and ready for its tour.
   for(const s of this.docks.pallets.slots)if(s.load){this.loads.delete(s.load);s.load=null}
@@ -191,14 +237,21 @@ export class Ancillary{
   // As many totes and pallets come back as a tour takes along.
   if(kind==='pallets')for(const p of s)this.create('pallet',p,{totes:returned})
   else if(kind==='cages'){
-   // The carrier returns what there is room for: totes, empty cages or nothing.
-   const free=k=>this.near.slice(k,k+4).every(p=>!p.load),totes=free(4)?0:free(0)?perCage:-1
-   if(totes>=0)for(const p of s)this.create('cage',p,{totes})
+   // Full against empty: the carrier owes every cage and tote that he took along. Cages for the chutes come first, then
+   // those for the small parts. One place in the yard stays free, otherwise nothing could be changed there.
+   const room=l=>l.filter(p=>!p.load&&!p.booked).length,o=this.owed,{cages,laden}=this.circuit()
+   const bare=Math.min(room(this.near),o.cages),small=clip(Math.min(room(this.yard.slots)-1,this.zone-cages,s.length-bare,o.cages-bare),0,4)
+   for(let i=0;i<small+bare;i++){const n=i<small&&laden+i<this.empties[1].length-1&&o.totes>=perCage?perCage:0;o.totes-=n;o.cages--;this.create('cage',s[i],{totes:n,spare:i>=small})}
   }
   else for(const p of s)this.create('lids',p,{lids:bundles})
   d.state='open';d.clock=0;d.visits++
  }
  leave(d){d.state='closing';d.clock=0}
+ // Cages of the small parts circuit, wherever they are, and those among them with empty totes. The picking zone has a place
+ // for every one of them, and one more for the empty totes from kitting. With more of them zone, train and lanes could end up
+ // full and wait for each other.
+ circuit(){const l=[...this.fill[1],...this.empties[1],...this.train.slots,...this.yard.slots,...this.docks.cages.slots,this.runner,this.runner2].map(s=>s.load).filter(l=>l&&!l.tour&&!l.spare);return {cages:l.length,laden:l.filter(l=>l.totes>l.full).length}}
+
 
  // ---- Driving. A route is one reservation from one working place to the next, so that
  // nobody ever has to wait on a shared aisle.
@@ -208,7 +261,7 @@ export class Ancillary{
  route(m,from,to){
   const fork=m.kind==='fork',r=fork?2.4:.8,tail=fork?3.2:1.6
   const P=this.joint(from),Q=this.joint(to)
-  const mid=[P,...from.hubs,...[...to.hubs].reverse(),Q],flat=[]
+  const by=from.gate&&to.gate?'gate':'hubs',mid=[P,...from[by],...[...to[by]].reverse(),Q],flat=[]
   for(const a of mid){
    flat.push(a)
    for(let n=flat.length;n>1;n=flat.length){
@@ -224,13 +277,18 @@ export class Ancillary{
   const d=flat.length>1?unit(flat[0],flat[1]):side(from),e=flat.length>1?unit(flat.at(-2),flat.at(-1)):[-d[0],-d[1]]
   const legs=[],here=[m.x,m.z]
   let start=[here]
-  if(from.a===undefined&&!fork){
-   // A cage is pulled straight back to the aisle and turned there on the spot.
+  if(from.a===undefined&&!fork&&m.load){
+   // A cage is pulled straight back to the aisle and turned there on the spot. Without one a person just turns round.
    if(Math.hypot(here[0]-P[0],here[1]-P[1])>.05){const back=track([here,P],r,true);back.pivot=P;legs.push(back)}
    start=[P]
-  }else if(from.a===undefined){const t=[P[0]-d[0]*tail,P[1]-d[1]*tail];legs.push(track([here,P,t],r,true));start=[t]}
+  }else if(from.a===undefined&&fork){const t=[P[0]-d[0]*tail,P[1]-d[1]*tail];legs.push(track([here,P,t],r,true));start=[t]}
   if(to.a===undefined){
    const [reach,gap]=this.reach(m),end=[to.x-to.h[0]*(reach+gap),to.z-to.h[1]*(reach+gap)]
+   // Between places that face each other there is hardly an aisle to walk along: slantwise over, only the ends straight.
+   if(!fork&&from.h&&flat.length===2&&Math.hypot(P[0]-Q[0],P[1]-Q[1])<1.2&&from.h[0]*to.h[0]+from.h[1]*to.h[1]<0){
+    flat.splice(0,2,[end[0]-.25*to.h[0],end[1]-.25*to.h[1]])
+    if(Math.hypot(start[0][0]-P[0],start[0][1]-P[1])>.5)start.push([here[0]-.25*from.h[0],here[1]-.25*from.h[1]])
+   }
    legs.push(track([...start,...flat,end],r))
   }else{
    const t=[Q[0]+e[0]*(tail+.2),Q[1]+e[1]*(tail+.2)]
@@ -252,12 +310,12 @@ export class Ancillary{
   if(fork)yield {fork:low+.09-.09}
   yield this.straight(m,this.reach(m)[1])
   if(rest){l.n=rest;m.load=this.free('empty',s,{n,y:low})}
-  else{m.load=l;s.load=null}
+  else{m.load=l;s.load=null;l.turn=Math.abs(wrap(l.a-m.a))>PI/2?PI:0}
   if(fork)yield {fork:Math.max(low+.16,.16)};else yield {wait:1.1}
   yield this.straight(m,-this.reach(m)[1])
   if(fork)yield {fork:.25}
  }
- free(type,s,fields){const l={id:++this.serial,type,x:s.x,z:s.z,a:Math.atan2(s.h[1],s.h[0]),totes:0,full:0,lids:0,boxes:0,...fields};this.loads.add(l);return l}
+ free(type,s,fields){const l={id:++this.serial,type,x:s.x,z:s.z,a:Math.atan2(s.h[1],s.h[0]),totes:0,full:0,lids:0,boxes:0,displays:0,...fields};this.loads.add(l);return l}
  *drop(m,s){
   const fork=m.kind==='fork',y=s.y??0
   yield* this.goto(m,s)
@@ -267,7 +325,7 @@ export class Ancillary{
   if(fork)yield {fork:top};else yield {wait:.8}
   const l=m.load;m.load=null
   if(s.pile&&s.load){s.load.n+=l.n;this.loads.delete(l)}
-  else{s.load=l;Object.assign(l,{x:s.x,z:s.z,y:top,a:Math.atan2(s.h[1],s.h[0])})}
+  else{s.load=l;Object.assign(l,{x:s.x,z:s.z,y:top,a:Math.atan2(s.h[1],s.h[0])+(l.turn||0)})}
   yield this.straight(m,-this.reach(m)[1])
   if(fork)yield {fork:.25}
  }
@@ -283,97 +341,224 @@ export class Ancillary{
  }
  urgent(m){return m===this.fork1?this.fill[0].every(s=>!s.load||s.load.full>=perPallet):this.supply.some(s=>!s.load||!s.load.lids)}
 
- // ---- Dispatch with a fork truck (pallets) or by hand (roll cages): same rules.
- *dispatch(m,c){
-  const kind=c?'cages':'pallets',type=c?'cage':'pallet',size=c?perCage:perPallet
-  const fill=this.fill[c],empties=this.empties[c],dock=this.docks[kind],lanes=this.lanes.filter(l=>l.cages===!!c)
-  const text=c?'Rollbehälter':'Palette'
+ // ---- Dispatch of the pallets with a fork truck.
+ *dispatch(m){
+  const [fill]=this.fill,[empties]=this.empties,dock=this.docks.pallets,lanes=this.lanes.slice(0,4)
   while(true){
-   const done=fill.find(s=>s.load?.full>=size),gap=fill.find(s=>!s.load),bare=empties.find(s=>s.load&&!s.load.totes),room=empties.find(s=>!s.load)
+   const done=fill.find(s=>s.load?.full>=perPallet),gap=fill.find(s=>!s.load),bare=empties.find(s=>s.load&&!s.load.totes),room=empties.find(s=>!s.load)
    const lane=first(lanes.filter(l=>!l.ready&&l!==dock.lane&&l.slots.some(s=>!s.load)))
-   if(m.bay&&m.soc<.22){yield* this.charge(m);continue}
-   if(c){
-    // An occupied dock comes first: the chutes behind it keep filling.
-    const from=dock.state==='open'&&lanes.includes(dock.lane)&&[...dock.lane.slots].reverse().find(s=>s.load)
-    if(from){yield* this.stow(m,dock,from,fill[0]);continue}
-    const back=dock.state==='open'&&!dock.lane&&dock.slots.find(s=>s.load?.totes),to=back&&this.near.slice(0,4).find(s=>!s.load)
-    if(to){m.state='Leergut entladen · '+dock.id;yield* this.take(m,back);yield* this.drop(m,to);continue}
-   }
+   if(m.soc<.22){yield* this.charge(m);continue}
    if(done&&lane){
     const slot=lane.slots.find(s=>!s.load)
-    m.state=text+' in Tour '+lane.tour;yield* this.take(m,done);m.load.tour=lane.tour
+    m.state='Palette in Tour '+lane.tour;yield* this.take(m,done);m.load.tour=lane.tour
     yield* this.drop(m,slot);lane.ready=lane.slots.every(s=>s.load);continue
    }
    if(gap){
-    const spare=c?bare??this.front():bare??(this.stack.load?.n>1?this.stack:null)
-    if(spare){m.state='Leere '+(c?'Rollbehälter':'Palette')+' bereitstellen';yield* this.take(m,spare,c?undefined:1);m.load.type=type;yield* this.drop(m,gap);continue}
+    const spare=bare??(this.stack.load?.n>1?this.stack:null)
+    if(spare){m.state='Leere Palette bereitstellen';yield* this.take(m,spare,1);m.load.type='pallet';yield* this.drop(m,gap);continue}
    }
-   if(dock.state==='open'&&!dock.lane&&!dock.slots.some(s=>s.load)){
-    // The lorry of a small parts tour brings empty totes back. It only leaves when the front row has room for
-    // them, unless all lanes are full and picking would come to a stop.
-    const full=c&&this.near.slice(0,4).some(s=>s.load)&&lanes.some(l=>!l.ready)
-    const l=c&&(this.parcel.ready||this.waiting()>26||full)?null:first(lanes.filter(l=>l.ready));if(l){dock.lane=l;dock.tour=l.tour}
-   }
-   if(dock.state==='open'&&lanes.includes(dock.lane)){
+   if(dock.state==='open'&&!dock.lane&&!dock.slots.some(s=>s.load)){const l=first(lanes.filter(l=>l.ready));if(l){dock.lane=l;dock.tour=l.tour}}
+   if(dock.state==='open'&&dock.lane){
     const from=[...dock.lane.slots].reverse().find(s=>s.load)
-    if(from){
-     yield* this.stow(m,dock,from,fill[0])
-     continue
-    }
+    if(from){yield* this.stow(m,dock,from);continue}
    }
-   if(bare){
-    const to=c?this.vacant():this.stack
-    if(to&&(c||(to.load?.n??0)<14)){m.state='Leergut abräumen';yield* this.take(m,bare);if(!c)m.load.type='empty';yield* this.drop(m,to);continue}
-   }
+   if(bare&&(this.stack.load?.n??0)<14){m.state='Leergut abräumen';yield* this.take(m,bare);m.load.type='empty';yield* this.drop(m,this.stack);continue}
    if(dock.state==='open'&&!dock.lane){
-    const back=dock.slots.find(s=>s.load&&(!c||s.load.totes))
-    if(back){
-     const to=back.load.type==='empty'?this.stack:c?this.near.slice(0,4).find(s=>!s.load)??room:room
-     if(to){m.state='Leergut entladen · '+dock.id;yield* this.take(m,back);yield* this.drop(m,to);continue}
-    }
+    const back=dock.slots.find(s=>s.load)
+    if(back&&room){m.state='Leergut entladen · '+dock.id;yield* this.take(m,back);yield* this.drop(m,room);continue}
    }
-   if(c&&room){const s=this.near.slice(0,4).find(s=>s.load);if(s){m.state='Leerbehälter zur Kleinteilezone';yield* this.take(m,s);yield* this.drop(m,room);continue}}
-   if(m.bay&&m.soc<.6){yield* this.charge(m);continue}
-   yield* this.goto(m,m.bay??fill[0]);m.state='Wartet auf Auftrag';yield {wait:1.5}
+   if(m.soc<.6){yield* this.charge(m);continue}
+   yield* this.goto(m,m.bay);m.state='Wartet auf Auftrag';yield {wait:1.5}
   }
  }
  // Cartons on the chutes and in their cages. A long tour must not block the dock in front of them.
  waiting(){return this.chutes.reduce((n,c,k)=>n+c.queue.length+(this.parcel.slots[k].load?.boxes||0),0)}
- *stow(m,dock,from,fill){
+ *stow(m,dock,from){
   const to=[...dock.slots].reverse().find(s=>!s.load)
   m.state='Verladen Tour '+dock.tour;yield* this.take(m,from);yield* this.drop(m,to)
   if(!dock.lane.slots.some(s=>s.load)){
    // The door only closes behind the vehicle once it has left the trailer.
    dock.lane.ready=false;dock.lane.tour+=24;dock.clear=m;dock.state='sealed'
-   yield* this.goto(m,m.bay??fill);dock.lane=null;this.leave(dock)
+   yield* this.goto(m,m.bay);dock.lane=null;this.leave(dock)
   }
  }
- // ---- Tour of the chutes: empty cages in, full cages into the trailer at WA 08.
+ // From place to place. Both are spoken for as soon as somebody sets out.
+ *shift(m,text,from,to){
+  m.state=text;m.from=from;to.booked=true;yield* this.take(m,from);m.from=null;yield* this.drop(m,to);to.booked=false
+ }
+ // ---- The gate at WA 08: empty cages to the chutes, full ones from the chutes and from the yard into the lorry.
  *deliver(m){
-  const dock=this.docks.cages,lane=this.parcel,spare=this.near.slice(4)
+  const dock=this.docks.cages,lane=this.parcel,yard=this.yard,spare=this.near
   let calm=0
   while(true){
-   const gap=lane.slots.find(s=>!s.load),bare=spare.find(s=>s.load),back=dock.state==='open'&&!dock.lane&&dock.slots.find(s=>s.load&&!s.load.totes&&!s.load.boxes),room=[...spare].reverse().find(s=>!s.load)
-   if(dock.lane!==lane&&gap&&bare){m.state='Leerer Rollbehälter an Rutsche '+(lane.slots.indexOf(gap)+1);yield* this.take(m,bare);yield* this.drop(m,gap);continue}
-   if(back&&(gap||room)){m.state='Leergut entladen · WA 08';yield* this.take(m,back);yield* this.drop(m,gap??room);continue}
-   if(lane.ready&&dock.state==='open'&&!dock.lane&&!dock.slots.some(s=>s.load)){dock.lane=lane;dock.tour=lane.tour;lane.hold=true}
-   if(dock.lane===lane&&dock.state==='open'){
+   const gap=lane.slots.find(s=>!s.load),bare=spare.find(s=>s.load),back=dock.state==='open'&&!dock.lane&&dock.slots.find(s=>s.load),room=[...spare].reverse().find(s=>!s.load)
+   if(dock.lane!==lane&&gap&&bare){yield* this.shift(m,'Leerer Rollbehälter an Rutsche '+(lane.slots.indexOf(gap)+1),bare,gap);continue}
+   const to=back&&(back.load.spare?gap??room:[...yard.slots].reverse().find(s=>!s.load&&!s.booked))
+   if(to){yield* this.shift(m,'Leergut entladen · WA 08',back,to);continue}
+   if(dock.state==='open'&&!dock.lane&&!dock.slots.some(s=>s.load)){const l=[lane,yard].find(l=>l.ready);if(l){dock.lane=l;dock.tour=l.tour;l.hold=true}}
+   if(dock.lane&&dock.state==='open'){
+    const l=dock.lane,next=()=>[...l.slots].reverse().find(s=>s.load&&(l===lane||s.load.tour===l.tour))
     // The colleague at the chutes straps the open side of every cage first.
-    yield {until:()=>!this.loader.busy&&lane.slots.every(s=>!s.load?.boxes||s.load.strapped)}
-    m.state='Verladen Tour '+lane.tour
-    while(lane.slots.some(s=>s.load)){yield* this.take(m,[...lane.slots].reverse().find(s=>s.load));yield* this.drop(m,[...dock.slots].reverse().find(s=>!s.load))}
-    lane.ready=lane.hold=false;lane.tour+=24;dock.clear=m;dock.state='sealed'
-    yield* this.goto(m,spare[0]);dock.lane=null;this.leave(dock);continue
+    if(l===lane)yield {until:()=>!this.loader.busy&&lane.slots.every(s=>!s.load?.boxes||s.load.strapped)}
+    while(next())yield* this.shift(m,'Verladen Tour '+l.tour,next(),[...dock.slots].reverse().find(s=>!s.load))
+    // The door only closes behind the vehicle once it has left the trailer.
+    l.ready=l.hold=false;if(l===lane)lane.tour+=24;dock.clear=m;dock.state='sealed'
+    yield* this.goto(m,l===lane?spare[0]:yard.slots[4]);dock.lane=null;this.leave(dock);continue
    }
-   yield* this.goto(m,spare[0]);m.state=lane.ready?'Wartet auf WA 08':'Wartet auf volle Tour';yield {wait:1.5}
+   yield* this.goto(m,spare[0]);m.state=lane.ready||yard.ready?'Wartet auf WA 08':'Wartet auf volle Tour';yield {wait:1.5}
    // Quiet moments: check wheels, brake and frame of the next empty cage.
    const s=spare[0],[c,d]=s.h
    if(++calm%9===4&&s.load&&m.at===s){const p=[s.x-c*.92,s.z-d*.92],at=(y,v)=>[s.x-c*.40-d*v,y,s.z-d*.40+c*v];m.state='Prüft Rollbehälter';yield {work:4.6,stand:[p,p],from:at(1.36,-.12),to:at(.66,.14),item:'check'}}
   }
  }
+ // ---- The driver of the route train. Loads move by hand only between the frames and the places beside a stop.
+ *haul(m){
+  const t=this.train
+  let idle=0
+  while(true){
+   const job=this.errand(m)
+   if(job){
+    const [text,from,to,then]=job
+    if(m.aboard)yield* this.alight(m)
+    yield* this.shift(m,text,from,to);then?.(to.load);idle=0;continue
+   }
+   const to=this.onward(idle)
+   if(to){
+    if(!m.aboard)yield* this.board(m)
+    m.state='Unterwegs · '+stops[to].name;t.goal=to;yield {until:()=>!t.goal};idle=0;continue
+   }
+   if(!m.aboard&&idle>4)yield* this.board(m)
+   m.state='Wartet · '+stops[t.stop].name;yield {wait:1.5};idle+=1.5
+  }
+ }
+ // Up onto the platform and round to the steering wheel, and down again on the side of the stop.
+ *board(m){
+  const p=this.train.step,[c,d]=p.h
+  m.state='Steigt auf';yield* this.goto(m,p)
+  yield {legs:[track([[m.x,m.z],[p.x+.38*c,p.z+.38*d]],1)]};yield {turn:this.train.a,about:[p.x,p.z]};m.aboard=true
+ }
+ *alight(m){
+  const p=this.train.step,[c,d]=p.h
+  m.aboard=false;m.state='Steigt ab';yield {turn:Math.atan2(-d,-c),about:[p.x,p.z]};yield {legs:[track([[m.x,m.z],this.joint(p)],1)]};m.at=p
+ }
+ // The next thing to do at this stop: text, from, to, and what is noted afterwards.
+ errand(m){
+  const t=this.train,[C,F]=[this.fill[1],this.empties[1]],lanes=this.lanes.slice(4),near=l=>closest(m,l)
+  const on=f=>t.slots.filter(s=>s.load&&f(s.load)),free=t.slots.filter(s=>!s.load),bare=s=>s.load?.type==='cage'&&!s.load.totes
+  const kit=on(l=>l.kit),empty=on(l=>l.totes&&!l.full&&!l.tour),hull=on(l=>l.type==='cage'&&!l.totes&&!l.tour&&!l.kit)
+  if(t.stop==='W'){
+   // Full against returned. Cages that are still in the lorry keep their places.
+   const back=near(this.back.filter(s=>s.load&&!s.load.tour)),tour=near(on(l=>l.tour)),bays=this.back.filter(s=>!s.load&&!s.booked),due=this.docks.cages.slots.filter(s=>s.load&&!s.load.tour&&!s.load.spare&&this.runner2.from!==s).length
+   if(back&&free.length)return [back.load.totes?'Leerbehälter auf den Routenzug':'Leerer Rollbehälter auf den Routenzug',back,closest(back,free)]
+   if(tour&&bays.length>due)return ['Tour '+t.tour+' bereitstellen',tour,closest(tour,bays),()=>{if(!on(l=>l.tour).length){this.yard.tour=t.tour;this.yard.ready=true;t.tour=null}}]
+  }
+  if(t.stop==='K'){
+   const room=F.filter(s=>!s.load),gaps=C.filter(s=>!s.load),spare=F.filter(bare),full=C.filter(s=>s.load?.full>=perCage)
+   if(room.length&&empty.length){const s=near(empty);return ['Leerbehälter bereitstellen',s,closest(s,room)]}
+   // What is on board goes first, so that every full cage that is taken frees a frame again.
+   if(gaps.length&&(hull.length||spare.length)){const s=near(hull.length?hull:spare);return ['Leeren Rollbehälter bereitstellen',s,closest(s,gaps)]}
+   if(kit.length<2&&full.length&&free.length+kit.length>2&&this.due()){
+    // A delivery for kitting: a bare cage for the displays and a full one. Another frame stays free to change there.
+    const s=near(kit.length?full:[...C,...F].filter(s=>bare(s)&&s!==this.pickers[1].place))
+    if(s)return ['Ware für die Konfektionierung',s,closest(s,free),l=>{l.kit=true}]
+   }
+   const lane=!kit.length&&this.open()
+   if(lane&&full.length&&free.length){const s=near(full);return ['Rollbehälter für Tour '+lane.tour,s,closest(s,free),l=>{l.tour=lane.tour}]}
+   if(room.length&&hull.length){const s=near(hull);return ['Leeren Rollbehälter bereitstellen',s,closest(s,room)]}
+   // Without any cage to fill, the reserve helps out.
+   if(gaps.length&&!C.some(s=>s.load&&s.load.totes<=perCage-4)&&this.circuit().cages<this.zone&&this.front())return ['Leeren Rollbehälter holen',this.front(),near(gaps)]
+   // It gets the cage back as soon as there is one too many here.
+   if(!gaps.length&&spare.length>1&&this.behind())return ['Leerer Rollbehälter in die Reserve',near(spare),this.behind()]
+  }
+  if(t.stop==='D'){
+   // Finished cages first, then the new delivery takes their places.
+   const over=n=>n&&(n>=perCage||this.due()),made=this.kits.find(s=>over(s.load?.displays)),done=this.kits.find(s=>!s.load?.full&&over(s.load?.totes)),spot=this.kits.filter(s=>!s.load),lane=this.open()
+   if(made&&free.length&&lane)return ['Displays für Tour '+lane.tour,made,closest(made,free),l=>{l.tour=lane.tour;this.kitting.out+=l.displays}]
+   if(done&&free.length)return ['Leerbehälter zur Kleinteilezone',done,closest(done,free)]
+   if(kit.length&&spot.length){const s=near(kit);return ['Ware zur Konfektionierung',s,closest(s,spot),l=>{l.kit=false;this.kitting.goods+=l.full}]}
+  }
+  if(t.stop==='T'){
+   const s=near(on(l=>l.tour&&l.tour!==t.tour))
+   if(s){const lane=lanes.find(l=>l.tour===s.load.tour);return ['Rollbehälter in Tour '+lane.tour,s,lane.slots.find(s=>!s.load),()=>{lane.ready=lane.slots.every(s=>s.load)}]}
+   // Then the oldest finished tour comes along to the lorry.
+   const lane=lanes.find(l=>l.out)??(free.length>3&&first(lanes.filter(l=>l.ready)))
+   if(lane){const s=[...lane.slots].reverse().find(s=>s.load);return ['Tour '+lane.tour+' auf den Routenzug',s,closest(s,free),()=>{t.tour=lane.tour;lane.out=lane.slots.some(s=>s.load);if(!lane.out){lane.ready=false;lane.tour+=24}}]}
+  }
+ }
+ // Tour that the next full cage belongs to: the oldest one that is still being filled, counting what is on board.
+ open(){return first(this.lanes.slice(4).filter(l=>!l.ready&&l.slots.filter(s=>!s.load).length>this.train.slots.filter(s=>s.load?.tour===l.tour).length))}
+ // Kitting has used up its goods, and there is room in the lanes for the displays.
+ due(){return this.builder.idle&&!this.kits.some(s=>s.load?.full)&&this.open()}
+ // Where the train goes next, or nowhere yet. It leaves on demand: a timetable of 12 to 16 minutes moves the same number
+ // of totes, but with fewer cages per trip and with stops of up to 19 minutes.
+ onward(idle){
+  const t=this.train,[C,F]=[this.fill[1],this.empties[1]],full=C.filter(s=>s.load?.full>=perCage).length,left=F.reduce((n,s)=>n+(s.load?.totes||0),0),on=f=>t.slots.filter(s=>s.load&&f(s.load)).length
+  if(t.stop==='D')return 'K'
+  if(t.stop==='T')return 'W'
+  if(t.stop==='W')return !t.tour&&(full>1||left<=12&&on(l=>1)||idle>150)&&'K'
+  if(on(l=>l.kit)>1)return 'D'
+  // Nothing returned is on board any more: the zone has a place for all of it.
+  const n=on(l=>l.tour)
+  return (n>3||idle>90&&(n||left<=8)||!this.lanes.slice(4).some(l=>!l.ready))&&'T'
+ }
+ // At a stop the frames are places like any other, entered from its working side.
+ berth(){
+  const t=this.train,q=stops[t.stop],set=(s,d)=>{const [x,z]=t.pose(d);Object.assign(s,{x,z,h:q.h,trunk:q.trunk,hubs:[]})}
+  t.slots.forEach((s,k)=>set(s,frames[k]));set(t.step,cab)
+ }
+ // Loads and driver move with the train. The rails first come up to the floor of a cage and then lift it by its edges.
+ follow(){
+  const t=this.train,m=this.runner
+  t.slots.forEach((s,k)=>{const l=s.load;if(!l)return;const [x,z,a]=t.pose(frames[k]);l.side??=wrap(l.a-a);Object.assign(l,{x,z,y:Math.max(0,.055*t.raise-.01),a:a+l.side})})
+  if(m.aboard)Object.assign(m,{x:t.x+(.38-cab)*Math.cos(t.a),z:t.z+(.38-cab)*Math.sin(t.a),a:t.a,v:t.v})
+ }
+ // The train itself: cages up, on to the next stop, cages down. It only moves with its driver on the platform.
+ *shuttle(t){
+  const lift=h=>()=>{t.raise+=clip(h-t.raise,-this.dt/1.6,this.dt/1.6);return t.raise===h}
+  while(true){
+   t.state='Halt · '+stops[t.stop].name;yield {until:()=>t.goal}
+   t.state='Unterwegs · '+stops[t.goal].name;yield {until:lift(1)}
+   yield {legs:[leg(t.stop,t.goal)],from:rear}
+   t.stop=t.goal;this.berth();yield {until:lift(0)};t.goal=null
+  }
+ }
+ // ---- Kitting: the packs of one tote make one sales display. Full totes in, displays and empty totes out.
+ *build(m){
+  const k=this.kitting,bench=[40.15,-10.16],home=[[bench[0],-9.6],[41.2,-9.2]],side=s=>[s.x,s.z+.75],on=([x,y,z],h=.15)=>[x,y+h,z],pack=(p,n)=>[p[0]+packPlace(n)[0],p[1]+.16,p[2]+packPlace(n)[1]]
+  const at=(s,[u,y,v])=>{const c=Math.cos(s.load.a),d=Math.sin(s.load.a);return [s.x+u*c-v*d,y+.15,s.z+u*d+v*c]},lie=s=>-s.load.a+PI/2
+  // Back out of one place before turning, along the aisle, and straight into the next one.
+  const walk=p=>{const here=[m.x,m.z],a=here[1]<-9.8?home:[[here[0],-9.2]],b=p===bench?[...home].reverse():[[p[0],-9.2]];return {legs:[track([here,a[0]],.3,true),track([...a,...b,p],.3)]}}
+  // A step to the side at the bench, so that what is handled lies right in front.
+  const here=p=>{const q=[m.z<-10?p[0]:m.x,m.z];return [q,q]}
+  // The blanks lie some steps away.
+  const take=(item,from,grab,turn=0)=>({work:/blank/.test(item)?11:7,take:true,stand:here(from),item,from,yaw:[turn],grab:()=>{grab();m.carry=item}})
+  const give=(item,to,done,turn=0)=>({work:7,give:true,stand:here(to),item,to,yaw:[0,turn],release:()=>{m.carry=null;done()}})
+  while(true){
+   const from=this.kits.find(s=>s.load?.full),bare=this.kits.filter(s=>s.load?.type==='cage'&&!s.load.totes)
+   const made=this.kits.find(s=>s.load?.type==='displays'&&s.load.displays<perCage)??bare.shift(),back=this.kits.find(s=>s.load?.totes&&!s.load.full&&s.load.totes<perCage)??bare.shift()
+   if(!from||!made||!back){m.idle=true;m.state='Wartet auf Ware';if(m.z>-10)yield walk(bench);yield {wait:1.5};continue}
+   m.idle=false;m.state='Holt Ware';yield walk(side(from))
+   yield take('full',at(from,totePlace('cage',from.load.totes-1)),()=>{from.load.totes--;from.load.full--},lie(from))
+   yield walk(bench);yield give('full',on(crate),()=>{k.tote=packs})
+   if(!k.blanks){
+    m.state='Füllt Zuschnitte nach';yield take('blanks',blankStore,()=>{});yield give('blanks',on(blankPile,.07),()=>{k.blanks=8})
+   }
+   m.state='Faltet Tray';yield take('blank',on(blankPile,.022*(k.blanks-1)),()=>{k.blanks--})
+   yield give('blank',on(tray,.01),()=>{k.tray=0;k.flat=true})
+   yield {work:7,stand:[bench,bench],from:[tray[0]-.1,1.06,tray[2]-.1],to:[tray[0]+.1,1.20,tray[2]-.1],item:'fold',release:()=>{k.flat=false}}
+   while(k.tray<packs){
+    m.state='Display '+(k.made+1)+' · '+(k.tray+1)+' / '+packs
+    yield {work:4.4,stand:[bench,bench],from:pack(crate,k.tote-1),to:pack(tray,k.tray),item:'pack',grab:()=>{k.tote--;m.carry='pack'},release:()=>{m.carry=null;k.tray++}}
+   }
+   m.state='Stellt Display bereit';yield take('display',on(tray),()=>{k.tray=null})
+   yield walk(side(made));yield give('display',at(made,displayPlace(made.load.displays)),()=>{made.load.type='displays';made.load.displays++;k.made++},lie(made))
+   m.state='Räumt Leerbehälter ab';yield walk(bench);yield take('empty',on(crate),()=>{k.tote=null})
+   yield walk(side(back));yield give('empty',at(back,totePlace('cage',back.load.totes)),()=>{back.load.totes++},lie(back))
+  }
+ }
  // Cages can only be taken from or added at the open end of a row.
  front(){for(let i=0;i<4;i++)for(let j=4;j>=0;j--)if(this.block[i*5+j].load)return this.block[i*5+j]}
- vacant(){for(let i=0;i<4;i++){let j=4;while(j>=0&&!this.block[i*5+j].load)j--;if(j<4)return this.block[i*5+j+1]}}
+ behind(){for(let i=3;i>=0;i--)for(let j=2;j<5;j++)if(!this.block[i*5+j].load)return this.block[i*5+j]}
 
  // ---- Lids: goods in, storage lanes, packing lines, return of the pallets.
  *provide(){
@@ -494,13 +679,15 @@ export class Ancillary{
    // Deliver.
    if(p.totes){
     p.state='Wartet auf Ablageplatz'
-    yield {until:()=>fill.some(s=>s.load&&s.load.type===(c?'cage':'pallet')&&s.load.totes<=size-4)}
-    const s=fill.find(s=>s.load&&s.load.totes<=size-4);p.state='Übergabe an Versand'
+    // A cage that the driver is about to fetch is no longer a place to fill.
+    const fits=s=>s.load&&s.load.type===(c?'cage':'pallet')&&s.load.totes<=size-4&&this.runner.from!==s
+    yield {until:()=>fill.some(fits)}
+    const s=p.place=fill.find(fits);p.state='Übergabe an Versand'
     if(Math.abs(p.x-stop(s))>.05)yield go([stop(s),Z])
     const at=rack(s)
     while(p.totes)yield {work:0,near:side(s,s.load.totes),via:via(s,s.load.totes),stand:[by(p.totes-1),side(s,s.load.totes)],from:cart(p.totes-1),to:at(s.load.totes),yaw:[-p.a+PI/2,lie(s)],item:'full',grab:()=>{p.totes--;p.carry='full'},release:()=>{p.carry=null;s.load.totes++;s.load.full++;this.picked++}}
    }
-   p.state='Leere Behälter holen'
+   p.place=null;p.state='Leere Behälter holen'
    yield {until:()=>empties.some(s=>s.load?.totes>=4)}
    const s=empties.find(s=>s.load?.totes>=4),at=rack(s)
    yield go([stop(s),Z])
@@ -575,7 +762,7 @@ export class Ancillary{
     // After stepping aside the interrupted way starts again from here.
     if(m.later){m.op={pts:m.later.pts,legs:[track([[m.x,m.z],...m.later.pts],.45)]};m.later=null}else m.op=m.script.next().value
     m.work=null
-    if(m.op.legs){m.op.k=0;m.op.s=0;m.op.retry=0}
+    if(m.op.legs){m.op.k=0;m.op.s=m.op.from??0;m.op.retry=0}
     m.op.t=0
    }
    const o=m.op
@@ -585,33 +772,30 @@ export class Ancillary{
      if(o.retry>0)return
      // Reserve the whole way at once, otherwise stay at the working place.
      const mine=path(m,o.legs)
-     const other=this.movers.find(q=>q!==m&&clash(mine,q.swept()))
+     const other=this.movers.find(q=>q!==m&&q!==m.mate&&clash(mine,q.swept()))
      if(other){m.blocker=other.name+' '+other.state.replace(/\d+/g,'#');o.retry=.5;if(!o.blocked){o.blocked=true;m.waits++}m.blocked=true;if(this.yields(m,mine)){m.blocked=false;continue}return}
-     o.cleared=true;m.blocked=false
+     o.cleared=true;m.blocked=false;m.way=o.legs[0]
     }
-    const t=o.legs[o.k],[top,acc]=speeds[m.kind],rest=t.len-o.s
+    const t=o.legs[o.k],[top,acc]=speeds[m.gear],rest=t.len-o.s
     if(!o.s&&m.kind!=='fork'&&m.kind!=='bot'){
      // People turn on the spot before they walk off.
      const d=wrap(t.dir[0]-m.a)
-     if(Math.abs(d)>.02){
-      // A full roll cage weighs a few hundred kilos and takes its time.
-      const top=m.load?1.0:m.kind==='walk'?2.4:1.5,ramp=m.load?1.4:4
-      m.spin=(m.spin||0)+clip(Math.sign(d)*Math.min(top,Math.sqrt(1.6*ramp*Math.abs(d)))-(m.spin||0),-2*ramp*left,ramp*left)
-      m.a+=clip(m.spin*left,-Math.abs(d),Math.abs(d));return
-     }
+     if(Math.abs(d)>.02){this.swing(m,d,left);return}
      m.spin=0
     }
     let want=Math.min(o.slow&&m.kind==='fork'?.55:t.rev?top*.42:top,Math.sqrt(2*acc*.8*Math.max(0,rest))+.02)
     // Slower through bends.
-    const a=along(t,o.s),b=along(t,o.s+.9),bend=Math.abs(wrap(b[2]-a[2]))
+    const turned=d=>Math.abs(wrap(along(t,o.s+.9-d)[2]-along(t,o.s-d)[2])),bend=m.kind==='train'?Math.max(...[0,...frames].map(turned)):turned(0)
     want=Math.min(want,top/(1+1.5*bend))
     m.yielding=false
     if(visitor)for(const d of [0,.8,1.6,2.4]){
      const [x,z]=along(t,o.s+d)
-     if(Math.hypot(visitor.x-x,visitor.z-z)<(m.kind==='fork'?1.7:1.05)){want=0;m.yielding=true}
+     if(Math.hypot(visitor.x-x,visitor.z-z)<(m.kind==='fork'?1.7:m.kind==='train'?1.3:1.05)){want=0;m.yielding=true}
     }
+    // Nor does the train drive on while somebody stands right beside its frames.
+    if(visitor&&m.kind==='train'&&m.circles().some(([x,z])=>Math.hypot(visitor.x-x,visitor.z-z)<.95)){want=0;m.yielding=true}
     m.v+=clip(want-m.v,-2.6*left,acc*left)
-    const ds=Math.min(rest,m.v*left);o.s+=ds
+    const ds=Math.min(rest,m.v*left);o.s+=ds;m.s=o.s
     const [x,z,h]=along(t,o.s);m.x=x;m.z=z;m.a=h;m.distance+=t.rev?-ds:ds
     const k=wrap(along(t,o.s+.25)[2]-along(t,o.s-.25)[2])/.5
     m.steer+=clip(Math.atan(1.649*k)*(t.rev?-1:1)-m.steer,-1.6*left,1.6*left)
@@ -621,6 +805,11 @@ export class Ancillary{
    }else if(o.fork!==undefined){
     const d=clip(o.fork-m.lift,-.34*left,.34*left);m.lift+=d;left=0
     if(Math.abs(o.fork-m.lift)<1e-6)m.op=null
+   }else if(o.turn!==undefined){
+    // Turning round on the platform: the feet stay where they are.
+    const d=wrap(o.turn-m.a);this.swing(m,d,left);left=0
+    m.x=o.about[0]+.38*Math.cos(m.a);m.z=o.about[1]+.38*Math.sin(m.a)
+    if(Math.abs(d)<.02){m.spin=0;m.op=null}
    }else if(o.until){left=0;if(o.until())m.op=null}
    else{
     // Longer ways between the two places take longer.
@@ -629,7 +818,9 @@ export class Ancillary{
      if(this.movers.some(q=>q!==m&&clash([[...o.near,.3]],q.swept())))return
      o.cleared=true
     }
-    const end=o.wait??o.work,use=Math.min(left,end-o.t);o.t+=use;left-=use
+    // Only the first or the second half, where somebody walks in between.
+    if(o.give&&!o.t){o.t=.62*o.work;o.a=true}else if(o.take&&!o.t)o.t=.18*o.work
+    const end=o.wait??(o.take?.48*o.work:o.work),use=Math.min(left,end-o.t);o.t+=use;left-=use
     if(o.work!==undefined){
      m.work={u:o.t/o.work,from:o.from,to:o.to,item:o.item,stand:o.stand,yaw:o.yaw,via:o.via}
      if(!o.a&&o.t>=o.work*.36){o.a=true;o.grab?.()}
@@ -639,6 +830,12 @@ export class Ancillary{
    }
   }
  }
+ // A full roll cage weighs a few hundred kilos and takes its time.
+ swing(m,d,left){
+  const top=m.load?1.0:m.kind==='walk'?2.4:1.5,ramp=m.load?1.4:4
+  m.spin=(m.spin||0)+clip(Math.sign(d)*Math.min(top,Math.sqrt(1.6*ramp*Math.abs(d)))-(m.spin||0),-2*ramp*left,ramp*left)
+  m.a+=clip(m.spin*left,-Math.abs(d),Math.abs(d))
+ }
  step(dt,fleet,visitor){
   this.time+=dt;this.dt=dt
   if(Math.abs(fleet-(this.fleet??fleet))>30){this.seals.fill(null);this.handed=null}
@@ -647,7 +844,7 @@ export class Ancillary{
   for(let i=0;i<F.lanes;i++){
    const cut=n=>{const o=F.order(i,n);return o.terminal?o.at+o.packAt+o.ticket.delay+F.capPickup:-Infinity}
    if(this.seals[i]===null){let n=Math.floor((fleet-F.order(i,0).at)/12)+2;while(cut(n)>fleet||cut(n)===-Infinity)n--;this.seals[i]=n+1}
-   while(cut(this.seals[i])<=fleet){if(F.order(i,this.seals[i]).terminal)this.magazine[i%F.lines]--;this.seals[i]++}
+   while(cut(this.seals[i])<=fleet){const o=F.order(i,this.seals[i]);if(o.terminal&&!o.cross)this.magazine[i%F.lines]--;this.seals[i]++}
   }
   // Cartons change over from the sorter to a chute at the moment their order ends there.
   {const due=(i,n)=>{const o=F.order(i,n);return o.at+o.end},line=[2,6,10]
@@ -669,7 +866,7 @@ export class Ancillary{
   for(const [kind,d] of Object.entries(this.docks)){
    if(d.state==='open'||d.state==='sealed')continue
    d.clock+=dt
-   if(d.state==='closing'){d.door=clip(1-d.clock/4);if(!d.door){d.state='away';d.clock=0;for(const s of d.slots)if(s.load){this.shipped+=s.load.full;this.parcels+=s.load.boxes;this.loads.delete(s.load);s.load=null}this.deliveries++}}
+   if(d.state==='closing'){d.door=clip(1-d.clock/4);if(!d.door){d.state='away';d.clock=0;for(const s of d.slots)if(s.load){const l=s.load;this.shipped+=l.full;this.parcels+=l.boxes;this.displays+=l.displays;if(kind==='cages'){this.owed.cages++;this.owed.totes+=l.totes}this.loads.delete(l);s.load=null}this.deliveries++}}
    else if(d.state==='away'){if(d.clock>50){this.arrive(kind);d.state='opening';d.clock=0}}
    else{d.door=clip(d.clock/4);if(d.door>=1){d.state='open';d.clock=0}}
   }
@@ -677,7 +874,8 @@ export class Ancillary{
    if(m.charging)m.soc=Math.min(1,m.soc+dt*.0016)
    this.advance(m,dt,visitor)
    const l=m.load
-   if(l){const d=m.kind==='fork'?forkReach:.55;l.x=m.x+d*Math.cos(m.a);l.z=m.z+d*Math.sin(m.a);l.y=m.kind==='fork'?m.lift:Math.abs(l.x)>80?.09:0;l.a=m.a}
+   if(l){const d=m.kind==='fork'?forkReach:.55;l.x=m.x+d*Math.cos(m.a);l.z=m.z+d*Math.sin(m.a);l.y=m.kind==='fork'?m.lift:Math.abs(l.x)>80?.09:0;l.a=m.a+(l.turn||0);l.side=null}
   }
+  this.follow()
  }
 }

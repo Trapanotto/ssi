@@ -1,6 +1,6 @@
 // Planning game: how many robots does the cube storage need? The same model that runs in the hall is run again
 // with other numbers of robots and staffed ports, at full load, a few milliseconds in every picture.
-import {AutoStore,TICK,robots} from './autostore.js'
+import {AutoStore,TICK,robots,usual} from './autostore.js'
 export const fleets=[6,12,18,24,30,36,42],warm=600,span=2400,today=robots
 const num=n=>String(Math.round(n)).replace(/\B(?=(\d{3})+$)/g,"'")
 export class Study{
@@ -15,7 +15,7 @@ export class Study{
   const end=clock()+ms;let news=false
   while(this.job&&clock()<end){
    const j=this.job,l=this.row(j.p)
-   if(!j.g){j.g=new AutoStore({lines:Infinity,fleet:fleets[l.length]});j.g.ports.filter(q=>q.kind==='pick').forEach((q,k)=>q.open=k<j.p);j.n=0;continue}
+   if(!j.g){j.g=new AutoStore({lines:Infinity,fleet:fleets[l.length],staff:j.p});j.n=0;continue}
    for(let k=0;k<20;k++){j.g.step(TICK,null);j.n++;if(j.n===Math.round(warm/TICK))j.from=j.g.stats.delivered}
    if(j.n*TICK>=warm+span-1e-6){this.rows.set(j.p,[...l,{fleet:fleets[l.length],rate:(j.g.stats.delivered-j.from)*3600/span}]);j.g=null;j.n=0;news=true;if(this.done(j.p))this.job=null}
   }
@@ -33,7 +33,7 @@ export class Study{
 }
 export function buildStudy({document,box,ports,blocked}){
  const M=new Study(),make=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e}
- let chosen=ports,at=null
+ let chosen=usual,at=null
  const head=make('div','ask'),title=make('h3','','Wie viele Roboter braucht der AutoStore?'),seg=make('div','seg'),go=make('button','go'),plot=make('div','plan'),grid=make('table'),say=make('p'),note=make('small','','Volllast, je Punkt 40 simulierte Minuten nach 10 Minuten Anlauf. Einzelne Läufe streuen um einige Prozent. Im Dauerbetrieb sind es rund 5 % weniger, weil die Roboter zwischendurch laden.')
  const keys=Array.from({length:ports},(_,k)=>{const e=make('button','',String(k+1));e.type='button';e.setAttribute?.('aria-label',(k+1)+' besetzte Ports');e.onclick=()=>{chosen=k+1;at=null;if(M.job)M.start(chosen);draw()};seg.append?.(e);return e})
  go.type='button';go.onclick=()=>{if(M.job)M.stop();else M.start(chosen);draw()}

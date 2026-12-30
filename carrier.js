@@ -148,11 +148,12 @@ export function buildCarrier(api){
  const garment=sew(30,11,14,6),plain=sew(10,6,6,2)
  const wire=[];{const a=[[0,-.125],[.022,-.128],[.030,-.150],[.018,-.170],[0,-.185],[0,-.205]];for(let i=1;i<a.length;i++){const [x,y]=a[i-1],[u,v]=a[i],l=Math.hypot(u-x,v-y),g=new T.BoxGeometry(.006,l+.004,.006);g.rotateZ(Math.atan2(-(u-x),v-y));g.translate((x+u)/2,(y+v)/2,0);wire.push(paint(g,0xb9bfc3))}for(const s of sides){const g=new T.BoxGeometry(.175,.016,.012);g.rotateZ(-s*.27);g.translate(s*.082,-.228,0);wire.push(paint(g,0x2a2f33))}}
  const hanger=mergeGeometries([hook[0],hook[1],block(0,-.085,0,.010,.08,.010,0xc9ced0),...wire,block(.10,-.42,.034,.045,.075,.002,0xf4f3ee)])
- const cloth=new T.MeshStandardMaterial({vertexColors:true,roughness:.88,side:T.DoubleSide});finishOf.set(cloth,false);daylight(cloth)
+ // The trim has no colours of its own. In one material with the rest the renderer would change programs at every turn.
+ const [cloth,plainCloth]=[0,1].map(()=>{const m=new T.MeshStandardMaterial({vertexColors:true,roughness:.88,side:T.DoubleSide});finishOf.set(m,false);daylight(m);return m})
  const make=(g,n)=>{const m=new T.InstancedMesh(g,cloth,n);m.castShadow=m.receiveShadow=true;m.frustumCulled=false;m.setColorAt(0,new T.Color());scene.add(m);return m}
  // Two of each kind: the full shape for up to 13 m, a light one with a twentieth of the triangles beyond.
  const far=thick=>mergeGeometries([hook[1],hook[2],block(0,-.180,0,.41,.020,.016,0x9aa3a7),block(.07,-.33,.021,.13,.085,.003,0xc9cac7),block(-.12,-.32,.020,.05,.05,.003,0xffe000)])
- const pair=(shape,part,n)=>{const mesh=make(shape,n),trim=make(part,n);trim.instanceMatrix=mesh.instanceMatrix;trim.instanceColor=null;return {mesh,trim,n:0}}
+ const pair=(shape,part,n)=>{const mesh=make(shape,n),trim=make(part,n);trim.instanceMatrix=mesh.instanceMatrix;trim.instanceColor=null;trim.material=plainCloth;return {mesh,trim,n:0}}
  const kinds=[pair(pouch(.022),trim(.022),count),pair(pouch(.098),trim(.098),count),pair(garment,hanger,count/GROUP),pair(pouch(.022,4,5),far(.022),count),pair(pouch(.098,4,5),far(.098),count),pair(plain,mergeGeometries([hook[1],hook[2]]),count/GROUP)]
  const shades=[0x66727c,0x5c6872,0x707b83,0x35536f].map(c=>new T.Color(c)),dyes=[0x8f4a45,0x4a6480,0xe2dfd6,0x5c7565,0xb9995a,0x3a3e45,0x75606f,0xa9b9c4,0xa8755a,0xcfc4b2,0x59666b].map(c=>new T.Color(c))
 

@@ -45,7 +45,13 @@ export function goodsAtlas(texture){
   tile('lid',()=>{u.strokeStyle='#0008';u.lineWidth=7;u.beginPath();u.arc(128,128,118,0,7);u.stroke();u.lineWidth=4;u.beginPath();u.arc(128,128,96,0,7);u.stroke();for(const [x,y] of [[82,82],[170,176]]){u.fillStyle='#0009';u.beginPath();u.arc(x,y,17,0,7);u.fill();u.fillStyle='#ddd';u.beginPath();u.arc(x,y,11,0,7);u.fill()}})
   tile('octa',()=>{speckle(1000,.10);for(let y=0;y<TILE;y+=7)shade(0,y,TILE,1.5,.06);shade(0,0,TILE,5,.35);shade(0,0,3,TILE,.35);shade(253,0,3,TILE,.35);u.fillStyle='#235c8a';u.globalAlpha=.75;u.fillRect(40,60,176,16);u.font='bold 44px Arial';u.fillText('GRANULAT',14,124);u.font='26px Arial';u.fillText('1000 kg',74,166);u.globalAlpha=1})
   // Whole sides of a load, composed from the tiles above.
-  const copy=(from,x,y,w,h,v=1)=>{const n=S[from];u.drawImage(u.canvas,n%PER*TILE+2,Math.floor(n/PER)*TILE+2,TILE-4,TILE-4,x,y,w,h);if(v<1){u.fillStyle='rgba(0,0,0,'+(1-v)+')';u.fillRect(x,y,w,h)}}
+  // Every tile is cut out once: a picture drawn onto itself is copied as a whole each time.
+  const cuts=new Map(),cut=from=>{
+   if(cuts.has(from))return cuts.get(from)
+   const all=u.canvas,k=all.width/(TILE*PER),n=S[from],c=document.createElement('canvas'),side=c.width=c.height=Math.round((TILE-4)*k)
+   c.getContext('2d').drawImage(all,(n%PER*TILE+2)*k,(Math.floor(n/PER)*TILE+2)*k,(TILE-4)*k,(TILE-4)*k,0,0,side,side);cuts.set(from,c);return c
+  }
+  const copy=(from,x,y,w,h,v=1)=>{if(typeof document!=='undefined')u.drawImage(cut(from),x,y,w,h);else{const n=S[from];u.drawImage(u.canvas,n%PER*TILE+2,Math.floor(n/PER)*TILE+2,TILE-4,TILE-4,x,y,w,h)}if(v<1){u.fillStyle='rgba(0,0,0,'+(1-v)+')';u.fillRect(x,y,w,h)}}
   const grid=(name,from,nx,ny)=>tile(name,()=>{for(let j=0;j<ny;j++)for(let i=0;i<nx;i++)copy(from,i*TILE/nx,j*TILE/ny,TILE/nx,TILE/ny,.86+.14*rand())})
   grid('farCartons','kraft',3,4);grid('farWhite','white',2,5);grid('farRetail','retail',4,4);grid('farCrates','crate',2,5)
   tile('farSacks',()=>{for(let j=0;j<7;j++)for(let i=0;i<2+j%2;i++)copy('sack',i*TILE/(2+j%2),j*TILE/7,TILE/(2+j%2),TILE/7,.88+.12*rand())})

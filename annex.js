@@ -1,6 +1,6 @@
 // What the supporting areas look like: loads, trucks and people follow the state
 // of ancillary.js. Nothing here has a clock of its own.
-import {Ancillary,totePlace,cartPlace,bundlePlace,layer,bundles,boxPlace,slide,perParcel} from './ancillary.js'
+import {Ancillary,totePlace,cartPlace,bundlePlace,layer,bundles,boxPlace,slide,perParcel,perCage,displayPlace,packPlace,packs,crate,tray,blankPile,blankStore,cab} from './ancillary.js'
 import {mobilePose,gait} from './crew.js'
 
 
@@ -43,6 +43,18 @@ export function buildAnnex(api){
   range(45);for(const s of sides){box(s*.272,.244,0,.0055,.041,.379,0xbc8b57,g);box(0,.244,s*.187,.538,.041,.0055,0xc59260,g)}
   box(0,.2662,.12,.16,.0014,.133,W,g,0,cube,labelMat);return g
  }
+ // Sales display: a tray whose back and side walls carry the next one, filled with the packs of one tote.
+ const prints=[0xb8402f,0x2f7a86,0xd39a2e]
+ function pack(p,n){const [x,z]=packPlace(n),g=group(x,.10,z,p);range(45);box(0,0,0,.086,.17,.080,prints[Math.floor(n/6)%3],g,0,cube,paperMat);box(0,.03,.0405,.060,.05,.002,W,g);range(20);box(0,-.035,.0405,.05,.014,.002,0x24292c,g);return g}
+ function display(p,filled){
+  const g=group(0,0,0,p);range(110)
+  box(0,.008,0,.58,.016,.37,0xe7e3d8,g,0,cube,paperMat);box(0,.20,-.179,.58,.40,.012,prints[0],g,0,cube,paperMat);for(const s of sides)box(s*.284,.20,0,.012,.40,.346,prints[0],g,0,cube,paperMat)
+  box(0,.036,.179,.58,.072,.012,0xe7e3d8,g,0,cube,paperMat);sign('ALBA',0,.30,-.172,.34,.12,g,0,'transparent','#ffffff')
+  // In the cage a row of packs is one piece.
+  if(filled)for(let k=0;k<4;k++){const z=packPlace(k*6)[1];range(110);box(0,.10,z,.546,.17,.080,prints[k%3],g,0,cube,paperMat);range(30);for(let i=0;i<5;i++)box((i-2)*.092,.10,z+.0005,.005,.171,.081,0x3a2f28,g)}
+  return g
+ }
+ const blank=(p,x=0,y=0,z=0)=>{const g=group(x,y,z,p);range(60);box(0,0,0,.62,.02,.42,0xd6b184,g,0,cube,paperMat);box(0,.0105,0,.56,.001,.36,prints[0],g,0,cube,paperMat);return g}
  function frame(){
   const g=group();range(75)
   box(0,.19,0,.80,.03,.72,zinc,g)
@@ -58,6 +70,7 @@ export function buildAnnex(api){
   parcels(){const g=frame(),strap=group(0,0,0,g),list=Array.from({length:perParcel},(_,n)=>{const q=carton(g,n*7%5);q.position.set(...boxPlace(n));q.rotation.y=PI/2+(n*29%7-3)*.008;return q})
    for(const h of [.72,1.32]){box(.405,h,0,.005,.045,.72,0xe0662a,strap);box(.41,h,.12,.014,.06,.05,K,strap)}
    return {g,set:l=>{list.forEach((q,n)=>show(q,n<l.boxes));show(strap,!!l.strapped)}}},
+  displays(){const g=frame(),list=Array.from({length:perCage},(_,n)=>{const q=display(g,true);q.position.set(...displayPlace(n));q.rotation.y=PI/2;return q});return {g,set:l=>list.forEach((q,n)=>show(q,n<l.displays))}},
   empty(){
    const g=group(),list=[];range(80)
    for(let k=0;k<14;k++){const p=group((k*37%11-5)*.004,k*.168,(k*53%13-6)*.004,g);pallet(0,0,0,0,p);list.push(p)}
@@ -74,7 +87,7 @@ export function buildAnnex(api){
    soft(g,2.2,1.8);return {g,set:l=>list.forEach((p,k)=>show(p,k<l.lids))}
   }
  }
- const pools={},size={pallet:29,cage:40,parcels:9,empty:7,lids:35}
+ const pools={},size={pallet:29,cage:50,parcels:9,displays:6,empty:7,lids:35}
  for(const type in size){pools[type]=Array.from({length:size[type]},()=>{const m=makers[type]();m.g.position.y=-9;m.free=true;m.parts=[];m.g.traverse(o=>m.parts.push(o));return m})}
  const worn=new Map()
  // Every part has its own visibility, so a free model sinks out of sight instead.
@@ -84,7 +97,7 @@ export function buildAnnex(api){
    let m=worn.get(l)
    if(!m){m=pools[l.type].find(q=>q.free);if(!m)throw new Error('No model left for '+l.type);m.free=false;m.type=l.type;m.key='';worn.set(l,m)}
    const p=m.g.position;p.set(l.x,l.y,l.z);m.g.rotation.y=-l.a
-   const key=l.n+'/'+l.totes+'/'+l.full+'/'+l.lids+'/'+l.boxes+'/'+!!l.strapped
+   const key=l.n+'/'+l.totes+'/'+l.full+'/'+l.lids+'/'+l.boxes+'/'+l.displays+'/'+!!l.strapped
    if(m.key!==key){m.key=key;m.set(l)}
   }
  }
@@ -121,20 +134,26 @@ export function buildAnnex(api){
  sign('BATTERIELADEN',79.62,3.1,-56.1,2.4,.36,scene,-PI/2,'#ffffff','#1c2328')
 
  // ---- People. A picker walks from the cart to the load and back; hands and load share one point.
+ // Height of the low platform on the route train under the feet of whoever steps up or down.
+ const deck=(x,z)=>{const t=flow.train,c=Math.cos(t.a),s=Math.sin(t.a),u=x-t.x+cab*c,v=z-t.z+cab*s;return Math.abs(u*c+v*s)<.45?.14*smooth((.68-Math.abs(v*c-u*s))/.24):0}
  function person(m,variant,reach,handle){
   const p=group(m.x,0,m.z),pose=mobilePose(employee(p,variant),false),carry=group(0,0,0)
   const full=tote(carry,0,-.15,0,0,Y),inside=fill(full,variant),article=group(0,0,0,carry),lid=group(0,0,0,carry),parcel=carton(carry);parcel.position.y=-.13
   range(60);box(0,0,0,.24,.17,.19,0xc9a274,article,0,cube,paperMat);box(0,0,0,.76,layer,.57,0xcfa877,lid,0,cube,paperMat);for(let j=1;j<8;j++){box(0,(j/8-.5)*layer,0,.763,.0025,.573,0x8c6a45,lid)}for(const s of sides)box(s*.2,0,0,.013,layer+.004,.576,0xe9ebe6,lid)
   let x=m.x,z=m.z,a=m.a,pace=0,spin=0,glance=0,side2=0,step=0,stride=0,loose=0,under=0,hand=[.42,1],before=m.distance,bend=0
   // Without a load the arms hang down; the handle is taken when moving in.
-  const relaxed=()=>m.kind==='walk'||m.kind==='cage'&&!m.load&&!m.op?.slow
+  const relaxed=()=>!m.aboard&&(m.kind==='walk'||m.kind==='cage'&&!m.load&&!m.op?.slow)
   let span=handle[2],side=.2
-  carry.rotation.order='YXZ'
+  carry.rotation.order='YXZ';p.userData.carry=carry
   const parts=[full,inside,article,lid,parcel]
+  // Kitting: the finished display, one pack held near its top, flat blanks.
+  let flat=null
+  if(m===flow.builder){const q=display(carry),one=pack(carry,0);q.position.y=-.15;for(let n=0;n<packs;n++)pack(q,n);one.position.set(0,-.06,0);flat=blank(carry);parts.push(q,one,flat)}
   return (dt,eye)=>{
-   const w=m.work,c=Math.cos(m.a),s=Math.sin(m.a)
-   let tx=m.x-reach*c,tz=m.z-reach*s,ta=m.a,far=relaxed()?.13:handle[0],height=relaxed()?.80:handle[1],item=null,free=false,more=0
-   let at=0,q=null,grip=m.carry==='article'||w?.item==='article'?0:.12,lift=0
+   const w=m.work,c=Math.cos(m.a),s=Math.sin(m.a),grab=m.aboard?[.41,.98,.20]:handle
+   let tx=m.x-reach*c,tz=m.z-reach*s,ta=m.a,far=relaxed()?.13:grab[0],height=relaxed()?.80:grab[1],item=null,free=false,more=0
+   let at=0,q=null,grip=/article|pack/.test(m.carry||w?.item)?0:.12,lift=0
+   const small=(m.carry||w?.item)==='pack'
    if(w?.stand){
     // Walk to the load, reach, take it, draw it in, turn and walk, put it down.
     const u=w.u,first=u<.46,goal=w.stand[first?0:1]
@@ -143,15 +162,16 @@ export function buildAnnex(api){
     if(w.via){const e=w.via[1]+.12;if((tz>e)!==(z>e)&&(tz>e?Math.abs(x-w.via[0])>.06:true)||z>e&&Math.abs(tx-x)>.3){more=Math.hypot(tx-w.via[0],tz-w.via[1]);[tx,tz]=w.via}}
     if(q)ta=Math.atan2(q[2]-z,q[0]-x)
     if(q)at=first?smooth((u-.21)/.13)*(1-smooth((u-(w.item==='box'?.39:.37))/(w.item==='box'?.07:.09))):smooth((u-.66)/.14)*(1-smooth((u-.84)/.11))
-    // A carton is lifted over the end stop before it is drawn in.
-    if(w.item==='box')lift=.33*smooth((u-.36)/.045)*(1-smooth((u-.48)/.1))
+    // A carton is lifted over the end stop before it is drawn in, and stays above it until the turn has carried it past.
+    if(w.item==='box')lift=(.33+.18*(1-at))*smooth((u-.36)/.045)*(1-smooth((u-.54)/.12))
    }
-   if(w?.stand||m.carry){far=.38;height=1.03}
+   if(w?.stand||m.carry){far=.38;height=small?1.36:/blank/.test(m.carry||w?.item)?1.22:m===flow.builder?1.10:1.03}   // at the kitting bench the base stays above the top
    // 0: resting or carrying in front of the body, 1: hands at the place itself.
    // The load follows one path between the two, so it can never jump.
    const e=far+grip,ca=Math.cos(a),sa=Math.sin(a)
    let px=x+e*ca,py=height,pz=z+e*sa,aside=0
-   if(at){px+=(q[0]-px)*at;py+=(q[1]-py)*at;pz+=(q[2]-pz)*at}
+   // Packs go in and out over the rim: first across, then down.
+   if(at){const u=small?smooth(at*1.4):at,v=small?smooth((at-.35)/.65):at;px+=(q[0]-px)*u;py+=(q[1]-py)*v;pz+=(q[2]-pz)*u}
    py+=lift
    if(at||m.carry){
     const u=(px-x)*ca+(pz-z)*sa
@@ -160,23 +180,28 @@ export function buildAnnex(api){
    if(m.carry)item=[px,py,pz]
    // Body: speed and turning rate build up and die down.
    const dx=tx-x,dz=tz-z,d=Math.hypot(dx,dz),rest=d+more,want=Math.min(free?1.35:Math.max(1.35,m.v+.4),(free?0:m.v)+Math.sqrt(2*2.4*Math.max(0,rest-.004)))
-   pace+=clip(want-pace,-5*dt,2.6*dt);const ds=d>3?d:Math.min(d,pace*dt)
-   if(d>1e-6){x+=dx/d*ds;z+=dz/d*ds}
+   pace+=clip(want-pace,-5*dt,2.6*dt);let ds=d>3?d:Math.min(d,pace*dt)
    const off=wrap(ta-a);spin+=clip(Math.sign(off)*Math.min(2.9,Math.sqrt(2*6*Math.abs(off)))-spin,-9*dt,9*dt)
-   if(d>3){a=ta;spin=pace=0}else if(Math.abs(off)<=Math.abs(spin*dt)){a=ta}else a+=spin*dt
-   p.position.set(x,Math.abs(x)>80?.09:0,z);p.rotation.y=facing(a)
-   const v=dt?Math.min(1.6,ds/dt):0,round=Math.abs(off)>.04?Math.abs(spin):0
+   // On the platform the feet stand still and the train moves.
+   if(m.aboard){x=tx;z=tz;a=ta;ds=spin=pace=0}
+   else{
+    if(d>1e-6){x+=dx/d*ds;z+=dz/d*ds}
+    if(d>3){a=ta;spin=pace=0}else if(Math.abs(off)<=Math.abs(spin*dt)){a=ta}else a+=spin*dt
+   }
+   p.position.set(x,Math.abs(x)>80?.09:m===flow.runner?deck(x,z):0,z);p.rotation.y=facing(a)
+   const v=dt?Math.min(1.6,ds/dt):0,round=Math.abs(off)>.04&&!m.aboard?Math.abs(spin):0
    stride+=clip(Math.max(clip(v/1.1),.38*clip(round/1.2))-stride,-4*dt,4*dt)
    step+=(ds>1?0:ds)*(Math.cos(Math.atan2(dz,dx)-a)<-.3?-1:1)*gait/Math.max(.35,stride)+round*dt*1.9
    const quick=m.carry||at>.9?9:2.6
    hand[0]+=clip(far-hand[0],-quick*dt,quick*dt);hand[1]+=clip(height-hand[1],-quick*dt,quick*dt);side2+=clip(aside-side2,-quick*dt,quick*dt)
    bend+=clip((w?.stand||m.carry?clip((.92-hand[1])*1.5,0,1.05):0)-bend,-2.4*dt,2.4*dt)
-   span+=clip((m.carry?m.carry==='article'?.10:m.carry==='lids'?.295-.085*under:m.carry==='box'?side:.29:relaxed()?.27:handle[2])-span,-.8*dt,.8*dt)
-   parts.forEach((g,k)=>show(g,!!item&&[m.carry==='full'||m.carry==='empty',m.carry==='full',m.carry==='article',m.carry==='lids',m.carry==='box'][k]))
+   span+=clip((m.carry?/article|pack/.test(m.carry)?.07+.03*(m.carry==='article'):m.carry==='lids'?.295-.085*under:m.carry==='box'?side:.29:relaxed()?.27:grab[2])-span,-.8*dt,.8*dt)
+   parts.forEach((g,k)=>show(g,!!item&&[m.carry==='full'||m.carry==='empty',m.carry==='full',m.carry==='article',m.carry==='lids',m.carry==='box',m.carry==='display',m.carry==='pack',/blank/.test(m.carry)][k]))
    if(item){
     // Totes are held by the handles at their short ends and swing into line with their place.
-    const held=-a+(m.carry==='lids'?0:PI/2),place=w?.yaw?.[w.u<.46?0:1]
+    const held=-a+(m.carry==='lids'?0:/blank|display/.test(m.carry)?-PI/2:PI/2),place=w?.yaw?.[w.u<.46?0:1]
     carry.position.set(...item);carry.rotation.y=held
+    if(flat)flat.scale.y=m.carry==='blanks'?8:1
     if(place!==undefined&&at){let o=place-held;o-=PI*Math.round(o/PI);carry.rotation.y+=o*at}
     // A carton comes off the slope lengthwise and goes across into the roll cage.
     if(m.carry==='box'){const turned=smooth((w.u-.50)/.24);carry.rotation.y=PI-a+PI/2*turned;carry.rotation.z=slide.pose(slide.len)[2]*(1-smooth((w.u-.36)/.06));side=.20+.085*turned}
@@ -188,11 +213,11 @@ export function buildAnnex(api){
    pose.bend=bend
    const holding=!!m.carry
    pose.life=flow.time+variant*5.3;glance+=clip((!w?.stand&&!holding&&m.v<.05?1:0)-glance,-1.5*dt,.6*dt);pose.glance=smooth(glance)
-   pose.grasp=m.kind==='cage'&&!w?.stand&&!!m.load
+   pose.grasp=m.kind==='cage'&&!w?.stand&&(!!m.load||!!m.aboard)
    pose(side2,-hand[0],hand[1]-under*(layer/2+.022),span,step,stride,holding?0:.12*Math.sin(flow.time*.4+variant))
   }
  }
- const people=[...flow.pickers.map((m,i)=>person(m,i?5:3,0,[.40,.99,.2])),person(flow.runner,7,.38,[.50,1.06,.33]),person(flow.handler,6,0,[.27,.92,.2]),person(flow.loader,1,0,[.27,.92,.2]),person(flow.runner2,0,.38,[.50,1.06,.33])]
+ const people=[...flow.pickers.map((m,i)=>person(m,i?5:3,0,[.40,.99,.2])),person(flow.runner,7,.38,[.50,1.06,.33]),person(flow.handler,6,0,[.27,.92,.2]),person(flow.loader,1,0,[.27,.92,.2]),person(flow.runner2,0,.38,[.50,1.06,.33]),person(flow.builder,11,0,[.27,.92,.2])]
  // Picking carts with four order totes.
  const carts=flow.pickers.map((m,i)=>{
   const g=group(0,0,0),list=[],full=[];range(70)
@@ -235,8 +260,23 @@ export function buildAnnex(api){
   for(const x of [61.42,62.58]){box(x,.55,17.6,.16,1.1,.16,Y);for(const y of [.25,.65,1.05])box(x,y,17.6,.165,.11,.165,K);solid(x,17.6,.3,.3)}
   sign('TOURENRUTSCHEN  ·  WA 08',68.262,2.62,19.0,2.5,.3,scene,PI/2,'#233449','#ffffff')
   for(const c of flow.chutes){line(70.7,c.z-.62,1.5,.06);line(70.7,c.z+.62,1.5,.06)}
-  for(const [z,t] of [[9.4,'LEERGUT KLEINTEILE'],[20.6,'ROLLBEHÄLTER LEER']]){for(const e of sides)line(76.8,z+e*.62,4.9,.07);for(const x of [74.35,79.25])line(x,z,.07,1.31);sign(t,76.8,.013,z+(z<15?1.0:-1.0),2.6,.26,scene,0,'transparent','#ffd400',-PI/2)}
+  for(const e of sides)line(76.8,20.6+e*.62,4.9,.07);for(const x of [74.35,79.25])line(x,20.6,.07,1.31);sign('ROLLBEHÄLTER LEER',76.8,.013,19.6,2.6,.26,scene,0,'transparent','#ffd400',-PI/2)
  }
+ {
+  // Places of the route train: the yard at WA 08, more room in the picking zone, three cages at the kitting bench.
+  const box4=(x,z,w,d)=>{for(const e of sides){line(x,z+e*d/2,w,.07);line(x+e*w/2,z,.07,d)}}
+  box4(74.8,11.2,1.16,5.3);for(let k=0;k<4;k++)line(74.8,9.625+1.05*k,1.16,.05);sign('VOLL GEGEN LEER',75.62,.013,11.2,2.6,.26,scene,PI/2,'transparent','#ffd400',-PI/2)
+  for(const x of [42.8,44,45.2,46.4,33.2,32,30.8])box4(x,-27.4,1.06,1.16)
+  for(const q of flow.kits)box4(q.x,q.z,1.06,1.16)
+  // The flat blanks in reserve stand beside the bench.
+  const [x,y,z]=blankStore;range(110);box(x,.24,z,.72,.03,.52,zinc);for(const s of sides)for(const e of sides)box(x+s*.32,.12,z+e*.22,.04,.24,.04,blue)
+  box(x,y-.11,z,.68,.27,.48,0xc9a274,scene,0,cube,paperMat);blank(scene,x,y,z).scale.y=8;solid(x,z,.72,.52);api.shadow(x,z,1.1,.9);range(300)
+ }
+ // ---- Kitting bench: the tote that is being emptied, the tray that is folded and filled, the blanks.
+ const bench=(()=>{
+  const box=tote(scene,crate[0],crate[1],crate[2],0,Y),left=Array.from({length:packs},(_,n)=>pack(box,n)),shown=group(tray[0],tray[1],tray[2]),q=display(shown),set=Array.from({length:packs},(_,n)=>pack(q,n)),sheets=Array.from({length:8},(_,n)=>blank(scene,blankPile[0]+.012*(n%3-1),blankPile[1]+n*.022,blankPile[2]))
+  return ()=>{const k=flow.kitting,w=flow.builder.work;q.scale.y=k.flat?.06+.94*(w?.item==='fold'?smooth((w.u-.2)/.55):0):1;sheets.forEach((g,n)=>show(g,n<k.blanks));show(box,k.tote!==null);left.forEach((g,n)=>show(g,n<k.tote));show(shown,k.tray!==null);set.forEach((g,n)=>show(g,n<k.tray))}
+ })()
  const tourBoard=(()=>{
   const tex=texture(512,128,()=>{});let old;range(300);box(68.23,2.46,21.9,.08,.62,2.3,D);plane(tex,68.274,2.46,21.9,2.2,.55,scene,PI/2)
   return ()=>{
@@ -312,10 +352,10 @@ export function buildAnnex(api){
   range(300);box(64.1,4.7,z,.05,.56,1.6,D);for(const e of sides)box(64.1,10.9,z+e*.6,.018,11.9,.018,K)
   for(const s of sides)plane(tex,64.1+s*.031,4.7,z,1.5,.5,scene,s*PI/2)
   return ()=>{
-   const dock=Object.values(flow.docks).find(d=>d.lane===l),state=dock?'WIRD VERLADEN  '+dock.id:l.ready?'BEREIT':'SAMMELT  '+l.slots.filter(s=>s.load).length+' / 4',key=l.tour+state
+   const dock=Object.values(flow.docks).find(d=>d.lane===l),state=dock?'WIRD VERLADEN  '+dock.id:l.out?'AUF DEN ROUTENZUG':l.ready?'BEREIT':'SAMMELT  '+l.slots.filter(s=>s.load).length+' / 4',key=l.tour+state
    if(key===old)return
    old=key;const u=tex.image.getContext('2d');u.fillStyle='#14202a';u.fillRect(0,0,256,88);u.fillStyle='#fff';u.font='bold 38px Arial';u.fillText('TOUR '+l.tour,14,42)
-   u.fillStyle=dock?'#ffd400':l.ready?'#60f0c4':'#9fc0d4';u.font='bold 19px Arial';u.fillText(state,14,73);tex.needsUpdate=true
+   u.fillStyle=dock||l.out?'#ffd400':l.ready?'#60f0c4':'#9fc0d4';u.font='bold 19px Arial';u.fillText(state,14,73);tex.needsUpdate=true
   }
  })
  function stand(x,z,ry,name){
@@ -331,13 +371,13 @@ export function buildAnnex(api){
   next=flow.time+.5
   const [p,q]=flow.pickers,f=flow.fork1,g=flow.fork2,d=flow.docks
   screens[0].draw('Behälter fertig     '+flow.picked,['K1   '+p.state,'K2   '+q.state,'Leerbehälter     '+(held(flow.empties[0],'totes')+held(flow.empties[1],'totes'))])
-  screens[1].draw('Versendet     '+flow.shipped+' Behälter',['Stapler   '+f.state,'Handwagen   '+flow.runner.state,'Rutschen   '+flow.runner2.state,'Akku Stapler     '+Math.round(f.soc*100)+' %'])
+  screens[1].draw('Versendet     '+flow.shipped+' Behälter',['Stapler   '+f.state,'Routenzug   '+flow.runner.state,'Rutschen   '+flow.runner2.state,'Akku Stapler     '+Math.round(f.soc*100)+' %'])
   const low=Math.min(...flow.magazine)
   screens[2].draw('Zuschnitte     '+flow.magazine.join('  /  '),['Lager     '+sum(flow.store.flat(),s=>s.load?.lids||0)*40+' Stück','Stapler   '+g.state,'Akku Stapler     '+Math.round(g.soc*100)+' %'],low<25)
   screens[3].draw('FastBot 270',[flow.bot.state,'Hebebühne     '+flow.table.height.toFixed(2)+' m','Wartungen     '+flow.repaired])
  }
  range(300)
- const parts=[...chutes,tourBoard,...trays,...doors,...hoppers,...boards,...carts]
+ const parts=[...chutes,tourBoard,bench,...trays,...doors,...hoppers,...boards,...carts]
  return {
   flow,
   // Short steps also at eightfold speed.

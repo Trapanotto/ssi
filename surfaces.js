@@ -1,16 +1,10 @@
 import * as T from 'three'
 import photos from './studio/pbr.json'
 import {hall} from './plan.js'
+import {fit,weak} from './quality.js'
+import {grainOf} from './shaders.js'
+import {attach} from './parcel.js'
 const cache=new Map()
-let loading=0
-export const texturesReady=()=>loading===0
-export function picture(code,done){
- const img=new Image()
- loading++
- img.onload=()=>{done(img);loading--}
- img.onerror=()=>loading--
- img.src='data:image/'+(code.startsWith('UklG')?'webp':'jpeg')+';base64,'+code
-}
 export function surface(id,u=1,v=1,srgb=false){
  const key=[id,u,v,srgb].join('/')
  if(cache.has(key))return cache.get(key)
@@ -19,11 +13,7 @@ export function surface(id,u=1,v=1,srgb=false){
  texture.repeat.set(u,v)
  texture.anisotropy=4
  if(srgb)texture.colorSpace=T.SRGBColorSpace
- if(globalThis.studioImage){
-   texture.image=globalThis.studioImage(photos[id]);texture.needsUpdate=true
- }else if(typeof Image!=='undefined'){
-   picture(photos[id],img=>{texture.image=img;texture.needsUpdate=true})
- }
+ attach(texture,photos[id],512)
  cache.set(key,texture)
  return texture
 }
@@ -43,42 +33,22 @@ export function finishes({traffic,noise,slab,steel,paperMat,timber,palletWood,ca
  relief(tyre,'metal',.376)
  steel.metalness=.72
  steel.roughness=.28
- function micro(m,id,code){
-   const first=m.onBeforeCompile
-   m.onBeforeCompile=s=>{
-     first(s)
-     s.uniforms.detailMap={value:surface(id)}
-     s.vertexShader='varying vec2 fineUv;\n'+s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nfineUv=uv;')
-     s.fragmentShader='uniform sampler2D detailMap; varying vec2 fineUv;\n'+s.fragmentShader.replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\n'+code)
-   }
- }
- micro(paperMat,'fibre',`
-  float kraft=texture2D(detailMap,fineUv).g;
-  float edge=max(abs(fineUv.x-.5),abs(fineUv.y-.5));
-  float folded=smoothstep(.478,.5,edge);
-  diffuseColor.rgb*=clamp(.28+kraft*1.29,.64,1.4)*(1.-.22*folded);
-  diffuseColor.rgb+=.038*smoothstep(.497,.5,edge);
-  roughnessFactor=clamp(.51+.64*kraft,.48,.97);`)
- micro(palletWood,'timber',`
-  float fibre=texture2D(detailMap,fineUv*vec2(.86,.276)).r;
-  diffuseColor.rgb*=clamp(.21+fibre*1.58,.48,1.34);
-  roughnessFactor=.56+.32*fibre;`)
- micro(steel,'grain',`
-  float polish=texture2D(detailMap,fineUv).g;
-  roughnessFactor=.30+.22*min(.68,polish);
-  diffuseColor.rgb*=.985+.03*polish;`)
- micro(casing,'grain',`
-  float smudge=texture2D(detailMap,fineUv).r;
-  roughnessFactor=clamp(.232+smudge*.78,.13,.57);`)
+ // The five materials most parts are made of share one program and differ by the number of their grain.
+ for(const [i,m] of [paperMat,palletWood,steel,casing,paint].entries())grainOf.set(m,[i+1,surface(['fibre','timber','grain','grain','grain'][i])])
  const plainSlab=slab.onBeforeCompile
- slab.onBeforeCompile=s=>{plainSlab(s);s.uniforms.traffic={value:traffic};s.fragmentShader='uniform sampler2D traffic;\n'+noise+s.fragmentShader}
- micro(slab,'floor',`
+ slab.onBeforeCompile=s=>{plainSlab(s)
+  Object.assign(s.uniforms,{traffic:{value:traffic},detailMap:{value:surface('floor')}})
+  s.vertexShader='varying vec2 fineUv;\n'+s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nfineUv=uv;')
+  s.fragmentShader='uniform sampler2D detailMap,traffic; varying vec2 fineUv;\n'+noise+s.fragmentShader.replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
+
    vec3 mottling=texture2D(detailMap,fineUv*vec2(14.43,20.13)).rgb;
    float scuff=texture2D(detailMap,fineUv*vec2(4.72,6.11)+.732).g;
    float seams=max(abs(fract(fineUv.x*27.)-.5),abs(fract(fineUv.y*37.)-.5));
    float joint=smoothstep(.498-fwidth(seams)*.35,.4995,seams)*(1.-smoothstep(.001,.009,fwidth(seams)));
    diffuseColor.rgb*=clamp(.655+1.35*mottling+.35*scuff,.61,1.32)*(1.-.55*joint);
    roughnessFactor=clamp(roughnessFactor*.79+.35*scuff+.26*joint,.205,.88);
+${weak()?`vec2 f=hallPos.xz;vec3 used=texture2D(traffic,vec2((f.x+80.)/160.,(f.y-(${hall.from.toFixed(1)}))/${hall.length.toFixed(1)})).rgb;
+   diffuseColor.rgb*=(.90+.2*vnoise(f*.2))*(1.-.17*used.r)*(1.-.34*used.b);roughnessFactor=mix(roughnessFactor,.3,.5*used.r);`:`
    // Traffic wear in hall coordinates: tyre polish, scuffs, drips and dust.
    vec2 f=hallPos.xz;float close=1.-smoothstep(.01,.07,max(fwidth(f.x),fwidth(f.y)));
    float broad=fbm(f*.11),grime=fbm(f*.63+11.);
@@ -100,11 +70,8 @@ export function finishes({traffic,noise,slab,steel,paperMat,timber,palletWood,ca
    float run=dot(f,vec2(.083,.031))+.075*vnoise(f*.42+40.)+.004*vnoise(f*3.1)+.0012*vnoise(f*11.),line=fract(run),width=.0002+fwidth(run);
    float crack=(1.-smoothstep(.0,width,abs(line-.5)))*smoothstep(.62,.70,vnoise(f*.12+21.))*min(1.,.0006/width);
    diffuseColor.rgb*=1.-.45*crack;
-   float graze=pow(1.-clamp(dot(normalize(vViewPosition),normalize(vNormal)),0.,1.),3.);diffuseColor.a=mix(.965,.80,graze);`)
- micro(paint,'grain',`
-  float rub=texture2D(detailMap,fineUv).g;
-  roughnessFactor=clamp(.34+rub*.67,.236,.718);
-  diffuseColor.rgb*=.961+.186*rub;`)
+`}
+   float graze=pow(1.-clamp(dot(normalize(vViewPosition),normalize(vNormal)),0.,1.),3.);diffuseColor.a=mix(.965,.80,graze);`)}
 }
 
 // Drawing surface for generated maps. Headless tests run without a document.

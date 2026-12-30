@@ -13,8 +13,14 @@ const {Fair,rest,longest,readLink,writeLink,find,photoSize}=load()
  f.input();run(rest*3,true);assert(!f.on,'interrupts the game');run(longest-rest*3+1,true);assert(f.on,'waits for ever');f.input();assert(!f.on);f.disarm();run(rest*3);assert(!f.on);const n=new Fair([act('x',0)]);n.arm();assert(!n.on);console.log('Fair OK: '+seen.join(' '))
 }
 {
+ // No act is cut off: the longest journey of an order through the main hall fits with a minute to spare. The timetable
+ // decides how long it is, raise the limit in show.js when it grows.
+ const module={exports:{}};eval(require('esbuild').buildSync({entryPoints:[__dirname+'/flow.js'],bundle:true,platform:'node',format:'cjs',write:false,logLevel:'silent'}).outputFiles[0].text);const F=module.exports;let most=0
+ for(let i=0;i<F.lanes;i++)for(let n=0;n<8;n++){const o=F.order(i,n);most=Math.max(most,o.end-o.start)}assert(most>300&&most+60<longest,'journey of '+most+' s');console.log('Journey fits: '+most.toFixed(0)+' s of '+longest)
+}
+{
  const P=['SSI Flexi','FastBots','AutoStore · 30 Roboter','Quergurtsorter','Sortierung','Tiefkühllager','Behältertechnik · 2 Ansichten'],L=['Nachmittag','Morgen','Abend','Nachtschicht','Regen','Schneefall'],r=h=>readLink(h,P,L)
- assert.deepEqual(r(''),{});assert.deepEqual(r('#autostore'),{place:2});assert.deepEqual(r('#rundflug&licht=nacht'),{start:'rundflug',light:3});assert.deepEqual(r('#ziel=Tiefk%C3%BChllager&licht=SCHNEE'),{place:5,light:5});assert.deepEqual(r('#ziel=sorter'),{place:3});assert.deepEqual(r('#start=paket'),{start:'paket'})
+ assert.deepEqual(r(''),{});assert.deepEqual(r('#autostore'),{place:2});assert.deepEqual(r('#rundflug&licht=nacht'),{start:'rundflug',light:3});assert.deepEqual(r('#ziel=Tiefk%C3%BChllager&licht=SCHNEE'),{place:5,light:5});assert.deepEqual(r('#ziel=sorter'),{place:3});assert.deepEqual(r('#start=paket'),{start:'paket'});for(const h of ['#start=stationen','#stationen'])assert.deepEqual(r(h),{start:'stationen'})
  for(const bad of ['#%E0%A4%A','#blick=1,2,3','#blick=a,b,c,d,e','#blick=1,,3,4,5','#blick=1,2,3,4,1e9','#ziel=','#licht=','#start=<script>','#&&=&','#ziel=gibtesnicht'])assert.deepEqual(r(bad),{},bad)
  for(let k=0;k<200;k++){const v=[Math.random()*150-75,1.67,Math.random()*250-150,Math.random()*40-20,Math.random()*2-1],q=r(writeLink(...v,k%2?'Abend':'')),a=q.view;assert(Math.hypot(a[0]-v[0],a[1]-v[1],a[2]-v[2])<.01&&Math.cos(a[3]-v[3])>.99999&&Math.abs(a[4]-v[4])<.001);assert.equal(q.light,k%2?2:undefined)}
  assert.equal(find(P,'sortierung'),4);console.log('Links OK')

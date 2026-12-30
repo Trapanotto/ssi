@@ -1,7 +1,7 @@
 // The parts of the drawing that decide what is left out: collected cells, line of sight, shared signs.
 const assert=require('node:assert/strict'),{buildSync}=require('esbuild')
 const load=(code)=>{const m={exports:{}};new Function('module','exports','require',buildSync({stdin:{contents:code,resolveDir:__dirname},bundle:true,format:'cjs',write:false,logLevel:'error'}).outputFiles[0].text)(m,m.exports,require);return m.exports}
-const {T,createGather,look,sees,createPrints}=load("import * as T from 'three';export {T};export {createGather} from './gather.js';export {look,sees} from './sight.js';export {createPrints} from './prints.js'")
+const {T,createGather,look,sees,walled,createFlat,fireWall,hatch,createPrints}=load("import * as T from 'three';export {T};export {createGather} from './gather.js';export {look,sees,walled} from './sight.js';export {createFlat} from './flat.js';export {fireWall,hatch} from './plan.js';export {createPrints} from './prints.js'")
 let seed=7;const rand=()=>(seed=seed*16807%2147483647)/2147483647
 const part={
  // Every part the viewer can see must be among the drawn ones, with its own place and colour.
@@ -46,9 +46,44 @@ const part={
   const cam=new T.PerspectiveCamera(60,1.6,.02,900),f=new T.Frustum(),m=new T.Matrix4(),s=new T.Sphere();let out=0,n=0
   for(let i=0;i<200;i++){
    cam.position.set((rand()-.5)*80,1+rand()*6,(rand()-.5)*80);cam.rotation.set((rand()-.5)*1.4,rand()*7,0,'YXZ');cam.updateMatrixWorld();look(cam,false);f.setFromProjectionMatrix(m.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse))
-   for(let k=0;k<100;k++){s.center.set((rand()-.5)*160,rand()*10,(rand()-.5)*160);s.radius=rand()*2;const {x,y,z}=s.center,on=sees(x,y,z,s.radius);n++;if(!on)out++;if(f.intersectsSphere(s))assert(on);s.center.y=-y;if(f.intersectsSphere(s))assert(on,'the mirror shows it');if(Math.hypot(x-cam.position.x,z-cam.position.z)<9)assert(sees(x,y,z,.1,9))}
+   for(let k=0;k<100;k++){s.center.set((rand()-.5)*160,rand()*10,(rand()-.5)*120);s.radius=rand()*2;const {x,y,z}=s.center,on=sees(x,y,z,s.radius);n++;if(!on)out++;if(f.intersectsSphere(s))assert(on);s.center.y=-y;if(f.intersectsSphere(s))assert(on,'the mirror shows it');if(Math.hypot(x-cam.position.x,z-cam.position.z)<9)assert(sees(x,y,z,.1,9))}
   }
   look(cam,true);assert(sees(1e6,0,0,.1));assert(out>n*.5);return Math.round(out/n*100)+' % left out'
+ },
+ wall(){
+  // Straight lines and lines by way of the floor from the eye to points of a ball in the other hall.
+  const cam=new T.PerspectiveCamera(60,1.6,.02,900),W=fireWall.z,open=(x,y)=>Math.abs(x)>79.9||y>20||fireWall.gates.some(([a,b])=>x>a&&x<b&&y<fireWall.high)||x>hatch.x[0]&&x<hatch.x[1]&&y>hatch.y[0]&&y<hatch.y[1]
+  let n=0,hidden=0,seen=0
+  for(let i=0;i<600;i++){
+   const side=i%2?1:-1;cam.position.set((rand()-.5)*150,1+rand()*8,W+side*(.4+rand()*rand()*36));cam.updateMatrixWorld();look(cam,false);const e=cam.position
+   for(let k=0;k<60;k++){
+    const x=(rand()-.5)*220,y=rand()*12,z=W-side*rand()*40,r=.1+rand()*3,out=walled(x,y,z,r),near=walled(x,y,z,r,1.5);n++;if(out)hidden++;if(near)assert(out,'more freedom hides less')
+    for(let j=0;j<24;j++){
+     const u=rand()*7,v=rand()*2-1,q=Math.sqrt(1-v*v)*r,px=x+q*Math.cos(u),pz=z+q*Math.sin(u);if((pz-W)*side>0){assert(!out);continue}
+     for(const py of [y+v*r,-(y+v*r)]){const t=(W-e.z)/(pz-e.z),free=open(e.x+(px-e.x)*t,Math.abs(e.y+(py-e.y)*t));if(free){seen++;assert(!out,'seen through a gate')}}
+    }
+   }
+  }
+  assert(hidden>n*.4&&seen>1000,[hidden,n,seen].join());cam.position.set(0,2,W-20);look(cam,true);assert(!walled(0,1,W+20,1),'photographs look everywhere')
+  return Math.round(hidden/n*100)+' % behind the wall'
+ },
+ flat(){
+  // The renderer must get exactly what a walk through the whole tree would have found.
+  const scene=new T.Scene(),sun=new T.DirectionalLight(),cam=new T.PerspectiveCamera(60,1.6,.1,200),box=new T.BoxGeometry(),stuff=new T.MeshBasicMaterial();scene.add(sun,sun.target)
+  let got=null;const map={autoUpdate:false,needsUpdate:true,render(l,s){got=walk(s)}},walk=(s)=>{const l=[],go=o=>{if(!o.visible)return;if(o.isMesh)l.push(o);for(const c of o.children)go(c)};go(s);return l}
+  const all=[],hang=(p,deep)=>{const g=rand()<.4?new T.Mesh(box,stuff):new T.Group();g.position.set((rand()-.5)*60,rand()*4,(rand()-.5)*60);g.visible=rand()<.9;g.castShadow=rand()<.5;if(rand()<.1)g.layers.set(1);p.add(g);all.push(g);if(deep)for(let i=0;i<3;i++)hang(g,deep-1)};for(let i=0;i<40;i++)hang(scene,3)
+  createFlat({T,r:{shadowMap:map},scene,sun});const f=new T.Frustum(),m=new T.Matrix4(),s=new T.Sphere();let most=0
+  for(let i=0;i<40;i++){
+   if(i%7===3)hang(all[Math.floor(rand()*all.length)],1);if(i%7===5){const o=all[Math.floor(rand()*all.length)];o.removeFromParent()}
+   const o=all[Math.floor(rand()*all.length)];o.visible=!o.visible;o.position.x+=1
+   cam.position.set((rand()-.5)*40,2,(rand()-.5)*40);cam.rotation.set(0,rand()*7,0);cam.updateMatrixWorld();scene.updateMatrixWorld();look(cam,true)
+   const inside=o=>{box.boundingSphere||box.computeBoundingSphere();s.copy(box.boundingSphere).applyMatrix4(o.matrixWorld);return f.intersectsSphere(s)},same=(a,b,what)=>{assert.deepEqual(a.map(o=>o.id).sort((a,b)=>a-b),b.map(o=>o.id).sort((a,b)=>a-b),what)}
+   const truth=walk(scene);f.setFromProjectionMatrix(m.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse));const want=truth.filter(o=>o.layers.test(cam.layers)&&inside(o))
+   scene.onBeforeRender(null,scene,cam);same(walk(scene),want,'picture');most=Math.max(most,want.length)
+   map.render([sun],scene,cam);sun.shadow.updateMatrices(sun);f.copy(sun.shadow.getFrustum());same(got.filter(o=>o.castShadow),truth.filter(o=>o.castShadow&&inside(o)),'shadow')
+   scene.onAfterRender();same(walk(scene),truth,'the tree stays whole')
+  }
+  assert(most>5);return most+' parts at most'
  },
  signs(){
   const made=[],canvas=()=>{const a={width:0,height:0};a.getContext=()=>new Proxy({getImageData:(x,y,w,h)=>({data:new Uint8ClampedArray(w*h*4).fill(9)})},{get:(q,k)=>q[k]||(()=>{})});made.push(a);return a}

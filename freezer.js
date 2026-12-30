@@ -13,6 +13,8 @@ export const road=route([[-56,19.3],[-56,gate.z],[lane,gate.z],[lane,28.3]],1),b
 const stops=[23.3,25,26.7,28.3].map(z=>road.length-(28.3-z)),doorS=(()=>{let s=0;while(road.at(s).x<gate.x)s+=.01;return s})()
 const cageX=k=>lane+(k?-.60:.60),shelfX=k=>k?-50.13:-48.70,nearX=k=>k?-50.47:-48.33,hold=1.12
 
+// Bollards in front of the door, clear of the trolley.
+export const posts=[-1,1].map(e=>[room.x0-.45,gate.z+e*(gate.w/2+.35)])
 export class Freezer{
  constructor(){
   this.time=0;this.cartons=Array.from({length:44},(_,i)=>({i,slot:null,cage:null}))
@@ -94,7 +96,7 @@ export function buildFreezer(api){
  for(const z of [a-.06,b+.06])for(const f of sides)box(x0+f*(th/2+.05),gate.h/2,z,.12,gate.h,.14,D,undefined,0,round);for(const f of sides)box(x0+f*(th/2+.09),gate.h+.16,gate.z,.24,.32,gate.w+.36,0xb9c0c2,undefined,0,round)
  range(140);const curtain=group(x0-.04,0,gate.z);box(0,gate.h/2,0,.014,gate.h,gate.w-.04,0x2f6fa8,curtain);box(0,1.55,0,.018,.44,gate.w-.4,0xa8c4d4,curtain);for(let i=1;i<6;i++)box(0,i*.42,0,.020,.012,gate.w-.04,0x27608f,curtain);const foot=group(x0-.04,0,gate.z);box(0,.05,0,.06,.10,gate.w-.04,0xc22a20,foot)
  const signals=[0xff3a24,0x57ffa0].map((c,i)=>{const y=1.98-i*.13;box(x0-th/2-.05,y,b+.34,.07,.12,.12,K);const g=group(x0-th/2-.09,y,b+.34);glow(0,0,0,.006,.075,.075,c,g);return g})
- for(const z of [a-.35,b+.35]){tube(x0-.55,.45,z,.14,.90,.14,Y);tube(x0-.55,.62,z,.143,.12,.143,K);tube(x0-.55,.30,z,.143,.12,.143,K);box(x0-.55,.008,z,.26,.016,.26,D);solid(x0-.55,z,.18,.18)}
+ for(const [x,z] of posts){tube(x,.45,z,.14,.90,.14,Y);tube(x,.62,z,.143,.12,.143,K);tube(x,.30,z,.143,.12,.143,K);box(x,.008,z,.26,.016,.26,D);solid(x,z,.18,.18)}
  // Signs, thermometer, warm clothing.
  const fx=x0-th/2;box(x0-.10,4.02,gate.z,.06,.62,4.9,0x1f5fa8);for(const e of sides){box(x0-.04,3.93,gate.z+e*1.7,.05,.56,.05,S);box(x0-.02,3.70,gate.z+e*1.7,.16,.03,.12,S)};sign('TIEFKÜHLLAGER   −24 °C',x0-.134,4.02,gate.z,4.7,.46,undefined,-PI/2,'#1f5fa8','#ffffff')
  {const board=texture(768,400,(u,w,h)=>{u.fillStyle='#fff';u.fillRect(0,0,w,h);u.strokeStyle='#1f5fa8';u.lineWidth=10;u.strokeRect(5,5,w-10,h-10);u.lineCap='round';u.lineJoin='round'

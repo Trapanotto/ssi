@@ -21,17 +21,20 @@ scene.traverse(m=>{
  }
 })
 const seen=new Set(),rows=new Set()
-for(let i=0;i<F.lanes;i++)for(let n=0;n<8;n++){
+// Totes repeat after eight takts, cartons after a whole pallet with all its layers.
+for(let i=0;i<F.lanes;i++)for(let n=0;n<F.palletBeat/12;n++){
  const o=F.order(i,n)
- for(const [fn,start,end,w,h,d] of [[F.totePose,F.fillAt(i),F.emptyEnd(i),.313,.278,.221],[F.cartonPose,o.cartStart,o.end,.238,.237,.16]]){
-  if(fn===F.cartonPose&&!o.terminal)continue
+ for(const [fn,start,end,w,h,d] of [[F.totePose,o.from,o.until,.313,.278,.221],[F.cartonPose,o.cartStart,o.end,.238,.237,.16]]){
+  if(fn===F.cartonPose?!o.terminal:n>7)continue
   for(let t=start;t<=end;t+=.075){
-   const [x,y,z,,,tilt=0]=fn(o,t)
+   const [x,y,z,,yaw=0,lean=0]=fn(o,t)
+   // A tote that lies across the belt leans along z.
+   const across=Math.abs(Math.sin(yaw))>.999,tilt=across?-lean*Math.sign(Math.sin(yaw)):lean,[wx,dz]=across?[d,w]:[w,d]
    if(Math.abs(x)>84.75)continue
    for(const [a,b,c,u,v,r,id] of lookup.get(key(x,z))||[]){
-    if(seen.has(id)||Math.abs(a-x)>=u+w||Math.abs(c-z)>=r+d||y+h<=b-v||y+.038>=b+v)continue
+    if(seen.has(id)||Math.abs(a-x)>=u+wx||Math.abs(c-z)>=r+dz||y+h<=b-v||y+.038>=b+v)continue
     // Reject a corner below the inclined bottom contact plane.
-    const dx=tilt>0?Math.min(w,x-a+u):Math.max(-w,x-a-u)
+    const [p,q]=across?[z-c,r]:[x-a,u],dx=tilt>0?Math.min(w,p+q):Math.max(-w,p-q)
     if(y+.038-dx*Math.tan(tilt)>=b+v)continue
     seen.add(id)
     const k=[u,v,r].map(s=>s.toFixed(3)).join(' ')

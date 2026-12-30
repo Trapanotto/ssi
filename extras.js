@@ -25,7 +25,7 @@ export function buildExtras(api){
   const mat=new T.Mesh(new T.PlaneGeometry(X1-X0,ZB-Z0),vinyl);mat.rotation.x=-PI/2;mat.position.set(cx,.008,cz);mat.receiveShadow=true;scene.add(mat)
   for(const [x,z,w,d] of [[cx,ZB,X1-X0,.06],[X0,cz,.06,ZB-Z0],[X1,cz,.06,ZB-Z0]])box(x,.008,z,w,.016,d,zinc)
   // Partition: panel below, glass above, a rail on top. Glass is the pane of the forklift gates.
-  const glass=new T.MeshPhysicalMaterial({color:0xa9c6d2,metalness:.2,roughness:.12,opacity:.17,transparent:true,depthWrite:false});daylight(glass)
+  const glass=new T.MeshPhysicalMaterial({color:0xa9c6d2,metalness:.2,roughness:.12,opacity:.17,transparent:true,depthWrite:false,forceSinglePass:true});daylight(glass)
   const wall=(x,z,l,turn)=>{
    const g=group(x,0,z);g.rotation.y=turn
    box(0,.52,0,l,1.0,.06,0xc3c8c6,g,0,cube,laminate);box(0,2.36,0,l,.07,.08,D,g);box(0,1.03,0,l,.045,.08,D,g);box(0,.05,0,l,.10,.075,D,g)
@@ -101,8 +101,8 @@ export function buildExtras(api){
  // ---- Value-added services: two benches, labels, display building, goods behind.
  {
   const x0=35.0,z=-10.9
-  line(x0+4.6,-5.6,12.4,.09);line(x0+4.6,-13.1,12.4,.09);for(const x of [x0-1.6,x0+10.8])line(x,-9.35,.09,7.5)
-  sign('KONFEKTIONIERUNG',x0+4.6,.013,-5.15,4.6,.5,scene,0,'transparent','#ffd400',-PI/2)
+  line(x0+6.6,-5.6,16.4,.09);line(x0+6.6,-13.1,16.4,.09);for(const x of [x0-1.6,x0+14.8])line(x,-9.35,.09,7.5)
+  sign('KONFEKTIONIERUNG',x0+6.6,.013,-5.15,4.6,.5,scene,0,'transparent','#ffd400',-PI/2)
   // Steel frame over the benches carries lights and signs.
   for(const x of [x0-.9,x0+3.0,x0+6.9]){tube(x,1.35,z-.5,.06,2.7,.06,S)}box(x0+3.0,2.68,z-.5,7.9,.06,.06,S);box(x0+3,2.44,z-.45,7.8,.05,.05,S)
   sign('KONFEKTIONIERUNG  ·  DISPLAYBAU',x0+3,2.95,z-.45,4.4,.40,scene,0,'#ffd400','#14202a');box(x0+3,2.95,z-.47,4.46,.46,.02,D)
@@ -115,26 +115,17 @@ export function buildExtras(api){
    range(60)
    // Small bins in front of the operator, tape dispenser, scale or label printer.
    for(let i=0;i<4;i++)box(x-.95+i*.26,1.02,z-.17,.24,.15,.22,[0xffd414,0x2f5f8c,0xb8402f,0x4f6d58][(i+k)%4],scene,0,cube,binMat)
-   if(k){box(x+.45,.98,z-.05,.42,.14,.36,0xdadedd,scene,0,round);box(x+.45,1.06,z-.05,.36,.02,.32,S);box(x+.45,1.0,z+.135,.18,.06,.01,0x0f1c16)}else{box(x+.42,1.02,z-.05,.26,.22,.30,0x2a3035,scene,0,round);box(x+.42,1.0,z+.11,.14,.05,.012,W)}
-   box(x-.86,.95,z+.18,.09,.09,.20,0x24303a,scene,0,round);tube(x-.86,.98,z+.17,.11,.05,.11,0xc9a274,scene,PI/2)
-   // Displays being filled: a tray with rows of retail packs.
-   const full=k?9:15
-   box(x-.12,.94,z+.05,.60,.07,.40,0xe7e3d8,scene,0,cube,paperMat);box(x-.12,1.17,z-.14,.60,.40,.012,0xb8402f,scene,0,cube,paperMat);sign('ALBA',x-.12,1.27,z-.132,.36,.13,scene,0,'transparent','#ffffff')
-   for(let i=0;i<full;i++)box(x-.35+i%5*.115,1.04,z-.05+Math.floor(i/5)*.115,.105,.17,.10,[0xb8402f,0x2f7a86,0xd39a2e][Math.floor(i/5)],scene,0,cube,paperMat)
-   for(let i=0;i<7;i++)box(x-.5+.018*(i%3),.29+i*.022,z,.62,.02,.42,i%2?0xc9a274:0xd6b184,scene,0,cube,paperMat);box(x+.45,.39,z,.5,.24,.42,0xc9a274,scene,0,cube,paperMat)
+   if(!k){box(x+.42,1.02,z-.05,.26,.22,.30,0x2a3035,scene,0,round);box(x+.42,1.0,z+.11,.14,.05,.012,W)}
+   {const q=x+(k?.97:-.86);box(q,.95,z+.18,.09,.09,.20,0x24303a,scene,0,round);tube(q,.98,z+.17,.11,.05,.11,0xc9a274,scene,PI/2)}
+   // A tray with rows of retail packs. The one on the other bench is filled by the kitting in annex.js.
+   if(!k){box(x-.12,.94,z+.05,.60,.07,.40,0xe7e3d8,scene,0,cube,paperMat);box(x-.12,1.17,z-.14,.60,.40,.012,0xb8402f,scene,0,cube,paperMat);sign('ALBA',x-.12,1.27,z-.132,.36,.13,scene,0,'transparent','#ffffff')}
+   if(!k)for(let i=0;i<15;i++)box(x-.35+i%5*.115,1.04,z-.05+Math.floor(i/5)*.115,.105,.17,.10,[0xb8402f,0x2f7a86,0xd39a2e][Math.floor(i/5)],scene,0,cube,paperMat)
+   if(!k)for(let i=0;i<7;i++)box(x-.5+.018*(i%3),.29+i*.022,z,.62,.02,.42,i%2?0xc9a274:0xd6b184,scene,0,cube,paperMat);box(x+.45,.39,z,.5,.24,.42,0xc9a274,scene,0,cube,paperMat)
    range(300)
    box(x,.011,z+.95,1.9,.02,.95,0x2b3033);for(const e of sides)box(x,.012,z+.95+e*.45,1.9,.022,.05,Y)
   }
-  // The worker takes packs from the bin and sets them into the tray.
-  {const x=x0+1,p=group(x-.05,.02,z+.64),pose=mobilePose(employee(p,3,undefined),false),pack=group();solid(x-.05,z+.64,.5,.4);shadow(0,0,.9,.8,p)
-   box(0,0,0,.105,.17,.10,0xd39a2e,pack,0,cube,paperMat)
-   updates.push((t,eye)=>{if((x-eye.x)**2+(z-eye.z)**2>70**2)return
-    const u=t%6.4/6.4,s=T.MathUtils.smoothstep,out=s(u,.06,.24)-s(u,.36,.58),side=.34*(s(u,.02,.22)-s(u,.32,.52)),h=.10*Math.sin(PI*s(u,.24,.56))
-    const w=-.50-.27*out,y=1.05+h;pose.life=t;pose.loose=0;pose.side=0
-    pose(-side,w,y,.062,0,0,.12*Math.sin(t*.4)-side*.5)
-    pack.visible=u>.20&&u<.62;pack.position.set(p.position.x-side,y,p.position.z+w)})}
   // Gravity flow rack behind: six channels of cartons per level.
-  const fx=x0+9.0,fz=-10.2
+  const fx=x0+13,fz=-10.2
   for(const s of sides)for(const e of [-1,0,1]){box(fx+s*1.25,1.05,fz+e*1.0,.07,2.1,.07,blue)}
   for(let l=0;l<3;l++){const g=group(fx,.45+l*.62,fz);g.rotation.x=.07;for(const s of sides){box(s*1.22,0,0,.05,.09,2.2,S,g)}for(let c=0;c<=5;c++)box(-1.2+c*.48,.05,0,.02,.06,2.2,Y,g);box(0,-.02,1.09,2.44,.09,.04,0xe27423,g);range(45);for(let c=0;c<5;c++)for(let j=0;j<11;j++)tube(-.96+c*.48,.03,-1+j*.2,.035,.42,.035,S,g,PI/2);range(90)
    for(let c=0;c<5;c++)for(let j=0;j<4+((c*3+l)%3)-1;j++){const h=.22+.05*((c+l)%3);box(-.96+c*.48,.05+h/2,.86-j*.43,.38,h,.38,[0xd6b083,0xeef0ee,0xb8402f,0xc89d6b,0x2f6b9b][(c+l*2)%5],g,0,cube,paperMat);box(-.96+c*.48,.05+h*.5,1.052-j*.43,.14,.08,.004,W,g,0,cube,labelMat)};range(300)}
@@ -152,12 +143,12 @@ export function buildExtras(api){
    if(built===4){box(x,1.66,zz-.18,.58,.26,.014,c,scene,0,cube,cloth);sign('ALBA',x,1.66,zz-.171,.42,.17,scene,0,'transparent','#ffffff')}
    solid(x,zz,.62,.42);range(300)
   }
-  shadow(x0+4.83,-6.42,4.2,1.1)
+  shadow(x0+4.83,-6.42,4.2,1.1);sign('MUSTERDISPLAYS',x0+4.83,.013,-5.92,2.6,.26,scene,0,'transparent','#ffd400',-PI/2)
   put('retail',x0-.9,-6.55,.02);put('mixed',x0+6.7,-7.6,-.02);put('white',x0+8.3,-7.5,.01)
  }
 
- // ---- People under way. Two walk the green path between the shuttle building's docks,
- // one counts stock in the reserve racks, a guide shows visitors around.
+ // ---- People under way. Two walk the green path between the shuttle building's docks, each on a stretch of their own:
+ // on a shared one the faster would walk through the other. One counts stock in the reserve racks, a guide shows visitors around.
  const paces=[]
  function walker(route,index,outfit,hold){
   // route: [x, z, pause in s, where to look during the pause (radians) or undefined]
@@ -200,8 +191,8 @@ export function buildExtras(api){
   return m
  }
  const walkers=[
-  walker([[59.85,-11.4,5,PI/2],[59.85,20.6,3,-PI/2],[58.75,20.6,0],[58.75,-11.4,0]],1,undefined,{start:2}),
-  walker([[58.75,14,0],[58.75,-10.4,6,PI/2],[59.85,-10.4,0],[59.85,19.4,4,PI/2],[58.75,19.4,0]],6,undefined,{tool:'tablet',always:true,start:1,speed:1.12})]
+  walker([[59.85,6.4,5,PI/2],[59.85,20.6,3,-PI/2],[58.75,20.6,0],[58.75,6.4,0]],1,undefined,{start:2}),
+  walker([[58.75,1,0],[58.75,-11.4,6,PI/2],[59.85,-11.4,0],[59.85,4.9,4,PI/2],[58.75,4.9,0]],6,undefined,{tool:'tablet',always:true,start:1,speed:1.12})]
  walkers.push(walker([[-59.3,4.5,9,0],[-59.3,21.5,7,PI]],2,undefined,{tool:'cart',start:3,speed:1.05}))
  {const stops=[];for(let i=0;i<9;i++)stops.push([27.4+i*3.1,53.0,7+i%3*2,i%2?PI:0]);for(let i=7;i>0;i--)stops.push([27.4+i*3.1-1.2,53.0,6+i%2*3,i%2?0:PI]);walkers.push(walker(stops,7,undefined,{tool:'scanner',speed:1.05}))}
  {
@@ -291,10 +282,10 @@ export function buildExtras(api){
  const path=[];{const lane=k=>za+k*pitch,order=[0,2,4,6,8,7,5,3,1];order.forEach((k,i)=>{const z=lane(k),next=lane(order[(i+1)%n]),right=i%2===0,a=right?xa:xb,b=right?xb:xa;for(let j=0;j<=70;j++)path.push([a+(b-a)*j/70,z]);const r=(next-z)/2;for(let j=1;j<16;j++){const u=j/16*PI;path.push([b+(right?1:-1)*Math.abs(r)*Math.sin(u),z+r*(1-Math.cos(u))])}})}
  if(n%2){const [x,z]=path.at(-1);for(let j=1;j<=70;j++)path.push([x+(xa-x)*j/70,za+pitch*(j<8?1-.5*j/8:.5)]);}
  const lengths=[0];for(let i=1;i<=path.length;i++){const a=path[i-1],b=path[i%path.length];lengths.push(lengths[i-1]+Math.hypot(b[0]-a[0],b[1]-a[1]))}
- const total=lengths.at(-1),clean={s:40,v:0,x:xa,z:za,a:0,i:0}
+ const total=lengths.at(-1),clean={s:40,v:0,x:xa,z:za,a:0,i:0};let heed=[]
  const at=s=>{s=(s%total+total)%total;let lo=0,hi=lengths.length-1;while(hi-lo>1){const m=lo+hi>>1;if(lengths[m]<=s)lo=m;else hi=m}const a=path[lo%path.length],b=path[(lo+1)%path.length],u=(s-lengths[lo])/Math.max(1e-6,lengths[lo+1]-lengths[lo]);return [a[0]+(b[0]-a[0])*u,a[1]+(b[1]-a[1])*u]}
  function drive(dt,eye){
-  const near=eye&&Math.hypot(eye.x-clean.x-Math.sin(clean.a)*.8,eye.z-clean.z-Math.cos(clean.a)*.8)<1.7
+  const near=eye&&Math.hypot(eye.x-clean.x-Math.sin(clean.a)*.8,eye.z-clean.z-Math.cos(clean.a)*.8)<1.7||heed.some(p=>Math.hypot(p.x-clean.x-Math.sin(clean.a)*1.1,p.z-clean.z-Math.cos(clean.a)*1.1)<1.05)
   const p=at(clean.s),q=at(clean.s+.55),want=Math.atan2(q[0]-p[0],q[1]-p[1]),d=want-clean.a-2*PI*Math.round((want-clean.a)/(2*PI)),bend=Math.min(1,Math.abs(d)*2.2)
   const goal=near?0:.95*(1-.6*bend);clean.v+=Math.max(-1.6*dt,Math.min(.5*dt,goal-clean.v));clean.s+=clean.v*dt
   clean.a+=clean.v>.01?d*Math.min(1,dt*3.4*clean.v/.6):0;[clean.x,clean.z]=at(clean.s)
@@ -366,7 +357,7 @@ export function buildExtras(api){
  roads.forEach((c,i)=>c.beam=i)
  let time=0
  return {
-  outdoors:meshes.flatMap(m=>[m.a,m.b]),clean,people:walkers,
+  outdoors:meshes.flatMap(m=>[m.a,m.b]),clean,people:walkers,heed:l=>heed=l,
   // The robot goes around nobody: it waits until the way is free.
   blocked:(x,z)=>Math.hypot(x-clean.x,z-clean.z)<.78||walkers.some(m=>Math.hypot(x-m.x,z-m.z)<.45||m.push&&Math.hypot(x-m.x+Math.sin(m.a)*.98,z-m.z+Math.cos(m.a)*.98)<.72),
   step(dt,eye){time+=dt;const d=Math.min(dt,.1);drive(d,eye);for(const go of paces)go(d,eye)},

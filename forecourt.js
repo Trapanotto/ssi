@@ -4,12 +4,26 @@ import {shell,court,yard} from './plan.js'
 import {machine} from './machines.js'
 import {noiseGLSL} from './landscape.js'
 import {blank} from './surfaces.js'
+import {fit,weak} from './quality.js'
 
 // Asphalt with a concrete loading apron. All wear is evaluated in world
 // coordinates, so neither the photo tile nor the slab grid repeats visibly.
 // 'mirror' supplies the reflected yard; it is only sampled where water stands.
 export function weatheredGround(material,{paving,mirror}){
  const initial=material.onBeforeCompile
+ // Weak devices: asphalt and slabs with their joints and wear, without cracks, drips and puddles.
+ if(weak()){
+  material.onBeforeCompile=s=>{
+   initial(s);s.uniforms.abraded={value:paving}
+   s.fragmentShader='uniform sampler2D abraded;\n'+noiseGLSL+s.fragmentShader.replace('#include <map_fragment>',`#include <map_fragment>
+    vec2 g=hallPos.xz,pixel=fwidth(g);float stone=dot(diffuseColor.rgb,vec3(.33)),middle=.5*vnoise(g*.31+4.)+.3*vnoise(g*.09),near=1.-smoothstep(.02,.12,max(pixel.x,pixel.y));
+    float wear=texture2D(abraded,vec2((g.x+197.75)/118.,(${yard.to.toFixed(1)}-g.y)/${yard.length.toFixed(1)})).r;
+    vec2 edge=(.5-abs(fract(vec2((g.x+104.45)/6.1,(g.y+1.)/5.))-.5))*vec2(6.1,5.),aa=max(vec2(.011),pixel*.75),joint=(1.-smoothstep(vec2(.006),vec2(.006)+aa,edge))*min(vec2(1.),.017/aa);
+    vec3 bitumen=vec3(.208,.203,.193)*(.55+3.1*stone)*(.88+.45*middle),cement=vec3(.505,.487,.448)*(.72+.45*middle)*(.80+1.1*stone)*(1.-.72*max(joint.x,joint.y));
+    diffuseColor.rgb=mix(bitumen,cement,step(-104.45,g.x))*mix(wear,.42+.58*wear,near*.35);`)
+  }
+  material.customProgramCacheKey=()=>'yard';return
+ }
  material.onBeforeCompile=s=>{
   initial(s)
   s.uniforms.abraded={value:paving};s.uniforms.reflected=mirror.map;s.uniforms.mirrorMatrix=mirror.matrix
@@ -110,6 +124,7 @@ float edgeCells(vec2 p){
 export function wornPaint(T,daylight){
  const m=new T.MeshStandardMaterial({roughness:.72,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1})
  daylight(m)
+ if(weak())return m
  const first=m.onBeforeCompile
  m.onBeforeCompile=s=>{
   first(s)
@@ -140,14 +155,14 @@ function panelTexture(T){
  }
  const g=u.createLinearGradient(0,880,0,1024);g.addColorStop(0,'rgba(74,68,56,0)');g.addColorStop(1,'rgba(74,68,56,.42)')
  u.globalAlpha=1;u.fillStyle=g;u.fillRect(0,880,1024,144)
- const t=new T.CanvasTexture(c);t.colorSpace=T.SRGBColorSpace;t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=8
+ const t=new T.CanvasTexture(fit(c,512));t.colorSpace=T.SRGBColorSpace;t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=8
  return t
 }
 // Profiled wall sheet: 250 mm pitch, joints every metre and rain marks.
 export function trapezoid({T,daylight},height){
  const canvas=(draw,srgb)=>{
   const c=blank(1024,512);draw(c.getContext('2d'))
-  const t=new T.CanvasTexture(c);t.wrapS=T.RepeatWrapping;t.wrapT=T.ClampToEdgeWrapping;t.anisotropy=16;t.repeat.set(shell.length/4,1)
+  const t=new T.CanvasTexture(fit(c,512));t.wrapS=T.RepeatWrapping;t.wrapT=T.ClampToEdgeWrapping;t.anisotropy=16;t.repeat.set(shell.length/4,1)
   if(srgb)t.colorSpace=T.SRGBColorSpace
   return t
  }
@@ -205,14 +220,15 @@ export function buildForecourt(api,{docks,longDock,glass,paintMark}){
    if(i%3===1)for(let j=0;j<5;j++)mark(-87.5-j*3.1,b+k*2.2,1.1,.10,W)
   }
   // Chock on its chain beside a free bay, in front of the trailer wheels otherwise.
-  const rest=longDock(i)
+  // The lorry of WE 20 comes and goes, its chock hangs on the wall.
+  const rest=longDock(i)>6&&longDock(i)
   for(const k of rest?both:[1])box(rest?-85.13:-80.62,-1.06,b+k*(rest?1.12:2.32),.42,.24,.2,Y,scene,rest?-.42:.42,round)
   box(-80.34,-.62,b+2.32,.03,.7,.03,S)
   box(-80.36,1.35,b+2.42,.12,.42,.22,D,scene,0,round)
   glow(-80.43,1.46,b+2.42,.03,.12,.12,i%4===3?0xff2a16:0x20ff72);tube(-80.43,1.24,b+2.42,.12,.02,.12,K,scene,pi/2)
   if(!longDock(i))return
   const g=group(-80.21-longDock(i),0,b)
-  api.rigs?.get(i>docks.length-3?'S'+(i-docks.length+20):i<3?'W'+i:'B'+(i-4))?.push(g)
+  api.rigs?.get(i>docks.length-4?'S'+(i-docks.length+21):i<3?'W'+i:'B'+(i-4))?.push(g)
   g.add(machine('Tractor',daylight,liveries[i%liveries.length]).clone())
   for(const s of both){
    for(const x of [-3.21,-.15])wheel(g,x,s*1.01,s)
@@ -345,8 +361,8 @@ export function buildForecourt(api,{docks,longDock,glass,paintMark}){
   for(let i=0;i<6;i++)box(x-1.0+i*.4,-.62,z+half-.06,.2,.13,.012,i%2?W:red)
  }
  const names=['SSI','ALPENFRACHT','SSI','RHEIN CARGO','SSI','NORDLINIE'],slots=[0,1,3,4,6,8]
- // Beside the turning area of the annex docks, along the south fence.
- const px=-97,pz=24
+ // West of the turning area of the annex docks, along the south fence.
+ const px=-131,pz=24
  for(let i=0;i<=10;i++)mark(px-i*4.05,287.5+pz,.12,17,W)
  slots.forEach((n,i)=>trailer(px-2.02-n*4.05,289+pz+(i%3)*.35,name(i)==='SSI'?0xd8dad6:curtain[i],name(i)))
  function name(i){return names[i]}
@@ -377,7 +393,7 @@ export function buildForecourt(api,{docks,longDock,glass,paintMark}){
  const sheet=new T.MeshStandardMaterial({roughness:.58,metalness:.18,side:T.DoubleSide})
  daylight(sheet)
  const base=sheet.onBeforeCompile
- sheet.onBeforeCompile=s=>{
+ if(!weak())sheet.onBeforeCompile=s=>{
   base(s)
   s.fragmentShader=noiseGLSL+s.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
    vec2 v=vec2(hallPos.x+hallPos.z*.7,hallPos.y);
@@ -386,7 +402,7 @@ export function buildForecourt(api,{docks,longDock,glass,paintMark}){
    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.115,.050,.024)*(.6+speck),smoothstep(.76,.83,speck+.16*streak)*.7);
    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(dot(diffuseColor.rgb,vec3(.33))),.22);`)
  }
- sheet.customProgramCacheKey=()=>'container'
+ if(!weak())sheet.customProgramCacheKey=()=>'container'
  const paints=[0x8d2f22,0x1f4f7d,0x2f6a55,0xb5642a,0x5d676c,0x7a1f2b]
  const stack=[[-98,-37.7,2],[-98,-40.7,2],[-98,-43.7,1],[-111.6,-40.7,2],[-111.6,-43.7,2],[-125.2,-43.7,1],[-125.2,-40.7,1]]
  let id=0

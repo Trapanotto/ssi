@@ -1,6 +1,6 @@
-// Reach truck and route train over two hours: nothing is lost, doubled, overlapping or jumping.
+// Reach truck over two hours: nothing is lost, doubled, overlapping or jumping. The route train has its own test.
 const assert=require('node:assert/strict')
-const M=(()=>{const module={exports:{}};eval(require('esbuild').buildSync({stdin:{contents:`export * as T from 'three';export * from './reachtruck.js';export {buildRouteTrain,at,ring,round_} from './routetrain.js'`,resolveDir:__dirname},bundle:true,platform:'node',format:'cjs',write:false}).outputFiles[0].text);return module.exports})()
+const M=(()=>{const module={exports:{}};eval(require('esbuild').buildSync({stdin:{contents:`export * as T from 'three';export * from './reachtruck.js'`,resolveDir:__dirname},bundle:true,platform:'node',format:'cjs',write:false}).outputFiles[0].text);return module.exports})()
 const {T}=M,none=()=>{},scene=new T.Group()
 const group=(x=0,y=0,z=0,p=scene)=>{const g=new T.Group();g.position.set(x,y,z);p.add(g);return g}
 const api={scene,group,box:none,tube:none,glow:none,sign:none,logoPlate:none,line:none,solid:none,shadow:none,range:none,pallet:none,tote:none,machine:()=>new T.Group(),employee:()=>({pose:none,handleRise:0}),goods:{pick:()=>({}),put:none}}
@@ -15,27 +15,14 @@ const eye=new T.Vector3(45,1.7,20),P=p=>p.getWorldPosition(new T.Vector3())
   // Racking stands at z 54.448-55.552 and 58.448-59.552, uprights included.
   for(const [x,z] of corners(-1.5,-.35,.635))assert(z>55.60&&z<58.40,`truck body in the racking ${z.toFixed(2)} ${m.state} t ${t.toFixed(1)}`)
   if(m.held&&m.reach<.01&&m.key!=='z'&&!(Math.abs(m.a)<.01))for(const [x,z] of corners(-.13,.81,.6))assert(z>55.60&&z<58.44,`load in the racking ${z.toFixed(2)} a ${m.a.toFixed(2)}`)
+  // The beams begin at z 58.476. Neither load nor forks may go up or down behind that.
+  if(m.key==='lift'&&m.reach<.01&&Math.abs(m.a)<.01)assert(m.z+(m.held?.69:.65)<58.45,`lifts inside the racking, ${(m.z+.69).toFixed(2)}`)
   const at=loads.filter(l=>l.at).map(l=>l.at);assert.equal(new Set(at).size,at.length,'two pallets in one place');assert.equal(at.length+(m.held?1:0),4)
-  const now=loads.map(l=>P(l.g));if(last)now.forEach((p,i)=>assert(p.distanceTo(last[i])<.15,`pallet ${i} jumps ${p.distanceTo(last[i]).toFixed(2)} ${m.state} t ${t.toFixed(1)}`));last=now
-  if(m.held!==held){if(held)trips++;held=m.held}
+  const now=loads.map(l=>P(l.g)),at0=last;if(last)now.forEach((p,i)=>assert(p.distanceTo(last[i])<.15,`pallet ${i} jumps ${p.distanceTo(last[i]).toFixed(2)} ${m.state} t ${t.toFixed(1)}`));last=now
+  if(m.held!==held){now.forEach((p,i)=>assert(p.distanceTo(at0[i])<.012,`pallet ${i} shifts by ${p.distanceTo(at0[i]).toFixed(3)} m when the forks take it or leave it`));if(held)trips++;held=m.held}
  }
  assert(trips>40,'too few pallets moved: '+trips);console.log('Reach truck: '+trips+' pallets moved, none lost')
  const before=m.x;for(let i=0;i<400;i++)r.step(.05,{x:m.x+1,z:m.z});assert(Math.abs(m.x-before)<2.2,'drives on although somebody stands there')
-}
-// ---- Route train
-{
- const r=M.buildRouteTrain(api),{m,totes,people,spots}=r;let last=null,stops=0,state='',away=[0,0],where=totes.map(t=>t.on.join())
- for(let t=0;t<7200;t+=.05){
-  r.step(.05,null);r.view(t,eye.set(m.x+4,1.7,m.z))
-  const seat=totes.filter(q=>!q.roll).map(q=>q.on[0]==='hand'||q.on[0]==='rack'?q.on.join():q.on.join()+','+(q.on[0]==='train'?q.f:q.slot));assert.equal(new Set(seat).size,seat.length,'two totes in one slot: '+seat)
-  const now=totes.map(q=>P(q.p));if(last)now.forEach((p,i)=>assert(p.distanceTo(last[i])<.16||totes[i].on[0]==='rack'&&totes[i].u>.95,`tote ${i} jumps ${p.distanceTo(last[i]).toFixed(2)} ${totes[i].on} t ${t.toFixed(1)}`));last=now
-  for(let i=0;i<9;i++)for(let j=0;j<i;j++)if(Math.abs(now[i].y-now[j].y)<.09)assert(Math.hypot(now[i].x-now[j].x,now[i].z-now[j].z)>.40,`totes ${j} and ${i} overlap at t ${t.toFixed(1)} ${totes[i].on} ${totes[j].on}`)
-  // Trailers stay clear of the decks of the stops and of the people.
-  for(const d of [0,2.95,5.95])for(const e of [-.9,0,.9]){const p=r.at(m.s-d-e);for(const pair of spots)for(const c of pair)assert(Math.abs(p[0]-c.x)>1.0+.46||Math.abs(p[1]-c.z)>.36+.47,'trailer touches a stop');for(const q of people)assert(Math.hypot(p[0]-q.x,p[1]-q.z)>.80,'somebody is run over')}
-  if(m.state!==state){if(m.state==='Halt')stops++;state=m.state}
-  totes.forEach((q,i)=>{const w=q.on.join();if(w!==where[i]){if(q.on[0]==='train'){assert.equal(q.full,q.on[1]===0,'wrong content on the trailer');away[q.on[1]]++}where[i]=w}})
- }
- assert(stops>100,'train stops: '+stops);assert(away[0]>150&&Math.abs(away[0]-away[1])<=6,'totes moved: '+away);console.log(`Route train: ${stops} stops, ${away[0]} full and ${away[1]} empty totes carried`)
 }
 // ---- Pocket sorter: orders keep together, wait packed in five lanes and leave in another order
 {

@@ -2,7 +2,10 @@
 // generated at start-up, so the single HTML file carries no panorama photo.
 import * as T from 'three'
 import {blank} from './surfaces.js'
+import {weak} from './quality.js'
+import {later,hollow} from './parcel.js'
 import {finishOf} from './lighting.js'
+import {apple} from './links.js'
 import {times} from './daytime.js'
 
 // The painted horizon has to dissolve into the same colour as the scene fog.
@@ -14,10 +17,12 @@ float vnoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*f*(f*(f*6.-15.)+10.);
 float fbm(vec2 p){float s=0.,a=.5;for(int i=0;i<6;i++){s+=a*vnoise(p);p=mat2(1.6,1.2,-1.2,1.6)*p+7.3;a*=.5;}return s;}
 `
 export {noise as noiseGLSL}
-export function paintSky(renderer,s=times[0].sky){
- const target=new T.WebGLRenderTarget(4096,2048,{type:T.HalfFloatType,depthBuffer:false,wrapS:T.RepeatWrapping})
+// later: only hands the program to the driver. The picture stays empty until 'paint' is called.
+let painter
+export function paintSky(renderer,s=times[0].sky,later){
+ const wide=weak()?2048:4096,target=new T.WebGLRenderTarget(wide,wide/2,{type:T.HalfFloatType,depthBuffer:false,wrapS:T.RepeatWrapping})
  target.texture.mapping=T.EquirectangularReflectionMapping
- const mesh=new T.Mesh(new T.PlaneGeometry(2,2),new T.ShaderMaterial({depthTest:false,depthWrite:false,
+ const mesh=painter??=new T.Mesh(new T.PlaneGeometry(2,2),new T.ShaderMaterial({depthTest:false,depthWrite:false,
   uniforms:{haze:{value:haze},sunDir:{value:s.sun},low:{value:s.low},high:{value:s.high},glow:{value:s.glow},disc:{value:s.disc},bright:{value:s.bright},dark:{value:s.dark},veilCol:{value:s.veil},landDim:{value:s.land},stars:{value:s.stars},over:{value:s.over??0}},
   vertexShader:'varying vec2 q;void main(){q=uv;gl_Position=vec4(position.xy,0.,1.);}',
   fragmentShader:`varying vec2 q;uniform vec3 haze,sunDir,low,high,glow,bright,dark,veilCol;uniform float disc,landDim,stars,over;${noise}
@@ -70,17 +75,32 @@ export function paintSky(renderer,s=times[0].sky){
   }`}))
  mesh.frustumCulled=false
  const camera=new T.OrthographicCamera(-1,1,1,-1,0,1)
- renderer.setRenderTarget(target);renderer.render(mesh,camera);renderer.setRenderTarget(null)
- mesh.geometry.dispose();mesh.material.dispose()
+ for(const [k,v] of Object.entries({sunDir:s.sun,low:s.low,high:s.high,glow:s.glow,disc:s.disc,bright:s.bright,dark:s.dark,veilCol:s.veil,landDim:s.land,stars:s.stars,over:s.over??0}))mesh.material.uniforms[k].value=v
+ const paint=()=>{renderer.setRenderTarget(target);renderer.render(mesh,camera);renderer.setRenderTarget(null)}
+ if(later){renderer.setRenderTarget(target);renderer.compile(mesh,camera);renderer.setRenderTarget(null);target.texture.userData.paint=paint}else paint()
+ target.texture.addEventListener('dispose',()=>target.dispose())
  return target.texture
 }
+// The sky as the cube the renderer draws. It would make the same one by itself, but keep the
+// panorama next to it and add six depth buffers: 170 MB on the graphics card for nothing.
+export function skyCube(renderer,sky){
+ if(renderer.coordinateSystem===undefined)return sky // tests without a graphics card
+ const cube=new T.WebGLCubeRenderTarget(weak()?640:sky.image.height,{depthBuffer:false}).fromEquirectangularTexture(renderer,sky)
+ cube.texture.addEventListener('dispose',()=>cube.dispose());sky.dispose()
+ return cube.texture
+}
 
-function randomiser(seed){return ()=>(seed=seed*16807%2147483647)/2147483647}
+function randomiser(seed){return ()=>(seed=nextSeed(seed))/2147483647}
 // Four leafy sprays share one atlas. The colour channel is bled under the
 // transparent texels, otherwise distant crowns pick up a dark outline.
 function sprayTexture(needles){
+ const map=new T.DataTexture(null,512,512)
+ map.colorSpace=T.SRGBColorSpace;map.generateMipmaps=true;map.minFilter=T.LinearMipmapLinearFilter;map.magFilter=T.LinearFilter
+ map.anisotropy=4;if(apple())leafy(map,needles);else later(()=>leafy(map,needles));return map
+}
+function leafy(map,needles){
  const size=512,half=size/2,canvas=blank(size,size)
- const u=canvas.getContext('2d'),rand=randomiser(needles?911:77)
+ const u=canvas.getContext('2d',{willReadFrequently:true}),rand=randomiser(needles?911:77)
  for(let n=0;n<4;n++){
   u.save();u.beginPath();u.rect(n%2*half,(n>>1)*half,half,half);u.clip()
   u.translate(n%2*half+half/2,(n>>1)*half+half*.97)
@@ -126,19 +146,23 @@ function sprayTexture(needles){
   }
   const data=new Uint8Array(d.length)
   for(let y=0;y<size;y++)data.set(d.subarray((size-1-y)*size*4,(size-y)*size*4),y*size*4)
-  const map=new T.DataTexture(data,size,size)
-  map.colorSpace=T.SRGBColorSpace;map.generateMipmaps=true;map.minFilter=T.LinearMipmapLinearFilter;map.magFilter=T.LinearFilter
-  map.anisotropy=4;map.needsUpdate=true
-  return map
+  map.image.data=data;map.needsUpdate=true
  }
- return new T.CanvasTexture(canvas)
 }
+// Painted before the shaders go out: read back later, it would wait in Safari until they are translated.
+let spray
+export const growSpray=()=>spray??=sprayTexture(false)
 // Grow a crown recursively and hang sprays on the outer twigs.
 // 'thin' keeps every n-th spray and enlarges it, for trees seen from afar.
-function grow(seed,{height,spread,clear,density,limbs=4},thin=1){
- const rand=randomiser(seed),wood={p:[],n:[],i:[]},leaf={p:[],n:[],uv:[],c:[],i:[]}
+// One tree in several versions: 'thins' says for each that only every so many-th card remains.
+function grow(seed,kind,thins=[1]){
+ const versions=thins.map(()=>({wood:hollow({position:3,normal:3}),leaf:hollow({position:3,normal:3,uv:2,color:3})}))
+ later(()=>sprout(versions,seed,kind,thins));return versions
+}
+function sprout(versions,seed,{height,spread,clear,density,limbs=4},thins){
+ const rand=randomiser(seed),kits=thins.map(thin=>({thin,wood:{p:[],n:[],i:[]},leaf:{p:[],n:[],uv:[],c:[],i:[]}}))
  const V=T.Vector3,centre=new V(0,height*.62,0),tips=[]
- function limb(points,radii){
+ function limb(wood,points,radii){
   const sides=radii[0]>.09?9:5,first=wood.p.length/3
   const a=new V(),b=new V(),axis=new V()
   points.forEach((p,k)=>{
@@ -169,12 +193,12 @@ function grow(seed,{height,spread,clear,density,limbs=4},thin=1){
    }
    if(level>=2)tips.push([p.clone(),d.clone(),level])
   }
-  if(level<(thin>1?3:limbs))limb(points,radii)
+  for(const {thin,wood} of kits)if(level<(thin>1?3:limbs))limb(wood,points,radii)
  }
  branch(new V(0,-.1,0),new V(0,1,0),height*.86,height*.0165+.03,0)
  // Thin the candidates to a stable card budget for every generated shape.
  const keep=Math.min(1,density/tips.length),q=new T.Quaternion(),x=new V(),y=new V(),z=new V(),out=new V()
- let card=0
+ let card=0;const corners=[[-1,0],[1,0],[1,1],[-1,1]]
  for(const [p,d] of tips){
   if(rand()>keep)continue
   out.subVectors(p,centre);out.y*=.72
@@ -182,26 +206,29 @@ function grow(seed,{height,spread,clear,density,limbs=4},thin=1){
   y.copy(d).addScaledVector(out,.7);y.y-=.12;y.normalize()
   z.set(rand()-.5,rand()-.5,rand()-.5).addScaledVector(out,.55).cross(y).normalize()
   x.copy(z);z.crossVectors(x,y)
-  const s=height*(.050+rand()*.031)*Math.sqrt(thin)*(thin>1?.93:1),cell=Math.floor(rand()*4),u=cell%2*.5,v=(cell>>1)*.5,base=leaf.p.length/3
+  const span=height*(.050+rand()*.031),cell=Math.floor(rand()*4),u=cell%2*.5,v=(cell>>1)*.5
   const under=Math.min(1,Math.max(0,(p.y-clear)/(height-clear)))
   const shade=(.24+.76*depth**1.9)*(.60+.4*under**.7)*(.86+rand()*.28),warm=rand()
-  if(card++%thin)continue
-  for(const [a,b] of [[-1,0],[1,0],[1,1],[-1,1]]){
-   leaf.p.push(p.x+x.x*a*s*.62+y.x*(b*1.25-.18)*s,p.y+x.y*a*s*.62+y.y*(b*1.25-.18)*s,p.z+x.z*a*s*.62+y.z*(b*1.25-.18)*s)
-   const n=out.clone().multiplyScalar(.82).addScaledVector(z,.18*Math.sign(z.dot(out)||1)).addScaledVector(x,a*.22).normalize()
-   leaf.n.push(n.x,n.y,n.z);leaf.uv.push(u+(a+1)*.25,v+b*.5)
-   leaf.c.push(shade*(.94+.13*warm),shade,shade*(.92-.1*warm))
+  const at=card++
+  for(const {thin,leaf} of kits){
+   if(at%thin)continue
+   const s=span*Math.sqrt(thin)*(thin>1?.93:1),base=leaf.p.length/3
+   for(const [a,b] of corners){
+    leaf.p.push(p.x+x.x*a*s*.62+y.x*(b*1.25-.18)*s,p.y+x.y*a*s*.62+y.y*(b*1.25-.18)*s,p.z+x.z*a*s*.62+y.z*(b*1.25-.18)*s)
+    const n=out.clone().multiplyScalar(.82).addScaledVector(z,.18*Math.sign(z.dot(out)||1)).addScaledVector(x,a*.22).normalize()
+    leaf.n.push(n.x,n.y,n.z);leaf.uv.push(u+(a+1)*.25,v+b*.5)
+    leaf.c.push(shade*(.94+.13*warm),shade,shade*(.92-.1*warm))
+   }
+   leaf.i.push(base,base+1,base+2,base,base+2,base+3)
   }
-  leaf.i.push(base,base+1,base+2,base,base+2,base+3)
  }
- const make=g=>{
-  const b=new T.BufferGeometry()
+ const make=(b,g)=>{
   b.setAttribute('position',new T.Float32BufferAttribute(g.p,3));b.setAttribute('normal',new T.Float32BufferAttribute(g.n,3))
   if(g.uv)b.setAttribute('uv',new T.Float32BufferAttribute(g.uv,2))
   if(g.c)b.setAttribute('color',new T.Float32BufferAttribute(g.c,3))
-  b.setIndex(g.i);b.computeBoundingSphere();return b
+  b.setIndex(g.i);b.computeBoundingSphere()
  }
- return {wood:make(wood),leaf:make(leaf)}
+ kits.forEach((k,i)=>{make(versions[i].wood,k.wood);make(versions[i].leaf,k.leaf)})
 }
 const wind={value:0}
 function foliage(map,daylight){
@@ -266,7 +293,7 @@ function meshTexture(){
  const t=new T.CanvasTexture(c);t.colorSpace=T.SRGBColorSpace;t.wrapS=T.RepeatWrapping;t.anisotropy=8
  return t
 }
-import {yard,hall,LOFT} from './plan.js'
+import {yard,hall,LOFT,nextSeed} from './plan.js'
 export function buildLandscape({scene,daylight,box,tube,cube,paint,S,D,K,W,pots}){
  const rand=randomiser(5381)
  // Distances of the greenery from both short ends of the site.
@@ -278,7 +305,7 @@ export function buildLandscape({scene,daylight,box,tube,cube,paint,S,D,K,W,pots}
  const turf=new T.MeshStandardMaterial({color:0x6f8a45,roughness:.96})
  finishOf.set(turf,false);daylight(turf)
  const plain=turf.onBeforeCompile
- turf.onBeforeCompile=s=>{
+ if(!weak())turf.onBeforeCompile=s=>{
   plain(s)
   s.fragmentShader=noise+s.fragmentShader.replace('#include <map_fragment>',`
    vec2 g=hallPos.xz;float far=clamp(fwidth(g.x)*6.+fwidth(g.y)*6.,0.,1.);
@@ -288,11 +315,11 @@ export function buildLandscape({scene,daylight,box,tube,cube,paint,S,D,K,W,pots}
    diffuseColor.rgb*=(.52+.78*blades)*(.70+.62*patches);
    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.31,.27,.12)*(.6+.6*blades),dry*.42);`)
  }
- turf.customProgramCacheKey=()=>'turf'
+ if(!weak())turf.customProgramCacheKey=()=>'turf'
  const meadow=new T.Mesh(new T.PlaneGeometry(860,900),turf)
  meadow.rotation.x=-Math.PI/2;meadow.position.set(0,-1.36,yard.mid);meadow.receiveShadow=true;scene.add(meadow)
  const kinds=[{height:11.5,spread:.30,clear:2.5,density:3000},{height:14.2,spread:.24,clear:2.9,density:3500},{height:8.6,spread:.33,clear:1.9,density:2300}]
- const map=sprayTexture(false),leaves=foliage(map,daylight)
+ const map=growSpray(),leaves=foliage(map,daylight)
  const bark=new T.MeshStandardMaterial({color:0x6d6353,roughness:.94});daylight(bark)
  const plants=[[],[],[]],bushes=[]
  const plant=(x,z,kind=Math.floor(rand()*3),scale=.82+rand()*.42)=>plants[kind].push([x,z,scale,rand()*6.28])
@@ -306,9 +333,9 @@ export function buildLandscape({scene,daylight,box,tube,cube,paint,S,D,K,W,pots}
  for(let z=yard.from+8;z<yard.to-4;z+=8+rand()*9)plant(-192-rand()*17,z,Math.floor(rand()*2),1+rand()*.34)
  for(const s of [-1,1])for(let x=90;x<200;x+=10+rand()*9)plant(x,end(s,6.5+rand()*20))
  for(let z=yard.from+24;z<yard.to-15;z+=12+rand()*10)plant(178+rand()*20,z)
- const shapes=kinds.map((k,i)=>grow(2017+i*733,k)),distant=[2,5].map(thin=>kinds.map((k,i)=>grow(2017+i*733,k,thin)))
+ const trees=kinds.map((k,i)=>grow(2017+i*733,k,[1,2,5])),shapes=trees.map(t=>t[0]),distant=[1,2].map(n=>trees.map(t=>t[n]))
  // Hedge plants share the small crown, compressed into a clipped volume.
- const hedge=grow(9011,{height:6,spread:.36,clear:0,density:1500,limbs:2})
+ const [hedge]=grow(9011,{height:6,spread:.36,clear:0,density:1500,limbs:2})
  const m=new T.Matrix4(),q=new T.Quaternion(),e=new T.Euler(),c=new T.Color()
  const place=(geometry,material,list,shadow,squash=false)=>{
   const mesh=new T.InstancedMesh(geometry,material,list.length)
@@ -317,7 +344,7 @@ export function buildLandscape({scene,daylight,box,tube,cube,paint,S,D,K,W,pots}
    mesh.setMatrixAt(i,m.compose(new T.Vector3(x,-1.36,z),q,squash?new T.Vector3(k*1.12,k*1.5,k*1.12):new T.Vector3(k,k*(.94+.12*rand()),k)))
    if(material===leaves)mesh.setColorAt(i,c.setRGB(.86+rand()*.3,.88+rand()*.2,.80+rand()*.2))
   })
-  mesh.castShadow=shadow;mesh.receiveShadow=true;mesh.computeBoundingSphere();scene.add(mesh)
+  mesh.castShadow=shadow;mesh.receiveShadow=true;later(()=>mesh.computeBoundingSphere());scene.add(mesh)
   return mesh
  }
  // Every tree switches between a detailed and a light version by distance.
@@ -368,7 +395,7 @@ export function buildLandscape({scene,daylight,box,tube,cube,paint,S,D,K,W,pots}
   const mesh=new T.InstancedMesh(geometry,material,pots.length)
   pots.forEach(([x,z],i)=>mesh.setMatrixAt(i,m.compose(new T.Vector3(x,.40+LOFT[0],z),q.setFromEuler(e.set(0,i*1.9,0)),new T.Vector3(.17,.19,.17))))
   if(material===leaves)pots.forEach((_,i)=>mesh.setColorAt(i,c.setRGB(.8,.9,.85)))
-  mesh.castShadow=true;mesh.receiveShadow=true;mesh.computeBoundingSphere();scene.add(mesh)
+  mesh.castShadow=true;mesh.receiveShadow=true;later(()=>mesh.computeBoundingSphere());scene.add(mesh)
  }
 
  // Fence, kerb and access road on both short sides of the site.

@@ -9,6 +9,7 @@ for(let t=0;t<10800;t+=dt){
  assert.equal(new Set(at.filter(q=>q.slot!==null).map(q=>q.slot)).size,at.filter(q=>q.slot!==null).length);assert.equal(new Set(at.filter(q=>q.cage!==null).map(q=>q.cage)).size,at.filter(q=>q.cage!==null).length)
  {const C=Math.cos(c.a),S=Math.sin(c.a),dx=m.x-c.x,dz=m.z-c.z;assert(Math.abs(dx*C-dz*S)>.56||Math.abs(dx*S+dz*C)>.70,`person in the trolley at ${t.toFixed(1)} ${JSON.stringify(b.job)}`)}
  for(const [p,r] of [[m,.25],[c,.45]]){if(Math.abs(p.x-R.x0)<r)assert(b.door>.9&&Math.abs(p.z-G.z)<G.w/2-.3,'through a wall or closed door at '+t.toFixed(1)+' '+b.door.toFixed(2));if(p.x>R.x0-r)assert(p.z>R.z0+r&&p.z<R.z1-r&&p.x<R.x1-r)}
+ for(const [x,z] of M.posts){const C=Math.cos(c.a),S=Math.sin(c.a),dx=x-c.x,dz=z-c.z;assert(Math.hypot(Math.max(0,Math.abs(dx*C-dz*S)-.386),Math.max(0,Math.abs(dx*S+dz*C)-.446))>.12,'trolley touches a bollard at '+t.toFixed(1))}
  if(b.hood<.97)assert(c.x>R.x0+.5,'goods uncovered in the warm hall at '+t.toFixed(1))
  // The carton in the hands clears posts, beams, cartons on the shelves and on the trolley.
  if(m.held){const [far,y]=b.load(),fx=-Math.sin(m.a),fz=-Math.cos(m.a),x=m.x+fx*far,z=m.z+fz*far,hx=(.17*Math.abs(fx)+.20*Math.abs(fz))-.004,hz=(.17*Math.abs(fz)+.20*Math.abs(fx))-.004,hit=(X,Y,Z,w,h,d)=>Math.abs(x-X)<hx+w/2&&Math.abs(z-Z)<hz+d/2&&y+.27>Y&&y+.004<Y+h

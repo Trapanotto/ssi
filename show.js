@@ -1,6 +1,7 @@
 // Showing the plant without anybody at the controls (trade-fair mode), links that open at a chosen place, and
 // photographs in high resolution. The rules are plain classes and functions; warehouse.js supplies the actions.
-export const rest=90,longest=480
+// longest: only a safety net. A journey of an order takes up to nineteen minutes, those that are followed at most fourteen.
+export const rest=90,longest=1200
 
 // ---- Trade-fair mode: the acts follow one another without end. Any key or touch hands over to the visitor, after
 // a minute and a half without input the programme goes on with the next act.
@@ -27,9 +28,9 @@ export class Fair{
  }
 }
 
-// ---- Links: #start=rundflug, #ziel=autostore, #blick=x,y,z,yaw,pitch and #licht=abend, joined with &.
+// ---- Links: #start=rundflug, #start=stationen, #ziel=autostore, #blick=x,y,z,yaw,pitch and #licht=abend, joined with &.
 export const slug=t=>t.toLowerCase().replace(/ä/g,'ae').replace(/ö/g,'oe').replace(/ü/g,'ue').replace(/ß/g,'ss').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')
-export const starts=['rundflug','auftrag','paket','palette','leitstand','schicht','messe']
+export const starts=['rundflug','stationen','auftrag','paket','palette','leitstand','schicht','messe']
 const plain=t=>{try{return decodeURIComponent(t)}catch{return ''}}
 // The whole name counts first, then its beginning, then any part of it.
 export function find(names,word){const w=slug(word);if(!w)return -1;const l=names.map(slug);for(const f of [n=>n===w,n=>n.startsWith(w),n=>n.includes(w)]){const i=l.findIndex(f);if(i>=0)return i}return -1}
