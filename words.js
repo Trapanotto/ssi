@@ -592,6 +592,7 @@ export default {
  'Fahrt zur Abholung':'Driving to collect',
  'Wartet auf Behälter':'Waiting for bin',
  'Du stehst einer Person im Weg. Sie muss an das andere Tor.':'You are in the way of a person who has to get to the other gate.',
+ 'Einfache Ansicht. Die Details folgen gleich.':'Simple view. The details follow shortly.',
  'Wartet vor APS {}':'Waiting at APS {}',
  'Wartet auf FastBot {}':'Waiting for FastBot {}',
  'Holt vom Port':'Collecting from port',

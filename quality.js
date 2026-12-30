@@ -108,7 +108,7 @@ export const alive=()=>{try{sessionStorage.removeItem(place)}catch{}}
 // shaders, no extras. True for phones and tablets, computers with 4 GB or less and old
 // graphics. The first call with the context (right after the renderer is made) settles it
 // for this visit. '?geraet=schwach' and '?geraet=stark' in the address force it.
-const feeble=/adreno|mali|powervr|videocore|swiftshader|llvmpipe|basic render|intel.*(\bhd graphics|uhd graphics 6|gma)/i
+const feeble=/adreno|mali|powervr|videocore|swiftshader|llvmpipe|basic render|intel.*(\bhd graphics|uhd graphics(?! 7[37]0)|gma)/i
 let settled
 export function weak(gl){
  if(settled!==undefined)return settled

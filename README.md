@@ -2,6 +2,8 @@
 
 Die Datei **[index.html](index.html)** enthält die komplette Demo. Auf GitHub über **Download raw file** herunterladen und lokal per Doppelklick öffnen. Ein aktueller Browser mit WebGL 2 und aktivierter Hardwarebeschleunigung ist erforderlich. Die Szene läuft offline.
 
+Zuerst erscheint die Halle in einer einfachen Ansicht ohne Bilder und Schatten, in der man schon herumgehen kann. Die volle Grafik entsteht im Hintergrund und löst sie ab. Beim ersten Besuch auf einem schwachen Gerät dauert das am längsten, danach kennt der Browser sie. Mit `?geraet=stark` oder `?geraet=schwach` hinter der Adresse lässt sich die Einstufung des Geräts vorgeben.
+
 ![Vorschau der Lagerhalle mit SSI Flexi und FastBots](Vorschau.png)
 
 ## Rundgang

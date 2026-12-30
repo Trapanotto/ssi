@@ -10,7 +10,7 @@ import {finishes,surface} from './surfaces.js'
 import {texturesReady,useCard,fillGaps,textureJobs,inTurns,postpone,later,due} from './parcel.js'
 import {probes,stations as probePoints,photograph,detailTexture,skyLight,announcePhoto,applyFinish,finishOf} from './lighting.js'
 import {createPost} from './post.js'
-import {apple,paceLinks,plainCanvas} from './links.js'
+import {apple,hurry,paceLinks,plainCanvas} from './links.js'
 import {oneForAll,unify,atlasOf,rehearsal} from './shaders.js'
 import {hallSound} from './acoustics.js'
 import * as T from 'three'
@@ -76,6 +76,7 @@ import {Reflector} from 'three/addons/objects/Reflector.js'
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js'
 
 import {buildStone} from './stone.js'
+import {createDraft} from './draft.js'
 import logo from './logo.json'
 // The last pass is one flat picture: multisampling the canvas would only take memory.
 if(apple())plainCanvas()
@@ -545,7 +546,7 @@ let warmed=false
 const stood=new T.Vector3(1e9),faced=new T.Vector3()
 function paintSigns(){
  // The surroundings are photographed so small that no lettering shows.
- if(probing)return
+ if(probing||draft?.on)return
  const eye=cam.position,to=cam.getWorldDirection(tmp.position),leap=stood.distanceToSquared(eye)>9||faced.dot(to)<.8;stood.copy(eye);faced.copy(to)
  if(warmed&&prints.left)prints.paint(q=>distance(q,true),leap?Infinity:12)
 }
@@ -800,6 +801,9 @@ const governor=settledGovernor(r.getContext?.())
 const samplesOf=level=>weak()?0:level.samples
 if(live)post3d.target.samples=samplesOf(levels[governor.level])
 const stage=live?rehearsal({r,scene,cam,target:post3d.target,hourly}):null
+// First in the queue: what the simple picture at the start needs.
+const draft=live?createDraft({r,scene,cam,fog:scene.fog,sunny:()=>day.night.value?.55:1}):null
+if(draft){draft.programs();if(apple())r.getContext().paced?.hold()}
 let skyDone=!live,core=null
 function lightSky(){skyDone=true;firstSky.userData.paint();const e=scene.environment;scene.environment=probes.envYard.value=probes.envRoom.value=skyLight(r,firstSky);e.dispose();scene.background=skyNow.value=skyCube(r,firstSky)}
 // Called between the stages of building. 'fresh': parts whose materials are complete by now.
@@ -5109,7 +5113,8 @@ function move(dt){
  map.translate(p.x,p.z);map.rotate(-yaw);map.fillStyle='#ffea00';map.beginPath();map.moveTo(0,-4.52);map.lineTo(3.08,3.12);map.lineTo(0,1.85);map.lineTo(-3.08,3.12);map.fill();map.restore()
 }
 const cardClock=stopwatch(r.getContext?.())
-let last=performance.now(),time=10.86,frames=0
+let last=performance.now(),time=10.86,frames=0,touchedAt=-1e9
+if(stage)for(const k of ['pointermove','touchmove'])document.addEventListener(k,()=>{touchedAt=performance.now()},{passive:true})
 // Whose turn it is, and how much time the plant gets. Only while somebody walks around on the simplest level: whoever
 // follows a load, changes the pace or waits for new light gets everything in every picture.
 function share(dt){
@@ -5121,10 +5126,13 @@ function share(dt){
 function frame(now){
  // The cap for phones: a picture that comes too early is left out as a whole.
  const cap=governor.thrifty&&plan?30:governor.rate
+ // The simple picture leaves time for the work on the full one, more so while nobody moves.
+ const busy=draft?.on&&(Object.values(keys).some(Boolean)||drag||follow||now<touchedAt+400);if(draft?.on)hurry(r.getContext(),!busy)
+ if(draft?.on&&now-last<(busy?25:75)){requestAnimationFrame(frame);return}
  if(cap&&now-last<1000/cap-6.5){requestAnimationFrame(frame);return}
- if(cap===governor.rate&&governor.sample(now-last,cardClock.read()))applyQuality()
+ if(cap===governor.rate&&!draft?.on&&governor.sample(now-last,cardClock.read()))applyQuality()
  if(governor.auto&&governor.steady>2e4){governor.steady=-1e9;remember(governor)}
- if(frames===240)alive()
+ if(frames===240&&!draft?.on)alive()
  if(++frames%Math.max(2,governor.every)===1)r.shadowMap.needsUpdate=true
  let dt=Math.min(.08,(now-last)/1000);last=now;time+=dt
  const visitor=!away()&&cam.position.z>-7&&cam.position.z<15?cam.position:null
@@ -5143,13 +5151,14 @@ function frame(now){
  if(fair.armed){fair.step(dt,!paused&&(tour.on||journey.on||duty.on&&desk.on||follow&&!ended));showFair()}
  if(opening&&frames>3){const h=opening;opening='';openLink(h)}
  animate(fleetTime)
- if(!probed&&scene.environment&&(texturesReady()||frames>200)){probed=1;captureProbes()}
+ if(!probed&&!draft?.on&&scene.environment&&(texturesReady()||frames>200)){probed=1;captureProbes()}
+ else if(draft?.on);
  else if(prints.left&&frames%3)prints.paint(q=>distance(q),4)
  else if(aside){if(frames%3===0&&aside.next().done)aside=null}
  else if(duePhotos.length&&(texturesReady()||frames>200)&&(turning||frames%3===0))photoStep()
  else if(regrade&&frames%5===0&&regrade.next().done)regrade=null
  // Behind the panel of the control room every fourth picture is enough while the annex runs ahead.
- if(!desk.on||!desk.busy||frames%4===0){cardClock.start();draw(dt);cardClock.stop()}showProgress()
+ if(!desk.on||!desk.busy||frames%4===0){cardClock.start();if(draft?.on)draft.draw();else draw(dt);cardClock.stop()}showProgress()
  sound.frame(cam,bots,transit,inventory,fleetTime,steps,paused,follow,!!(keys.KeyW||keys.KeyA||keys.KeyS||keys.KeyD))
  requestAnimationFrame(frame)
 }
@@ -5206,11 +5215,21 @@ const roll=r.getContext&&createFlat({T,r,scene,sun})
 relay.people(workforce);loose.group=k=>relay.group(k)
 // Lets the graphics driver translate all shaders side by side, then draws with each of them once and
 // photographs the surroundings, all of it in short steps before the first picture.
+// While it is at work the visitor already walks around in the simple picture.
+async function letIn(report){
+ if(!stage)return warm(report)
+ cam.rotation.set(pitch,yaw,0,'YXZ');cam.updateMatrixWorld();unify(scene,hourly)
+ draft.about({skip:[floor.material,pond.material],solid:[slab.material,yardMirror.ground.material,marking],thin:new Map([[wireMat,.12]]),tones:new Map([[slab.material,new T.Color(0x9a9b9c)],[yardMirror.ground.material,new T.Color(0x6d6e6f)]])})
+ for(const until=performance.now()+15000;!draft.ready&&performance.now()<until;)await stage.rest(8)
+ draft.start();await stage.settled();r.getContext().paced?.release()
+ setTimeout(()=>{if(draft.on&&welcome.hidden)toast('Einfache Ansicht. Die Details folgen gleich.')},2500)
+ warm(()=>{}).then(()=>{draft.end();frames=0;last=performance.now()},e=>globalThis.ladefehler?.(e))
+}
 async function warm(report){
  if(!stage){warmed=true;return}
  // The way the visitor will look: otherwise the head turns only with the first picture.
  cam.rotation.set(pitch,yaw,0,'YXZ');cam.updateMatrixWorld()
- const gl=r.getContext(),target=post3d.target,until=performance.now()+(apple()?240000:60000),late=()=>performance.now()>until
+ const gl=r.getContext(),target=post3d.target,until=performance.now()+600000,late=()=>performance.now()>until
  unify(scene,hourly);r.setRenderTarget(target);r.compile(scene,cam);r.setRenderTarget(null)
  // Nor without what is solid and in view from the start: the floor above all. Only people, signs on glass and the like may follow.
  if(gl.paced){for(const p of stage.solid(slab.material,yardMirror.ground.material))core.add(p);gl.paced.prefer([...core].map(p=>p.program))}

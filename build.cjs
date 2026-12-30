@@ -79,7 +79,7 @@ const plugin={name:'ssi',setup(b){
    .replace(/^\/\/@step ([\d.]+) (.*)$/gm,(_,n,text)=>{steps++;return `await lade(${(4+n*.56).toFixed(1)},'${text.trim()}')`})
    // From here on the scene reads the packed geometry, which arrives after the code.
    .replace(/^\/\/@geometry$/m,()=>{steps++;return 'await paket.da'})
-   .replace(/^\/\/@warm$/m,()=>{steps++;return `${process.env.MESS?'globalThis.__s={T,r,scene,cam,post3d,governor,applyQuality,advanceFleet,animate,visit,levels,sun,dynamic,prints,look,legible,loose,refreshLoose,flat:roll,gather,workforce,setTime,get time(){return fleetTime},get yaw(){return yaw},set yaw(v){yaw=v},get pitch(){return pitch},set pitch(v){pitch=v},get deck(){return deck},set deck(v){deck=v},get bridge(){return bridge},set bridge(v){bridge=v},get paused(){return paused},set paused(v){paused=v}}\n':''}await lade(60,'Grafik vorbereiten');await warm(p=>lade(60+39*p))`})
+   .replace(/^\/\/@warm$/m,()=>{steps++;return `${process.env.MESS?'globalThis.__s={T,r,scene,cam,post3d,governor,applyQuality,advanceFleet,animate,visit,levels,sun,dynamic,prints,look,legible,loose,refreshLoose,flat:roll,gather,workforce,setTime,get time(){return fleetTime},get yaw(){return yaw},set yaw(v){yaw=v},get pitch(){return pitch},set pitch(v){pitch=v},get deck(){return deck},set deck(v){deck=v},get bridge(){return bridge},set bridge(v){bridge=v},get paused(){return paused},set paused(v){paused=v}}\n':''}await lade(60,'Grafik vorbereiten');await letIn(p=>lade(60+39*p))`})
   if(steps<9||!contents.includes('\nawait paket.da\n'))throw Error('loading steps missing')
   return {contents,loader:'js'}
  })
